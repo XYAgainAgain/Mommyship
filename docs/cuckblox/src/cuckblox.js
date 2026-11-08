@@ -54,7 +54,7 @@ const sound = new Sound({ enabled: data.settings.sfx });
 // kcr is the song shop price (0 is standard issue, 50 the most any tune costs); a new song is one more line here.
 // Tune Select lists them cheapest first; the sort is stable, so the theme leads the freebies.
 const TUNES = [
-  { id: 'theme', name: TEXT.tunes.theme, bundle: './music/cuckblox-theme-a-side.song.json', homeLevel: 0, kcr: 0 },
+  { id: 'theme', name: TEXT.tunes.theme, bundle: './music/CUCKBLOX%20Theme%20(A-Side).song.json', homeLevel: 0, kcr: 0 },
   { id: 'korobeiniki', name: TEXT.tunes.korobeiniki, bundle: './music/Korobeiniki.song.json', homeLevel: 8, kcr: 0 },
   // homeLevel is where each song's tempo curve gives back its own bpm (Volga 69 at 0, the Minuet about 150 at 14)
   { id: 'volga-boatmen', name: TEXT.tunes.volgaBoatmen, bundle: './music/Volga%20Spacemen.song.json', homeLevel: 0, kcr: 0 },
@@ -65,9 +65,12 @@ const TUNES = [
   { id: 'wellerman', name: TEXT.tunes.wellerman, bundle: './music/Soon%20May%20the%20Wellerman%20Come.song.json', homeLevel: 0, kcr: 5 },
   { id: 'ievan-polkka', name: TEXT.tunes.ievanPolkka, bundle: './music/Ievan%20Polkka.song.json', homeLevel: 8, kcr: 5 },
   { id: 'caribbean-blue', name: TEXT.tunes.caribbeanBlue, bundle: './music/Caribbean%20Blue.song.json', homeLevel: 0, kcr: 10 },
+  { id: 'thousand-miles', name: TEXT.tunes.thousandMiles, bundle: './music/A%20Thousand%20Miles.song.json', homeLevel: 0, kcr: 10 },
+  { id: 'suddenly-i-see', name: TEXT.tunes.suddenlyISee, bundle: './music/Suddenly%20I%20See.song.json', homeLevel: 0, kcr: 10 },
   { id: 'down-under', name: TEXT.tunes.downUnder, bundle: './music/Down%20Under.song.json', homeLevel: 0, kcr: 15 },
   { id: 'finally-landing', name: TEXT.tunes.finallyLanding, bundle: "./music/We're%20Finally%20Landing.song.json", homeLevel: 0, kcr: 20 },
   { id: 'anthem', name: TEXT.tunes.anthem, bundle: './music/Anthem%201-2.song.json', homeLevel: 0, kcr: 40 },
+  { id: 'rich-man', name: TEXT.tunes.richMan, bundle: './music/If%20I%20Were%20a%20Rich%20Man.song.json', homeLevel: 0, kcr: 50 },
   { id: 'never-gonna', name: TEXT.tunes.neverGonna, bundle: './music/Never%20Gonna%20Give%20You%20Up.song.json', homeLevel: 0, kcr: 2 },
 ].sort((a, b) => a.kcr - b.kcr);
 // The C.U.C.K. theme plays on the title and menus, and is also a free tune runs can pick or shuffle into. null keeps menus silent.

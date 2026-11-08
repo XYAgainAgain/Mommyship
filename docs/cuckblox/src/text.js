@@ -66,7 +66,10 @@ export const TEXT = {
     wellerman: 'WELLERMAN',
     ievanPolkka: 'IEVAN POLKKA',
     caribbeanBlue: 'CARIBBEAN BLUE',
-    theme: 'CUCKBLOX THEME A-SIDE',
+    thousandMiles: 'A THOUSAND MILES',
+    suddenlyISee: 'SUDDENLY I SEE',
+    richMan: 'IF I WERE A RICH MAN',
+    theme: 'CUCKBLOX THEME (A-SIDE)',
     shuffle: 'SHUFFLE ALL OWNED',
   },
   mode: {
