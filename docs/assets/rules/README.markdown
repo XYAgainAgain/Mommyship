@@ -45,7 +45,7 @@ Hey there, spacer! ***Mommyship*** is a homebrew table ruleset built on top of t
 > [!IMPORTANT]
 > Mommyship is an independent, non-commercial homebrew project and is not affiliated with or endorsed by Tuesday Knight Games. [MOTHERSHIP®](https://www.tuesdayknightgames.com/pages/mothership-rpg) is a registered trademark of [Tuesday Knight Games](https://www.tuesdayknightgames.com/). All rights reserved.
 >
-> Original Mommyship content (rules text, custom CSS/JS, site design, character sheets) is licensed under [CC BY-NC-SA 4.0](LICENSE). That license does **not** extend to anything derived from or reproduced from Mothership RPG, which remains the property of Tuesday Knight Games.
+> Original Mommyship content (rules text, custom CSS/JS, site design, character sheets) is licensed under [CC BY-NC-SA 4.0](LICENSE.txt). That license does **not** extend to anything derived from or reproduced from Mothership RPG, which remains the property of Tuesday Knight Games.
 >
 > Site theme based on [Zensical](https://zensical.org/) by Martin Donath (MIT License). Fonts used under the SIL Open Font License.
 >

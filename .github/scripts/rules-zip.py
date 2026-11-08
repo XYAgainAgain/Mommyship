@@ -114,10 +114,11 @@ def main():
     problems = [] if parts else ['rules.json lists no parts']
     planned = []  # (zip name, source path)
     license_name = manifest.get('license') or ''
+    license_zip = f'{Path(license_name).stem}.txt'
     if not safe_rel(license_name) or '/' in license_name:
         problems.append(f'bad or missing license name {license_name!r}')
     else:
-        planned.append((license_name, REPO_ROOT / license_name))
+        planned.append((license_zip, REPO_ROOT / license_name))
     for name in ['README.md', *parts]:
         if not safe_rel(name) or '/' in name or not name.endswith('.md'):
             problems.append(f'bad part name {name!r}')
@@ -155,10 +156,15 @@ def main():
     if not re.search(rf'\bv{re.escape(version)}\b', readme_title):
         problems.append(f'README title {readme_title!r} does not carry v{version}; rerun the pipeline')
     try:
-        stamps = set(re.findall(r'Rules v(\d+\.\d+)', (site / 'index.html').read_text(encoding='utf-8')))
+        index = (site / 'index.html').read_text(encoding='utf-8')
+        stamps = set(re.findall(r'Rules v(\d+\.\d+)', index))
         if stamps != {version}:
             problems.append(f'footer stamp in index.html is {sorted(stamps) or "missing"}, rules.json says {version}; '
                             'rerun the pipeline')
+        saves = set(re.findall(r"(?<![\w-])download=[\"']?Mommyship-Rules-v(\d+\.\d+)\.zip(?=[\"'\s>])", index))
+        if saves != {version}:
+            problems.append(f'homepage download name in index.html is {sorted(saves) or "missing"}, '
+                            f'rules.json says {version}; rerun the pipeline')
     except OSError as e:
         problems.append(f'cannot read {site / "index.html"}: {e}')
 
@@ -178,7 +184,7 @@ def main():
 
     # README and license first, Parts in rulebook order, then assets alphabetically
     root = f'Mommyship-Rules-v{version}/'
-    order = ['README.md', license_name, *parts] + sorted(n for n in files if n.startswith('Assets/'))
+    order = ['README.md', license_zip, *parts] + sorted(n for n in files if n.startswith('Assets/'))
     out_dir = site / 'downloads'
     out_dir.mkdir(parents=True, exist_ok=True)
     zip_path = out_dir / f'Mommyship-Rules-v{version}.zip'
