@@ -1063,7 +1063,7 @@ function O(e, t) {
 		off: "linear"
 	}, n;
 }
-var k = {
+var ee = {
 	MonoSynth: ["envelope", "filterEnvelope"],
 	DuoSynth: [
 		"voice0.envelope",
@@ -1072,24 +1072,25 @@ var k = {
 		"voice1.filterEnvelope"
 	]
 };
-function A(e, t, n, r) {
+function k(e, t, n, r) {
 	let i = n.path;
 	if (!n.perNote) {
 		if (i !== "envelope.attackCurve") {
-			_e(e, i, r);
+			ye(e, i, r);
 			return;
 		}
-		for (let n of k[t] ?? ["envelope"]) _e(e, `${n}.attackCurve`, r);
+		for (let n of ee[t] ?? ["envelope"]) ye(e, `${n}.attackCurve`, r);
 	}
 }
-var j = () => v("detune", "Detune", "Pitch", {
+var A = () => v("detune", "Detune", "Pitch", {
 	min: -1200,
 	max: 1200,
 	default: 0,
 	curve: "linear",
 	step: 1,
+	clicks: "ladder",
 	unit: "cents"
-}, "Shifts the pitch of the whole voice in cents; 100 cents is one semitone and 1200 is an octave.", "Small amounts against another layer thicken the sound with a slow beating; 1200 or -1200 moves the layer a full octave."), M = () => ({
+}, "Shifts the pitch of the whole voice in cents; 100 cents is one semitone and 1200 is an octave.", "Small amounts against another layer thicken the sound with a slow beating; 1200 or -1200 moves the layer a full octave."), j = () => ({
 	...v("transpose", "Transpose", "Pitch", {
 		min: -48,
 		max: 48,
@@ -1099,21 +1100,20 @@ var j = () => v("detune", "Detune", "Pitch", {
 		unit: "st"
 	}, "Moves the whole layer up or down in semitones, up to four octaves either way; 12 is one octave.", "Stack a layer 12, 19, or 24 semitones up for the bright overtones of bells, glockenspiels, and organ stops."),
 	perNote: !0
-}), N = () => v("portamento", "Glide", "Pitch", {
+}), M = () => v("portamento", "Glide", "Pitch", {
 	min: 0,
 	max: 1,
 	default: 0,
 	curve: "linear",
 	step: .005,
 	unit: "s"
-}, "How long the pitch slides from one note to the next. It only applies when a voice moves to a new note, so it is clearest with Voices set to 1.", "At 0 notes jump cleanly; small values add a vocal slur between notes, and longer ones give the swoop of a slide guitar or a 303 bass line."), P = 16;
-function F(e) {
+}, "How long the pitch slides from one note to the next. It only applies when a voice moves to a new note, so it is clearest with Voices set to 1.", "At 0 notes jump cleanly; small values add a vocal slur between notes, and longer ones give the swoop of a slide guitar or a 303 bass line."), N = 16;
+function P(e) {
 	let t = [v("harmonicity", "Mod ratio", "Modulation", {
 		min: .25,
-		max: e ? P : 8,
+		max: e ? N : 8,
 		default: 3,
 		curve: "log",
-		step: .01,
 		unit: "×"
 	}, "The pitch ratio between the hidden modulating oscillator and the one you hear; 2 puts the modulator an octave above.", e ? "Whole numbers like 1, 2, and 3 give clean, musical tones; in-between values like 1.41 or 3.5 sound clangorous and bell-like." : "Whole numbers add clean, organ-like overtones; uneven values add a ring-modulated, robotic shimmer.")];
 	return e && t.push(v("modulationIndex", "Mod depth", "Modulation", {
@@ -1121,7 +1121,6 @@ function F(e) {
 		max: 100,
 		default: 10,
 		curve: "log",
-		step: .1,
 		unit: ""
 	}, "How strongly the modulating oscillator bends the pitch of the one you hear, which sets how many overtones are added.", "Low values are soft and flute-like; high values turn bright and brassy, then harsh and metallic.")), t.push(y("modulation.type", "Mod wave", "Modulation", b, "square", "The waveform of the hidden modulating oscillator.", "Sine modulation is smooth and bell-like; square and sawtooth add buzzier, grittier overtones."), ...E("modulationEnvelope", "Modulation envelope", "Mod ", "mod", {
 		attack: .5,
@@ -1130,7 +1129,7 @@ function F(e) {
 		release: .5
 	})), t;
 }
-function I() {
+function F() {
 	return [
 		...w("", "Oscillator", "", "triangle", {
 			pulse: !0,
@@ -1143,12 +1142,12 @@ function I() {
 			release: 1
 		}),
 		O("Envelope", "linear"),
-		M(),
 		j(),
-		N()
+		A(),
+		M()
 	];
 }
-function L(e) {
+function I(e) {
 	return [
 		...w("", "Oscillator", "", "sine", {
 			pulse: !0,
@@ -1161,13 +1160,13 @@ function L(e) {
 			release: .5
 		}),
 		O("Envelope", "linear"),
-		...F(e),
-		M(),
+		...P(e),
 		j(),
-		N()
+		A(),
+		M()
 	];
 }
-function R(e) {
+function L(e) {
 	return [{
 		...v("keyTrack", "Key tracking", e, {
 			min: 0,
@@ -1190,8 +1189,8 @@ function R(e) {
 		perNote: !0
 	}];
 }
-var z = "The resting cutoff frequency of the filter, the brightness the note settles back to when the filter envelope closes.", B = "Lower values make the voice darker and more muffled; higher values let more buzz and sparkle through.";
-function ee() {
+var R = "The resting cutoff frequency of the filter, the brightness the note settles back to when the filter envelope closes.", z = "Lower values make the voice darker and more muffled; higher values let more buzz and sparkle through.";
+function te() {
 	return [
 		...w("", "Oscillator", "", "sawtooth", {
 			pulse: !0,
@@ -1217,13 +1216,12 @@ function ee() {
 			default: 200,
 			curve: "log",
 			unit: "Hz"
-		}, z, B),
+		}, R, z),
 		v("filter.Q", "Resonance", "Filter", {
 			min: .1,
 			max: 20,
 			default: 1,
 			curve: "log",
-			step: .1,
 			unit: ""
 		}, "How much the filter emphasizes the frequencies right at its cutoff point.", "Higher values add a whistling, vocal peak that sings as the filter sweeps; very high values squeal."),
 		v("filterEnvelope.octaves", "Envelope amount", "Filter", {
@@ -1234,7 +1232,7 @@ function ee() {
 			step: .1,
 			unit: "oct"
 		}, "How far, in octaves, the filter envelope opens the cutoff above its resting frequency.", "At 0 the tone stays static; 2–4 octaves give the classic sweep at the start of each note."),
-		...R("Filter"),
+		...L("Filter"),
 		...E("filterEnvelope", "Filter envelope", "Filter ", "filter", {
 			attack: .6,
 			decay: .2,
@@ -1248,12 +1246,12 @@ function ee() {
 			release: 1
 		}),
 		O("Envelope", "linear"),
-		M(),
 		j(),
-		N()
+		A(),
+		M()
 	];
 }
-function te(e) {
+function ne(e) {
 	let t = `voice${e}.`, n = `Voice ${e + 1}`, r = `V${e + 1} `;
 	return [
 		...w(t, n, r, "sawtooth", {
@@ -1266,7 +1264,7 @@ function te(e) {
 			default: 200,
 			curve: "log",
 			unit: "Hz"
-		}, z, B),
+		}, R, z),
 		...E(`${t}envelope`, n, r, "amp", {
 			attack: .01,
 			decay: .01,
@@ -1275,14 +1273,13 @@ function te(e) {
 		})
 	];
 }
-function ne() {
+function re() {
 	return [
 		v("harmonicity", "Interval", "Voices", {
 			min: .25,
 			max: 8,
 			default: 1.5,
 			curve: "log",
-			step: .01,
 			unit: "×"
 		}, "The pitch ratio of the second voice to the first; 1.5 puts voice 2 a perfect fifth above voice 1.", "At 1 the voices double in unison, 2 adds an octave, and 1.5 gives a hollow power-chord fifth."),
 		O("Voices", "linear"),
@@ -1299,18 +1296,17 @@ function ne() {
 			max: 20,
 			default: 5,
 			curve: "log",
-			step: .1,
 			unit: "Hz"
 		}, "How fast the built-in pitch wobble cycles, in wobbles per second.", "Around 5–6 Hz feels like a singer or violinist; slower rates drift and faster ones flutter."),
-		...te(0),
-		...te(1),
-		...R("Filter"),
-		M(),
+		...ne(0),
+		...ne(1),
+		...L("Filter"),
 		j(),
-		N()
+		A(),
+		M()
 	];
 }
-function re() {
+function ie() {
 	return [
 		...w("", "Oscillator", "", "sine", {
 			pulse: !1,
@@ -1338,23 +1334,22 @@ function re() {
 			release: 1.4
 		}),
 		O("Envelope", "exponential"),
-		M(),
 		j(),
+		A(),
 		{
-			...N(),
+			...M(),
 			tip: "How long a still-sounding skin slides to the next pitch. It only slides while the skin rings, so it is clearest with Voices set to 1; a same-pitch stroke always strikes fresh.",
 			listenFor: "At 0 every note strikes with its pitch drop; above 0 a sounding skin slides to the next pitch with no fresh drop, like a hand pressing a frame drum's skin."
 		}
 	];
 }
-function ie() {
+function ae() {
 	return [
 		v("harmonicity", "Pitch ratio", "Tone", {
 			min: .5,
 			max: 20,
 			default: 5.1,
 			curve: "log",
-			step: .01,
 			unit: "×"
 		}, "The ratio between the pitches of the stacked oscillators that build the metallic tone.", "Changing it moves the hit between cymbal, cowbell, and gong colors; 5.1 is a classic hi-hat."),
 		v("modulationIndex", "Density", "Tone", {
@@ -1362,7 +1357,6 @@ function ie() {
 			max: 100,
 			default: 32,
 			curve: "log",
-			step: .1,
 			unit: ""
 		}, "How much the stacked oscillators bend each other, which sets how dense the overtones are.", "Low values sound like a tuned bell or cowbell; high values dissolve into a dense, hissy cymbal wash."),
 		v("resonance", "Brightness", "Tone", {
@@ -1387,11 +1381,11 @@ function ie() {
 			release: .2
 		}),
 		O("Envelope", "linear"),
-		M(),
-		j()
+		j(),
+		A()
 	];
 }
-function ae() {
+function oe() {
 	let e = v("resonance", "Sustain", "String", {
 		min: .1,
 		max: .99,
@@ -1444,16 +1438,15 @@ function ae() {
 	}, "How much harder playing makes the pluck louder; at 0 every note plays at full level.", "Raise it for fingerpicked parts with soft and loud notes; leave it at 0 for an even, machine-like strum.");
 	i.perNote = !0;
 	let a = {
-		...j(),
+		...A(),
 		perNote: !0
-	}, o = M();
+	}, o = j();
 	return [
 		v("attackNoise", "Pick noise", "String", {
 			min: .1,
 			max: 20,
 			default: 1,
 			curve: "log",
-			step: .1,
 			unit: "cycles"
 		}, "How long the burst of noise that sets the virtual string moving lasts, measured in cycles of the played note.", "Low values give a soft, rounded fingertip pluck; high values add a scratchy pick attack, like a harpsichord quill."),
 		v("dampening", "Damping", "String", {
@@ -1479,7 +1472,7 @@ function ae() {
 		a
 	];
 }
-function oe() {
+function se() {
 	return [
 		y("noise.type", "Noise color", "Noise", [
 			{
@@ -1504,7 +1497,7 @@ function oe() {
 		O("Envelope", "linear")
 	];
 }
-var V = [
+var B = [
 	{
 		value: "a",
 		label: "ah (father)"
@@ -1526,8 +1519,8 @@ var V = [
 		label: "oo (moon)"
 	}
 ];
-function se() {
-	let e = y("vowelA", "Vowel", "Syllable", V, "o", "The vowel each note sings in plain vowel mode, and where its glide starts.", "Ah and oh sound open and warm, ee and oo sound closed and small; eh sits in between."), t = y("vowelB", "Glide-to vowel", "Syllable", V, "u", "The vowel a held note drifts toward in plain vowel mode.", "Oh gliding to oo gives a rounded \"ohw\"; ah gliding to ee gives a bright \"eye\".");
+function ce() {
+	let e = y("vowelA", "Vowel", "Syllable", B, "o", "The vowel each note sings in plain vowel mode, and where its glide starts.", "Ah and oh sound open and warm, ee and oo sound closed and small; eh sits in between."), t = y("vowelB", "Glide-to vowel", "Syllable", B, "u", "The vowel a held note drifts toward in plain vowel mode.", "Oh gliding to oo gives a rounded \"ohw\"; ah gliding to ee gives a bright \"eye\".");
 	e.visibleWhen = {
 		path: "syllableMode",
 		equals: ["vowel"]
@@ -1580,6 +1573,7 @@ function se() {
 			default: 7,
 			curve: "linear",
 			step: 1,
+			clicks: 1,
 			unit: ""
 		}, "Picks the made-up lyrics Random mode and Randomness choose. The same seed sings the same words on the same notes every time.", "Step through seeds on a phrase until the gibberish lands; the game sings it the same way. Live notes follow the order you play them."),
 		e,
@@ -1636,7 +1630,6 @@ function se() {
 			max: 3,
 			default: 1.2,
 			curve: "log",
-			step: .01,
 			unit: "×"
 		}, "How wide each vowel resonance is: low values are narrow and focused, high values broad and blurred.", "Low settings sound crisp and robotic; high ones sound soft and mumbly, as if singing through a smile."),
 		y("source", "Source wave", "Voice", [{
@@ -1669,8 +1662,8 @@ function se() {
 			step: .01,
 			unit: ""
 		}, "Chops the voice in fast pulses, the way a creaky or growling throat does.", "Low values give a sleepy vocal fry; high values become a growl, a bark, or a frog's croak. At 0 it costs nothing."),
-		M(),
 		j(),
+		A(),
 		v("portamento", "Glide", "Pitch", {
 			min: 0,
 			max: .4,
@@ -1685,6 +1678,7 @@ function se() {
 			default: 40,
 			curve: "linear",
 			step: 1,
+			clicks: "ladder",
 			unit: "cents"
 		}, "Starts every note this far flat and swoops up to pitch; 100 cents is one semitone.", "A little is the crooner's signature; a lot sounds like a meow, a yodel flip, or a whale."),
 		v("pitchDrop", "Fall on release", "Pitch", {
@@ -1693,6 +1687,7 @@ function se() {
 			default: 0,
 			curve: "linear",
 			step: 1,
+			clicks: "ladder",
 			unit: "cents"
 		}, "How far the pitch sags while a note fades out after you let go.", "Pair it with a longer release to hear it: a few hundred cents gives a meow's droop or the end of a bark."),
 		v("vibDepth", "Vibrato depth", "Vibrato", {
@@ -1735,18 +1730,18 @@ function se() {
 		}, "How long the voice takes to fade after you let go, and how long any fall on release lasts.", "Short releases clip words off neatly; long ones let each note sigh away.")
 	];
 }
-var H = {
-	Synth: I(),
-	AMSynth: L(!1),
-	FMSynth: L(!0),
-	MonoSynth: ee(),
-	DuoSynth: ne(),
-	MembraneSynth: re(),
-	MetalSynth: ie(),
-	PluckSynth: ae(),
-	NoiseSynth: oe(),
-	FormantVoice: se()
-}, ce = {
+var V = {
+	Synth: F(),
+	AMSynth: I(!1),
+	FMSynth: I(!0),
+	MonoSynth: te(),
+	DuoSynth: re(),
+	MembraneSynth: ie(),
+	MetalSynth: ae(),
+	PluckSynth: oe(),
+	NoiseSynth: se(),
+	FormantVoice: ce()
+}, le = {
 	Synth: { detune: "detune" },
 	AMSynth: {
 		detune: "detune",
@@ -1779,59 +1774,59 @@ var H = {
 		vibRate: "vibLfo.frequency"
 	}
 };
-for (let e of g) for (let t of H[e]) Object.hasOwn(ce[e], t.path) && (t.modulatable = !0);
-function le(e, t) {
-	return Object.hasOwn(ce[e], t) ? ce[e][t] : void 0;
-}
+for (let e of g) for (let t of V[e]) Object.hasOwn(le[e], t.path) && (t.modulatable = !0);
 function ue(e, t) {
+	return Object.hasOwn(le[e], t) ? le[e][t] : void 0;
+}
+function de(e, t) {
 	let { min: n, max: r } = e;
 	if (!(r > n)) return 0;
 	let i = Math.min(r, Math.max(n, t)), a = e.curve === "log" && n > 0 ? Math.log(i / n) / Math.log(r / n) : (i - n) / (r - n);
 	return Number.isFinite(a) ? a : 0;
 }
-function U(e, t) {
+function fe(e, t) {
 	let { min: n, max: r } = e, i = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0));
 	return e.curve === "log" && n > 0 ? n * (r / n) ** i : n + (r - n) * i;
 }
-function de(e, t) {
-	return H[e].find((e) => e.path === t);
+function pe(e, t) {
+	return V[e].find((e) => e.path === t);
 }
-function fe(e) {
+function me(e) {
 	let t = {};
-	for (let n of H[e]) t[n.path] = n.default;
+	for (let n of V[e]) t[n.path] = n.default;
 	return t;
 }
-function pe(e, t) {
+function he(e, t) {
 	if (e.kind === "choice") return typeof t == "string" && e.choices.some((e) => e.value === t) ? t : void 0;
 	if (typeof t != "number" || !Number.isFinite(t)) return;
 	let n = Math.min(e.max, Math.max(e.min, t));
 	return e.step === 1 && (n = Math.round(n)), n;
 }
-function me(e, t) {
-	return W(H[e], t);
+function ge(e, t) {
+	return H(V[e], t);
 }
-function W(e, t) {
+function H(e, t) {
 	let n = typeof t == "object" && t ? t : {}, r = {};
 	for (let t of e) {
 		let e = Object.prototype.hasOwnProperty.call(n, t.path);
-		r[t.path] = (e ? pe(t, n[t.path]) : void 0) ?? t.default;
+		r[t.path] = (e ? he(t, n[t.path]) : void 0) ?? t.default;
 	}
 	return r;
 }
-function he(e, t, n) {
+function _e(e, t, n) {
 	let r = e.visibleWhen;
 	if (!r) return !0;
-	let i = t[r.path] ?? de(n, r.path)?.default;
+	let i = t[r.path] ?? pe(n, r.path)?.default;
 	return typeof i == "string" && r.equals.includes(i);
 }
-var ge = /* @__PURE__ */ new Set([
+var ve = /* @__PURE__ */ new Set([
 	"__proto__",
 	"prototype",
 	"constructor"
 ]);
-function _e(e, t, n) {
+function ye(e, t, n) {
 	let r = t.split(".");
-	if (r.some((e) => e === "" || ge.has(e))) throw Error(`Invalid param path "${t}"`);
+	if (r.some((e) => e === "" || ve.has(e))) throw Error(`Invalid param path "${t}"`);
 	let i = e;
 	for (let e = 0; e < r.length - 1; e++) {
 		let t = i[r[e]];
@@ -1839,17 +1834,17 @@ function _e(e, t, n) {
 	}
 	i[r[r.length - 1]] = n;
 }
-function ve(e, t) {
+function be(e, t) {
 	let n = {};
-	for (let r of H[e]) he(r, t, e) && A(n, e, r, t[r.path] ?? r.default);
+	for (let r of V[e]) _e(r, t, e) && k(n, e, r, t[r.path] ?? r.default);
 	return n;
 }
-function ye(e, t, n) {
+function xe(e, t, n) {
 	let r = {};
-	for (let i of H[e]) i.path !== n && i.visibleWhen?.path !== n || !he(i, t, e) || A(r, e, i, t[i.path] ?? i.default);
+	for (let i of V[e]) i.path !== n && i.visibleWhen?.path !== n || !_e(i, t, e) || k(r, e, i, t[i.path] ?? i.default);
 	return r;
 }
-var be = [
+var Se = [
 	"filter",
 	"distortion",
 	"bitcrusher",
@@ -1859,10 +1854,10 @@ var be = [
 	"eq",
 	"compressor"
 ];
-function xe(e) {
-	return typeof e == "string" && be.includes(e);
+function Ce(e) {
+	return typeof e == "string" && Se.includes(e);
 }
-var Se = [
+var we = [
 	{
 		value: "4m",
 		label: "4 bars",
@@ -1938,18 +1933,18 @@ var Se = [
 		label: "1/32",
 		quarters: .125
 	}
-], Ce = Se.map(({ value: e, label: t }) => ({
+], Te = we.map(({ value: e, label: t }) => ({
 	value: e,
 	label: t
 }));
-function we(e) {
-	return Se.find((t) => t.value === e)?.quarters ?? null;
+function Ee(e) {
+	return we.find((t) => t.value === e)?.quarters ?? null;
 }
-function Te(e, t) {
-	let n = we(e) ?? 1;
+function De(e, t) {
+	let n = Ee(e) ?? 1;
 	return 60 / (Number.isFinite(t) && t > 0 ? t : 120) * n;
 }
-var Ee = () => {
+var Oe = () => {
 	let e = v("wet", "Mix", "Mix", {
 		min: 0,
 		max: 1,
@@ -1959,7 +1954,7 @@ var Ee = () => {
 		unit: ""
 	}, "How much of the effected sound is heard against the dry sound going in.", "At 1 you hear only the pedal; lower values blend the untouched sound back in.");
 	return e.modulatable = !0, e;
-}, G = (e) => (e.modulatable = !0, e), De = (e) => (e.rebuild = !0, e), Oe = [
+}, U = (e) => (e.modulatable = !0, e), ke = (e) => (e.rebuild = !0, e), Ae = [
 	{
 		value: "sine",
 		label: "Sine"
@@ -1977,7 +1972,7 @@ var Ee = () => {
 		label: "Sawtooth"
 	}
 ];
-function ke() {
+function je() {
 	return [
 		y("type", "Type", "Filter", [
 			{
@@ -1997,24 +1992,23 @@ function ke() {
 				label: "Notch"
 			}
 		], "lowpass", "Which part of the sound the filter keeps: low-pass keeps the lows, high-pass the highs, and band-pass a band in the middle. Notch removes a band.", "Low-pass darkens and warms, high-pass thins, band-pass sounds like a telephone, and a swept notch gives a hollow, phasey whoosh."),
-		G(v("frequency", "Cutoff", "Filter", {
+		U(v("frequency", "Cutoff", "Filter", {
 			min: 20,
 			max: 2e4,
 			default: 1200,
 			curve: "log",
 			unit: "Hz"
 		}, "Where the filter starts to act on the whole instrument, after every layer is mixed.", "Sweep it slowly for the classic filter rise; an LFO on it gives a wah or a slow throb.")),
-		G(v("Q", "Resonance", "Filter", {
+		U(v("Q", "Resonance", "Filter", {
 			min: .1,
 			max: 20,
 			default: 1,
 			curve: "log",
-			step: .1,
 			unit: ""
 		}, "How much the filter emphasizes the frequencies right at the cutoff.", "Higher values add a vocal, whistling peak that sings as the cutoff moves; very high values squeal."))
 	];
 }
-function Ae() {
+function Me() {
 	return [
 		v("distortion", "Drive", "Distortion", {
 			min: 0,
@@ -2038,10 +2032,10 @@ function Ae() {
 				label: "Smoothest"
 			}
 		], "none", "Runs the distortion at a higher internal sample rate so harsh overtones fold back less.", "Raw has a gritty, aliased crunch that suits chip sounds; smoother settings sound cleaner and cost more processing."),
-		Ee()
+		Oe()
 	];
 }
-function je() {
+function Ne() {
 	return [v("bits", "Bits", "Bitcrusher", {
 		min: 1,
 		max: 16,
@@ -2049,16 +2043,15 @@ function je() {
 		curve: "linear",
 		step: 1,
 		unit: "bits"
-	}, "How many volume steps the sound is rounded to; each bit doubles the number of steps.", "Around 8 bits sounds like an old console sample; 3 or 4 bits turn into a fizzy, broken-speaker crunch."), Ee()];
+	}, "How many volume steps the sound is rounded to; each bit doubles the number of steps.", "Around 8 bits sounds like an old console sample; 3 or 4 bits turn into a fizzy, broken-speaker crunch."), Oe()];
 }
-function Me() {
+function Pe() {
 	return [
-		G(v("frequency", "Rate", "Chorus", {
+		U(v("frequency", "Rate", "Chorus", {
 			min: .1,
 			max: 20,
 			default: 1.5,
 			curve: "log",
-			step: .01,
 			unit: "Hz"
 		}, "How fast the chorus sweeps its delayed copies, in sweeps per second.", "Slow rates shimmer gently like a twelve-string; fast ones wobble toward vibrato.")),
 		v("delayTime", "Delay time", "Chorus", {
@@ -2066,7 +2059,6 @@ function Me() {
 			max: 20,
 			default: 3.5,
 			curve: "log",
-			step: .1,
 			unit: "ms"
 		}, "How far behind the original the delayed copies sit before they sweep.", "Short delays give a tight shimmer; longer ones spread into a doubled, slightly detuned ensemble."),
 		v("depth", "Depth", "Chorus", {
@@ -2093,17 +2085,16 @@ function Me() {
 			step: 1,
 			unit: "°"
 		}, "How far apart the left and right sweeps run, in degrees of their cycle.", "At 180 the two sides move opposite each other for a wide stereo image; at 0 the chorus sits in the middle."),
-		Ee()
+		Oe()
 	];
 }
-function Ne() {
+function Fe() {
 	return [
-		G(v("frequency", "Rate", "Phaser", {
+		U(v("frequency", "Rate", "Phaser", {
 			min: .05,
 			max: 20,
 			default: .5,
 			curve: "log",
-			step: .01,
 			unit: "Hz"
 		}, "How fast the phaser sweeps its notches up and down, in sweeps per second.", "Slow rates give the swooshing jet sound; fast ones turn into a bubbly warble.")),
 		v("octaves", "Range", "Phaser", {
@@ -2121,15 +2112,14 @@ function Ne() {
 			curve: "log",
 			unit: "Hz"
 		}, "The lowest point of the sweep.", "Low values make the sweep growl through the body of the sound; high values keep it up in the sizzle."),
-		G(v("Q", "Resonance", "Phaser", {
+		U(v("Q", "Resonance", "Phaser", {
 			min: .1,
 			max: 20,
 			default: 10,
 			curve: "log",
-			step: .1,
 			unit: ""
 		}, "How sharp and pronounced the sweeping notches are.", "Higher values make the sweep whistle and stand out; lower values keep it soft.")),
-		De(v("stages", "Stages", "Phaser", {
+		ke(v("stages", "Stages", "Phaser", {
 			min: 1,
 			max: 12,
 			default: 10,
@@ -2137,20 +2127,19 @@ function Ne() {
 			step: 1,
 			unit: ""
 		}, "How many filter stages build the effect; more stages carve more notches.", "Few stages sound gentle and vintage; many sound deep and dramatic, and cost more processing.")),
-		Ee()
+		Oe()
 	];
 }
-function Pe() {
+function Ie() {
 	return [
-		G(v("frequency", "Rate", "Tremolo", {
+		U(v("frequency", "Rate", "Tremolo", {
 			min: .1,
 			max: 40,
 			default: 6,
 			curve: "log",
-			step: .01,
 			unit: "Hz"
 		}, "How fast the volume pulses, in pulses per second.", "Around 4–8 Hz is the classic surf-amp shimmer; faster rates flutter like a helicopter.")),
-		G(v("depth", "Depth", "Tremolo", {
+		U(v("depth", "Depth", "Tremolo", {
 			min: 0,
 			max: 1,
 			default: .5,
@@ -2158,7 +2147,7 @@ function Pe() {
 			step: .01,
 			unit: ""
 		}, "How far the volume dips on each pulse.", "Low values add a gentle pulse; at 1 the sound chops all the way to silence.")),
-		y("type", "Shape", "Tremolo", Oe, "sine", "The shape of each volume pulse.", "Sine is smooth and gentle; square chops hard like a gate, and sawtooth gives a pumping swell."),
+		y("type", "Shape", "Tremolo", Ae, "sine", "The shape of each volume pulse.", "Sine is smooth and gentle; square chops hard like a gate, and sawtooth gives a pumping swell."),
 		v("spread", "Width", "Tremolo", {
 			min: 0,
 			max: 180,
@@ -2167,22 +2156,23 @@ function Pe() {
 			step: 1,
 			unit: "°"
 		}, "How far apart the left and right pulses run, in degrees of their cycle.", "At 180 the sound bounces between the speakers like an auto-panner; at 0 both sides pulse together."),
-		Ee()
+		Oe()
 	];
 }
-var Fe = (e, t, n, r) => G(v(e, t, "EQ", {
+var Le = (e, t, n, r) => U(v(e, t, "EQ", {
 	min: -24,
 	max: 12,
 	default: 0,
 	curve: "linear",
 	step: .1,
+	drag: .5,
 	unit: "dB"
 }, n, r));
-function Ie() {
+function Re() {
 	return [
-		Fe("low", "Low gain", "Boosts or cuts everything below the low split.", "Cut it to stop a lead muddying the bass; boost it for a fatter bottom end."),
-		Fe("mid", "Mid gain", "Boosts or cuts the band between the two splits, where most of a sound's body lives.", "Cutting scoops the sound out like a metal guitar tone; boosting pushes it forward like a telephone."),
-		Fe("high", "High gain", "Boosts or cuts everything above the high split.", "Boost for air and sparkle; cut to tame a harsh, fizzy top."),
+		Le("low", "Low gain", "Boosts or cuts everything below the low split.", "Cut it to stop a lead muddying the bass; boost it for a fatter bottom end."),
+		Le("mid", "Mid gain", "Boosts or cuts the band between the two splits, where most of a sound's body lives.", "Cutting scoops the sound out like a metal guitar tone; boosting pushes it forward like a telephone."),
+		Le("high", "High gain", "Boosts or cuts everything above the high split.", "Boost for air and sparkle; cut to tame a harsh, fizzy top."),
 		v("lowFrequency", "Low split", "EQ", {
 			min: 40,
 			max: 1e3,
@@ -2199,14 +2189,15 @@ function Ie() {
 		}, "Where the mid band ends and the high band begins.", "Lower settings let the high knob shape the bite of the sound; higher ones touch only the sheen.")
 	];
 }
-function Le() {
+function ze() {
 	return [
-		G(v("threshold", "Threshold", "Compressor", {
+		U(v("threshold", "Threshold", "Compressor", {
 			min: -60,
 			max: 0,
 			default: -24,
 			curve: "linear",
-			step: .5,
+			step: .1,
+			drag: .5,
 			unit: "dB"
 		}, "The level above which the compressor starts turning the sound down.", "Lower thresholds squash more of the sound, evening out loud and quiet notes.")),
 		v("ratio", "Ratio", "Compressor", {
@@ -2214,7 +2205,6 @@ function Le() {
 			max: 20,
 			default: 4,
 			curve: "log",
-			step: .1,
 			unit: ":1"
 		}, "How strongly sound above the threshold is turned down: at 4:1, every 4 dB over comes out as 1 dB over.", "Low ratios are gentle glue; high ratios flatten peaks like a limiter."),
 		v("attack", "Attack", "Compressor", {
@@ -2241,41 +2231,40 @@ function Le() {
 		}, "How gradually compression fades in around the threshold.", "A hard knee (low) grabs abruptly; a soft knee (high) eases in and sounds more natural.")
 	];
 }
-var Re = {
-	filter: ke(),
-	distortion: Ae(),
-	bitcrusher: je(),
-	chorus: Me(),
-	phaser: Ne(),
-	tremolo: Pe(),
-	eq: Ie(),
-	compressor: Le()
+var Be = {
+	filter: je(),
+	distortion: Me(),
+	bitcrusher: Ne(),
+	chorus: Pe(),
+	phaser: Fe(),
+	tremolo: Ie(),
+	eq: Re(),
+	compressor: ze()
 };
-function ze(e) {
-	return Re[e];
+function Ve(e) {
+	return Be[e];
 }
-function Be(e, t) {
-	return Re[e].find((e) => e.path === t);
+function He(e, t) {
+	return Be[e].find((e) => e.path === t);
 }
-var Ve = [
+var Ue = [
 	"reverb",
 	"delay",
 	"chorus"
-], He = {
+], We = {
 	reverb: "Reverb",
 	delay: "Delay",
 	chorus: "Chorus"
 };
-function Ue(e) {
-	return typeof e == "string" && Ve.includes(e);
+function Ge(e) {
+	return typeof e == "string" && Ue.includes(e);
 }
-var We = {
+var Ke = {
 	reverb: [v("decay", "Decay", "Reverb", {
 		min: .2,
 		max: 12,
 		default: 2.5,
 		curve: "log",
-		step: .01,
 		unit: "s"
 	}, "How long the room keeps ringing after a sound stops. Changing it rebuilds the room, so expect a brief glitch.", "Short decays sound like a small room; long ones like a hall or a cave."), v("preDelay", "Pre-delay", "Reverb", {
 		min: 0,
@@ -2285,7 +2274,7 @@ var We = {
 		step: .001,
 		unit: "s"
 	}, "A short gap before the reverb starts, as if the walls were farther away.", "A little pre-delay keeps notes crisp in front of the reverb instead of smearing into it.")],
-	delay: [y("division", "Time", "Delay", Ce, "8n.", "The gap between echoes, locked to the song's tempo.", "A dotted eighth gives the galloping echo of countless lead lines; a quarter note sounds like a canyon answering back."), v("feedback", "Feedback", "Delay", {
+	delay: [y("division", "Time", "Delay", Te, "8n.", "The gap between echoes, locked to the song's tempo.", "A dotted eighth gives the galloping echo of countless lead lines; a quarter note sounds like a canyon answering back."), v("feedback", "Feedback", "Delay", {
 		min: 0,
 		max: .9,
 		default: .35,
@@ -2299,7 +2288,6 @@ var We = {
 			max: 20,
 			default: 1.5,
 			curve: "log",
-			step: .01,
 			unit: "Hz"
 		}, "How fast the chorus sweeps its delayed copies, in sweeps per second.", "Slow rates shimmer gently; fast ones wobble toward vibrato."),
 		v("delayTime", "Delay time", "Chorus", {
@@ -2307,7 +2295,6 @@ var We = {
 			max: 20,
 			default: 3.5,
 			curve: "log",
-			step: .1,
 			unit: "ms"
 		}, "How far behind the original the delayed copies sit.", "Short delays give a tight shimmer; longer ones spread into a doubled ensemble."),
 		v("depth", "Depth", "Chorus", {
@@ -2328,29 +2315,28 @@ var We = {
 		}, "How far apart the left and right sweeps run.", "At 180 the chorus is as wide as it gets; at 0 it sits in the middle.")
 	]
 };
-function Ge(e) {
-	return We[e];
+function qe(e) {
+	return Ke[e];
 }
-function Ke(e) {
-	return W(We[e], {});
+function Je(e) {
+	return H(Ke[e], {});
 }
-function qe(e, t) {
-	return W(We[e], t);
+function Ye(e, t) {
+	return H(Ke[e], t);
 }
-var Je = [
+var Xe = [
 	"sine",
 	"triangle",
 	"square",
 	"sawtooth"
-], K = {
-	shape: y("shape", "Shape", "LFO", Oe, "sine", "The shape of the slow wave that turns the knobs it is connected to.", "Sine and triangle sweep smoothly back and forth; square flips between two settings, and sawtooth ramps up and snaps back."),
-	division: y("division", "Rate", "LFO", Ce, "1m", "One full sweep, as a note length at the song's tempo.", "Longer divisions give slow evolving movement; short ones give rhythmic pulsing that stays in time with the song."),
+], W = {
+	shape: y("shape", "Shape", "LFO", Ae, "sine", "The shape of the slow wave that turns the knobs it is connected to.", "Sine and triangle sweep smoothly back and forth; square flips between two settings, and sawtooth ramps up and snaps back."),
+	division: y("division", "Rate", "LFO", Te, "1m", "One full sweep, as a note length at the song's tempo.", "Longer divisions give slow evolving movement; short ones give rhythmic pulsing that stays in time with the song."),
 	hz: v("hz", "Rate", "LFO", {
 		min: .02,
 		max: 20,
 		default: 1,
 		curve: "log",
-		step: .01,
 		unit: "Hz"
 	}, "Sweeps per second, independent of the tempo.", "Below 1 Hz the movement drifts slowly; around 5 Hz it becomes vibrato or tremolo territory."),
 	depth: v("depth", "Depth", "LFO", {
@@ -2367,6 +2353,7 @@ var Je = [
 		default: 0,
 		curve: "linear",
 		step: .01,
+		clicks: "ladder",
 		unit: "s"
 	}, "How long each note holds its pitch still before this LFO's wobble starts. The wobble's timing stays shared by every note; only when it reaches each one changes. Knobs other than pitch ignore it.", "A held note that sings straight, then blooms into vibrato, like a trumpet or a singer."),
 	fade: v("fade", "Fade", "LFO", {
@@ -2375,6 +2362,7 @@ var Je = [
 		default: 0,
 		curve: "linear",
 		step: .01,
+		clicks: "ladder",
 		unit: "s"
 	}, "How long each note's wobble takes to grow from nothing to full depth once Delay is over. Knobs other than pitch ignore it.", "Zero snaps the vibrato in at full depth; a second or so lets it swell in gently."),
 	connectionDepth: v("depth", "Amount", "LFO", {
@@ -2386,34 +2374,33 @@ var Je = [
 		unit: ""
 	}, "How much of this LFO's swing reaches this one knob, on top of the LFO's overall Depth. Negative values invert it.", "Run two knobs at opposite amounts and one rises while the other falls.")
 };
-function Ye(e, t) {
-	return e.sync ? 1 / Te(e.division, t) : Number.isFinite(e.hz) ? Math.min(K.hz.max, Math.max(K.hz.min, e.hz)) : K.hz.default;
+function Ze(e, t) {
+	return e.sync ? 1 / De(e.division, t) : Number.isFinite(e.hz) ? Math.min(W.hz.max, Math.max(W.hz.min, e.hz)) : W.hz.default;
 }
-var Xe = {
-	division: y("division", "Rate", "Repeat", Ce, "16n", "How often a held note strikes again, as a note length on the song's grid. The first strike is the key press; the rest land on the beat.", "A 1/16 roll locks in with the drums; 1/32 at a fast tempo blurs into a buzz."),
+var Qe = {
+	division: y("division", "Rate", "Repeat", Te, "16n", "How often a held note strikes again, as a note length on the song's grid. The first strike is the key press; the rest land on the beat.", "A 1/16 roll locks in with the drums; 1/32 at a fast tempo blurs into a buzz."),
 	hz: v("hz", "Rate", "Repeat", {
 		min: .5,
 		max: 40,
 		default: 8,
 		curve: "log",
-		step: .1,
 		unit: "Hz"
 	}, "Strikes per second while a note is held, counted from the moment each key goes down, like the old organs' Repeat tab.", "Around 8 Hz a banjo goes plink, plink, plink; past 25 Hz the strikes run together into a mechanical, pitched buzz.")
 };
-function Ze(e, t) {
-	return e.sync ? 1 / Te(e.division, t) : Number.isFinite(e.hz) ? Math.min(Xe.hz.max, Math.max(Xe.hz.min, e.hz)) : Xe.hz.default;
+function $e(e, t) {
+	return e.sync ? 1 / De(e.division, t) : Number.isFinite(e.hz) ? Math.min(Qe.hz.max, Math.max(Qe.hz.min, e.hz)) : Qe.hz.default;
 }
-function Qe(e) {
+function et(e) {
 	if (typeof e != "object" || !e || Array.isArray(e)) return null;
-	let t = e, n = q(t, "division");
+	let t = e, n = G(t, "division");
 	return {
-		on: q(t, "on") === !0,
-		sync: q(t, "sync") === !0,
-		division: typeof n == "string" && we(n) !== null ? n : Xe.division.default,
-		hz: ct(q(t, "hz"), Xe.hz.min, Xe.hz.max, Xe.hz.default)
+		on: G(t, "on") === !0,
+		sync: G(t, "sync") === !0,
+		division: typeof n == "string" && Ee(n) !== null ? n : Qe.division.default,
+		hz: ut(G(t, "hz"), Qe.hz.min, Qe.hz.max, Qe.hz.default)
 	};
 }
-var $e = {
+var tt = {
 	kind: "number",
 	path: "volume",
 	label: "Level",
@@ -2428,10 +2415,10 @@ var $e = {
 	tip: "How loud this layer is against the others.",
 	listenFor: "An LFO here makes the layer swell and fade, a slow tremolo on just this part of the sound."
 };
-function et(e, t) {
+function nt(e, t) {
 	return `layer:${e}:${t}`;
 }
-function tt(e) {
+function rt(e) {
 	if (typeof e != "string") return null;
 	let t = e.indexOf(":"), n = t < 0 ? -1 : e.indexOf(":", t + 1);
 	if (n < 0) return null;
@@ -2451,21 +2438,21 @@ function tt(e) {
 		path: a
 	} : null;
 }
-function nt(e, t) {
-	let n = tt(t);
+function it(e, t) {
+	let n = rt(t);
 	if (!n) return null;
 	if (n.kind === "layer") {
 		let t = e.layers[n.layer];
 		if (!t) return null;
-		if (n.path === "volume") return $e;
-		let r = de(t.voiceType, n.path);
-		return r?.kind === "number" && le(t.voiceType, n.path) ? r : null;
+		if (n.path === "volume") return tt;
+		let r = pe(t.voiceType, n.path);
+		return r?.kind === "number" && ue(t.voiceType, n.path) ? r : null;
 	}
-	let r = e.effects?.find((e) => e.id === n.effectId), i = r ? Be(r.type, n.path) : void 0;
+	let r = e.effects?.find((e) => e.id === n.effectId), i = r ? He(r.type, n.path) : void 0;
 	return i?.kind === "number" && i.modulatable ? i : null;
 }
-function rt(e, t) {
-	let n = nt(e, t), r = tt(t);
+function at(e, t) {
+	let n = it(e, t), r = rt(t);
 	if (!n || !r) return null;
 	let i;
 	if (r.kind === "layer") {
@@ -2474,19 +2461,19 @@ function rt(e, t) {
 	} else i = e.effects.find((e) => e.id === r.effectId).params[r.path];
 	return typeof i == "number" && Number.isFinite(i) ? i : n.default;
 }
-function it(e, t) {
-	let n = nt(e, t);
-	return n && tt(t)?.kind === "layer" && n.unit === "cents" && n.curve === "linear" ? (n.max - n.min) / 2 : null;
+function ot(e, t) {
+	let n = it(e, t);
+	return n && rt(t)?.kind === "layer" && n.unit === "cents" && n.curve === "linear" ? (n.max - n.min) / 2 : null;
 }
-function at(e) {
+function st(e) {
 	return (e.delay ?? 0) > 0 || (e.fade ?? 0) > 0;
 }
-function ot(e, t, n) {
-	let r = ue(e, t), i = Math.min(1, Math.abs(Number.isFinite(n) ? n : 0)) / 2, a = U(e, r - i), o = U(e, r + i);
+function ct(e, t, n) {
+	let r = de(e, t), i = Math.min(1, Math.abs(Number.isFinite(n) ? n : 0)) / 2, a = fe(e, r - i), o = fe(e, r + i);
 	return n < 0 ? [o, a] : [a, o];
 }
-var q = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
-function st(e) {
+var G = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
+function lt(e) {
 	if (typeof e != "string") return null;
 	let t = e.trim();
 	return t.length > 0 && t.length <= 64 && !t.includes(":") && ![
@@ -2495,61 +2482,61 @@ function st(e) {
 		"constructor"
 	].includes(t) ? t : null;
 }
-var ct = (e, t, n, r) => typeof e == "number" && Number.isFinite(e) ? Math.min(n, Math.max(t, e)) : r;
-function lt(e) {
+var ut = (e, t, n, r) => typeof e == "number" && Number.isFinite(e) ? Math.min(n, Math.max(t, e)) : r;
+function dt(e) {
 	if (typeof e != "object" || !e || Array.isArray(e)) return null;
-	let t = e, n = st(q(t, "id")), r = q(t, "type");
-	return n === null || !xe(r) ? null : {
+	let t = e, n = lt(G(t, "id")), r = G(t, "type");
+	return n === null || !Ce(r) ? null : {
 		id: n,
 		type: r,
-		bypass: q(t, "bypass") === !0,
-		params: W(Re[r], q(t, "params"))
+		bypass: G(t, "bypass") === !0,
+		params: H(Be[r], G(t, "params"))
 	};
 }
-function ut(e, t) {
+function ft(e, t) {
 	if (typeof e != "object" || !e || Array.isArray(e)) return null;
-	let n = e, r = st(q(n, "id"));
+	let n = e, r = lt(G(n, "id"));
 	if (r === null) return null;
-	let i = q(n, "shape"), a = q(n, "division"), o = [], s = q(n, "connections");
+	let i = G(n, "shape"), a = G(n, "division"), o = [], s = G(n, "connections");
 	if (Array.isArray(s)) for (let e of s.slice(0, 64)) {
 		if (o.length >= 16) break;
 		if (typeof e != "object" || !e) continue;
-		let n = q(e, "target");
+		let n = G(e, "target");
 		typeof n == "string" && t(n) && !o.some((e) => e.target === n) && o.push({
 			target: n,
-			depth: ct(q(e, "depth"), -1, 1, 1)
+			depth: ut(G(e, "depth"), -1, 1, 1)
 		});
 	}
-	let c = ct(q(n, "delay"), 0, 10, 0), l = ct(q(n, "fade"), 0, 10, 0);
+	let c = ut(G(n, "delay"), 0, 10, 0), l = ut(G(n, "fade"), 0, 10, 0);
 	return {
 		id: r,
-		shape: Je.includes(i) ? i : "sine",
-		sync: q(n, "sync") !== !1,
-		division: typeof a == "string" && we(a) !== null ? a : K.division.default,
-		hz: ct(q(n, "hz"), K.hz.min, K.hz.max, K.hz.default),
-		depth: ct(q(n, "depth"), 0, 1, K.depth.default),
+		shape: Xe.includes(i) ? i : "sine",
+		sync: G(n, "sync") !== !1,
+		division: typeof a == "string" && Ee(a) !== null ? a : W.division.default,
+		hz: ut(G(n, "hz"), W.hz.min, W.hz.max, W.hz.default),
+		depth: ut(G(n, "depth"), 0, 1, W.depth.default),
 		...c > 0 ? { delay: c } : {},
 		...l > 0 ? { fade: l } : {},
 		connections: o
 	};
 }
-function dt(e) {
+function pt(e) {
 	let t = [];
 	if (!Array.isArray(e)) return t;
 	for (let n of e.slice(0, 24)) {
 		if (t.length >= 6) break;
-		let e = lt(n);
+		let e = dt(n);
 		e && !t.some((t) => t.id === e.id) && t.push(e);
 	}
 	return t;
 }
-function ft(e, t) {
+function mt(e, t) {
 	let n = [];
 	if (!Array.isArray(e)) return n;
-	let r = /* @__PURE__ */ new Set(), i = (e) => !r.has(e) && nt(t, e) !== null;
+	let r = /* @__PURE__ */ new Set(), i = (e) => !r.has(e) && it(t, e) !== null;
 	for (let t of e.slice(0, 12)) {
 		if (n.length >= 3) break;
-		let e = ut(t, i);
+		let e = ft(t, i);
 		if (e && !n.some((t) => t.id === e.id)) {
 			for (let t of e.connections) r.add(t.target);
 			n.push(e);
@@ -2559,15 +2546,15 @@ function ft(e, t) {
 }
 //#endregion
 //#region src/engine/formant-voice.ts
-function pt() {
-	let { "envelope.attack": e, "envelope.release": t, ...n } = fe("FormantVoice");
-	return mt({
+function ht() {
+	let { "envelope.attack": e, "envelope.release": t, ...n } = me("FormantVoice");
+	return gt({
 		...n,
 		attack: e,
 		release: t
 	}, {});
 }
-function mt(e, t) {
+function gt(e, t) {
 	let n = { ...e }, r = n;
 	for (let [e, i] of Object.entries(t)) if (e === "envelope" && typeof i == "object" && i) {
 		let e = i;
@@ -2575,11 +2562,11 @@ function mt(e, t) {
 	} else Object.hasOwn(r, e) && typeof i == typeof r[e] && (r[e] = i);
 	return n;
 }
-var ht = .35, gt = .47, _t = 1.6, vt = .12, yt = 6e3, bt = .006, xt = .05, St = Array.from({ length: 40 }, (e, t) => 1 / (t + 1) ** 1.6);
-function Ct(e) {
+var _t = .35, vt = .47, yt = 1.6, bt = .12, xt = 6e3, St = .006, Ct = .05, wt = Array.from({ length: 40 }, (e, t) => 1 / (t + 1) ** 1.6);
+function Tt(e) {
 	return 1200 * Math.log2(Math.min(2, Math.max(.5, e * 2)));
 }
-var wt = class {
+var Et = class {
 	osc;
 	tilt;
 	breathSig;
@@ -2604,7 +2591,7 @@ var wt = class {
 	lastHz = 0;
 	curHz = 0;
 	constructor(e, t) {
-		this.Tone = e, this.p = mt(pt(), t);
+		this.Tone = e, this.p = gt(ht(), t);
 		let n = this.p, r = (e) => (this.nodes.push(e), e);
 		this.osc = r(new e.Oscillator({
 			type: "sawtooth",
@@ -2620,10 +2607,10 @@ var wt = class {
 		let a = r(new e.Noise("white"));
 		this.breathSig = r(new e.Signal(n.breath));
 		let o = r(new e.Gain(0));
-		this.puff = r(new e.Gain(ht)), this.breathSig.connect(o.gain), a.connect(o), o.connect(this.puff), this.puff.connect(i);
+		this.puff = r(new e.Gain(_t)), this.breathSig.connect(o.gain), a.connect(o), o.connect(this.puff), this.puff.connect(i);
 		let s = r(new e.Gain(-.5));
 		this.breathSig.connect(s), s.connect(this.srcGain.gain), this.amp = r(new e.Gain(0)), this.env = r(new e.Gain(0)), this.shiftSig = r(new e.Signal(n.formantShift));
-		let c = r(new e.Gain(.5)), l = r(new e.WaveShaper(Ct, 1024));
+		let c = r(new e.Gain(.5)), l = r(new e.WaveShaper(Tt, 1024));
 		this.shiftSig.connect(c), c.connect(l), this.formants = [
 			0,
 			1,
@@ -2671,12 +2658,12 @@ var wt = class {
 		return this.env.connect(e), this;
 	}
 	set(e) {
-		let t = mt(this.p, e), n = this.p;
+		let t = gt(this.p, e), n = this.p;
 		return this.p = t, t.brightness !== n.brightness && this.tilt.frequency.rampTo(t.brightness, .05), t.breath !== n.breath && this.breathSig.rampTo(t.breath, .05), t.formantShift !== n.formantShift && this.shiftSig.rampTo(t.formantShift, .05), t.vibRate !== n.vibRate && this.vibLfo.frequency.rampTo(t.vibRate, .05), t.detune !== n.detune && this.osc.detune.rampTo(t.detune, .05), this.applySource(), this.applyRoughness(), this;
 	}
 	applySource() {
 		let e = this.p.source === "saw" ? "saw" : "glottal";
-		e !== this.source && (this.source = e, e === "saw" ? this.osc.type = "sawtooth" : this.osc.partials = St);
+		e !== this.source && (this.source = e, e === "saw" ? this.osc.type = "sawtooth" : this.osc.partials = wt);
 	}
 	applyRoughness() {
 		let e = Math.min(1, Math.max(0, this.p.roughness)), t = 30 + 30 * e;
@@ -2715,28 +2702,28 @@ var wt = class {
 			let e = h(x.vowel, a.voiceMix, m);
 			S = e.map((e) => e[0]), C = e.map((e) => e[1]);
 		} else x?.locus && (S = x.locus.map((e) => e * m), C = x.lg ? x.lg.map(p) : _.map((e) => e[1]));
-		let w = x ? Math.max(.015, x.trans * (.4 + .6 * b)) : 0, T = x?.vot ?? 0, E = t + .004 + T, D = E + w, O = D + .1, k = O + a.morphTime, A = this.osc.frequency;
-		A.cancelAndHoldAtTime(t);
-		let j = A.getValueAtTime(t), M = typeof j == "number" && Number.isFinite(j) ? j : 0, N = u;
-		a.scoop > 0 ? N = u * 2 ** (-a.scoop / 1200) : a.portamento > 0 && this.lastHz > 0 && (N = M > 0 ? M : this.lastHz), A.setValueAtTime(N, t), N !== u && A.exponentialRampToValueAtTime(u, t + Math.max(.02, a.portamento)), this.lastHz = u, this.curHz = u;
-		let P = this.vibDepth.gain;
-		P.cancelAndHoldAtTime(t), P.setValueAtTime(0, t), P.setValueAtTime(0, t + a.vibDelay), P.linearRampToValueAtTime(a.vibDepth, t + a.vibDelay + .3), this.formants.forEach((e, n) => {
+		let w = x ? Math.max(.015, x.trans * (.4 + .6 * b)) : 0, T = x?.vot ?? 0, E = t + .004 + T, D = E + w, O = D + .1, ee = O + a.morphTime, k = this.osc.frequency;
+		k.cancelAndHoldAtTime(t);
+		let A = k.getValueAtTime(t), j = typeof A == "number" && Number.isFinite(A) ? A : 0, M = u;
+		a.scoop > 0 ? M = u * 2 ** (-a.scoop / 1200) : a.portamento > 0 && this.lastHz > 0 && (M = j > 0 ? j : this.lastHz), k.setValueAtTime(M, t), M !== u && k.exponentialRampToValueAtTime(u, t + Math.max(.02, a.portamento)), this.lastHz = u, this.curHz = u;
+		let N = this.vibDepth.gain;
+		N.cancelAndHoldAtTime(t), N.setValueAtTime(0, t), N.setValueAtTime(0, t + a.vibDelay), N.linearRampToValueAtTime(a.vibDepth, t + a.vibDelay + .3), this.formants.forEach((e, n) => {
 			let [r, i, o] = _[n], s = Math.max(1, r * a.formantShift / (o * a.bandwidth)), c = e.filter.frequency, l = e.gain.gain;
-			e.filter.Q.cancelAndHoldAtTime(t), e.filter.Q.setValueAtTime(s, t), c.cancelAndHoldAtTime(t), l.cancelAndHoldAtTime(t), c.setValueAtTime(S ? S[n] : r, t), l.setValueAtTime((C ? C[n] : i) * _t, t), c.linearRampToValueAtTime(r, D), l.linearRampToValueAtTime(i * _t, D), a.morph > .01 && (c.setValueAtTime(r, O), c.linearRampToValueAtTime(y[n][0], k), l.setValueAtTime(i * _t, O), l.linearRampToValueAtTime(y[n][1] * _t, k));
+			e.filter.Q.cancelAndHoldAtTime(t), e.filter.Q.setValueAtTime(s, t), c.cancelAndHoldAtTime(t), l.cancelAndHoldAtTime(t), c.setValueAtTime(S ? S[n] : r, t), l.setValueAtTime((C ? C[n] : i) * yt, t), c.linearRampToValueAtTime(r, D), l.linearRampToValueAtTime(i * yt, D), a.morph > .01 && (c.setValueAtTime(r, O), c.linearRampToValueAtTime(y[n][0], ee), l.setValueAtTime(i * yt, O), l.linearRampToValueAtTime(y[n][1] * yt, ee));
 		});
-		let F = this.amp.gain;
-		if (F.cancelAndHoldAtTime(t), F.linearRampToValueAtTime(0, t + .004), x?.kind === "nasal") {
+		let P = this.amp.gain;
+		if (P.cancelAndHoldAtTime(t), P.linearRampToValueAtTime(0, t + .004), x?.kind === "nasal") {
 			let e = t + .004 + Math.max(.016, a.attack);
-			F.linearRampToValueAtTime(1 - .65 * b, e), F.linearRampToValueAtTime(1, Math.max(D, e + .01));
-		} else F.setValueAtTime(0, E), F.linearRampToValueAtTime(1, E + Math.max(.004, a.attack));
-		let I = this.env.gain;
-		I.cancelAndHoldAtTime(t), I.linearRampToValueAtTime(.5 + .5 * n, t + .005);
-		let L = this.puff.gain;
-		L.cancelAndHoldAtTime(t), L.setValueAtTime(gt, t), L.linearRampToValueAtTime(ht, t + .15);
-		let R = this.cGain.gain;
-		if (R.cancelAndHoldAtTime(t), R.linearRampToValueAtTime(0, t + bt), x?.burst) {
-			let [e, n, r] = x.burst, i = t + r + T, a = Math.min(yt, e * Math.sqrt(g));
-			this.cFilter.frequency.cancelAndHoldAtTime(t), this.cFilter.Q.cancelAndHoldAtTime(t), this.cFilter.frequency.linearRampToValueAtTime(a, t + bt), this.cFilter.Q.linearRampToValueAtTime(n, t + bt), R.linearRampToValueAtTime(vt * b, t + bt * 2), R.exponentialRampToValueAtTime(1e-4, Math.max(i, t + bt * 3)), R.linearRampToValueAtTime(0, Math.max(i, t + bt * 3) + bt);
+			P.linearRampToValueAtTime(1 - .65 * b, e), P.linearRampToValueAtTime(1, Math.max(D, e + .01));
+		} else P.setValueAtTime(0, E), P.linearRampToValueAtTime(1, E + Math.max(.004, a.attack));
+		let F = this.env.gain;
+		F.cancelAndHoldAtTime(t), F.linearRampToValueAtTime(.5 + .5 * n, t + .005);
+		let I = this.puff.gain;
+		I.cancelAndHoldAtTime(t), I.setValueAtTime(vt, t), I.linearRampToValueAtTime(_t, t + .15);
+		let L = this.cGain.gain;
+		if (L.cancelAndHoldAtTime(t), L.linearRampToValueAtTime(0, t + St), x?.burst) {
+			let [e, n, r] = x.burst, i = t + r + T, a = Math.min(xt, e * Math.sqrt(g));
+			this.cFilter.frequency.cancelAndHoldAtTime(t), this.cFilter.Q.cancelAndHoldAtTime(t), this.cFilter.frequency.linearRampToValueAtTime(a, t + St), this.cFilter.Q.linearRampToValueAtTime(n, t + St), L.linearRampToValueAtTime(bt * b, t + St * 2), L.exponentialRampToValueAtTime(1e-4, Math.max(i, t + St * 3)), L.linearRampToValueAtTime(0, Math.max(i, t + St * 3) + St);
 		}
 	}
 	release(e) {
@@ -2746,7 +2733,7 @@ var wt = class {
 			n.cancelAndHoldAtTime(e), n.exponentialRampToValueAtTime(this.curHz * 2 ** (-t.pitchDrop / 1200), e + t.release);
 		}
 		let r = this.cGain.gain;
-		r.cancelAndHoldAtTime(e), r.linearRampToValueAtTime(0, e + bt), this.sleepAfter(e + Math.max(t.release, bt) + xt);
+		r.cancelAndHoldAtTime(e), r.linearRampToValueAtTime(0, e + St), this.sleepAfter(e + Math.max(t.release, St) + Ct);
 	}
 	cut(e) {
 		let t = [
@@ -2768,32 +2755,32 @@ var wt = class {
 		this.nodes.length = 0;
 	}
 };
-function Tt(e) {
+function Dt(e) {
 	return !!e?.kit && Array.isArray(e.kit.pads);
 }
-function Et(e) {
-	return e.layers.slice(0, Tt(e) ? 96 : 3);
+function Ot(e) {
+	return e.layers.slice(0, Dt(e) ? 96 : 3);
 }
-function Dt(e, t) {
+function kt(e, t) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(127, Math.max(0, Math.round(e))) : t;
 }
-function Ot(e, t, n = () => !0) {
-	let r = typeof e == "object" && e && !Array.isArray(e) ? e : {}, i = Dt(Object.hasOwn(r, "note") ? r.note : void 0, t), a = Object.hasOwn(r, "name") ? r.name : void 0, o = typeof a == "string" && a.replace(/[\u0000-\u001f\u007f]/g, " ").trim() ? a.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 24) : It(i), s = Object.hasOwn(r, "layers") ? r.layers : void 0, c = Array.isArray(s) ? [...new Set(s.filter((e) => typeof e == "number" && Number.isInteger(e) && e >= 0 && n(e)))].slice(0, 3) : [], l = {
+function At(e, t, n = () => !0) {
+	let r = typeof e == "object" && e && !Array.isArray(e) ? e : {}, i = kt(Object.hasOwn(r, "note") ? r.note : void 0, t), a = Object.hasOwn(r, "name") ? r.name : void 0, o = typeof a == "string" && a.replace(/[\u0000-\u001f\u007f]/g, " ").trim() ? a.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 24) : Rt(i), s = Object.hasOwn(r, "layers") ? r.layers : void 0, c = Array.isArray(s) ? [...new Set(s.filter((e) => typeof e == "number" && Number.isInteger(e) && e >= 0 && n(e)))].slice(0, 3) : [], l = {
 		name: o,
 		note: i,
-		pitch: Dt(Object.hasOwn(r, "pitch") ? r.pitch : void 0, i),
+		pitch: kt(Object.hasOwn(r, "pitch") ? r.pitch : void 0, i),
 		layers: c
 	}, u = Object.hasOwn(r, "choke") ? r.choke : void 0;
 	return typeof u == "number" && Number.isInteger(u) && u >= 1 && u <= 8 && (l.choke = u), l;
 }
-function kt(e, t) {
+function jt(e, t) {
 	if (!Array.isArray(e)) return null;
 	let n = Math.min(t.length, 96), r = /* @__PURE__ */ new Set(), i = /* @__PURE__ */ new Set(), a = [];
 	for (let t = 0; t < Math.min(e.length, 32); t++) {
-		let o = Ot(e[t], 36 + t, (e) => e < n && !r.has(e));
+		let o = At(e[t], 36 + t, (e) => e < n && !r.has(e));
 		if (o.layers.length !== 0) {
 			for (let e of o.layers) r.add(e);
-			i.has(o.note) && (o.note = jt(o.note, i)), i.add(o.note), a.push(o);
+			i.has(o.note) && (o.note = Nt(o.note, i)), i.add(o.note), a.push(o);
 		}
 	}
 	if (a.length === 0) return null;
@@ -2805,7 +2792,7 @@ function kt(e, t) {
 		moved: s
 	};
 }
-function At(e, t) {
+function Mt(e, t) {
 	let n = e.map((e) => e.layers.filter((e) => Number.isInteger(e) && e >= 0 && e < t)), r = /* @__PURE__ */ new Map(), i = Array.from({ length: t }, () => !1);
 	e.forEach((e, t) => {
 		if (n[t].length > 0 && !r.has(e.note) && r.set(e.note, t), e.choke) for (let e of n[t]) i[e] = !0;
@@ -2816,7 +2803,7 @@ function At(e, t) {
 	}] : []), o = a.map((e) => e.pad);
 	for (let e = 0; e < 128; e++) {
 		if (r.has(e)) continue;
-		let t = Lt(o, e);
+		let t = zt(o, e);
 		t !== null && r.set(e, a[t].i);
 	}
 	return {
@@ -2826,14 +2813,14 @@ function At(e, t) {
 		chokeable: i
 	};
 }
-function jt(e, t) {
+function Nt(e, t) {
 	for (let n = 0; n < 128; n++) {
 		if (e + n <= 127 && !t.has(e + n)) return e + n;
 		if (e - n >= 0 && !t.has(e - n)) return e - n;
 	}
 	return e;
 }
-var Mt = {
+var Pt = {
 	35: "kick",
 	36: "kick",
 	37: "snare",
@@ -2856,11 +2843,11 @@ var Mt = {
 	55: "cymbal",
 	57: "cymbal",
 	59: "cymbal"
-}, Nt = 39;
-function Pt(e) {
-	return Mt[e] ?? "perc";
+}, Ft = 39;
+function It(e) {
+	return Pt[e] ?? "perc";
 }
-var Ft = {
+var Lt = {
 	27: "High Q",
 	28: "Slap",
 	29: "Scratch Push",
@@ -2923,49 +2910,49 @@ var Ft = {
 	86: "Mute Surdo",
 	87: "Open Surdo"
 };
-function It(e) {
-	return Ft[e] ?? `Pad ${e}`;
+function Rt(e) {
+	return Lt[e] ?? `Pad ${e}`;
 }
-function Lt(e, t) {
+function zt(e, t) {
 	if (e.length === 0) return null;
 	let n = e.findIndex((e) => e.note === t);
 	if (n >= 0) return n;
-	let r = Pt(t), i = (e) => e === Nt ? "clap" : Pt(e), a = (n) => {
+	let r = It(t), i = (e) => e === Ft ? "clap" : It(e), a = (n) => {
 		let r = null;
 		return e.forEach((i, a) => {
 			n(i) && (r === null || Math.abs(i.note - t) < Math.abs(e[r].note - t)) && (r = a);
 		}), r;
 	};
-	return a((e) => i(e.note) === i(t)) ?? a((e) => Pt(e.note) === r) ?? a(() => !0);
+	return a((e) => i(e.note) === i(t)) ?? a((e) => It(e.note) === r) ?? a(() => !0);
 }
 //#endregion
 //#region src/engine/note-math.ts
-var Rt = 440 * 2 ** (-9 / 12);
-function zt(e, t, n) {
+var Bt = 440 * 2 ** (-9 / 12);
+function Vt(e, t, n) {
 	let r = e[t];
 	return typeof r == "number" && Number.isFinite(r) ? r : n;
 }
-function Bt(e, t, n, r) {
+function Ht(e, t, n, r) {
 	return e > 0 && n > 0 && n !== r && t() > .05;
 }
-function Vt(e) {
-	return 2 ** (Math.round(zt(e, "transpose", 0)) / 12);
+function Ut(e) {
+	return 2 ** (Math.round(Vt(e, "transpose", 0)) / 12);
 }
-var Ht = {
+var Wt = {
 	track: 1,
 	amount: 1
 };
-function Ut(e, t, n) {
-	let r = zt(e, "keyTrack", 0), i = zt(e, "velocityToFilter", 0);
+function Gt(e, t, n) {
+	let r = Vt(e, "keyTrack", 0), i = Vt(e, "velocityToFilter", 0);
 	return {
-		track: r === 0 || !(t > 0) ? 1 : (t / Rt) ** r,
+		track: r === 0 || !(t > 0) ? 1 : (t / Bt) ** r,
 		amount: 1 - i + i * n
 	};
 }
-function Wt(e, t, n, r) {
-	let i = t * 2 ** (zt(e, "detune", 0) / 1200);
+function Kt(e, t, n, r) {
+	let i = t * 2 ** (Vt(e, "detune", 0) / 1200);
 	e.tuning === "exact" && r > 0 && i > 0 && (i = r / (Math.max(1, Math.round(r / i)) - .5));
-	let a = zt(e, "ringTime", 0), o = zt(e, "velocity", 0);
+	let a = Vt(e, "ringTime", 0), o = Vt(e, "velocity", 0);
 	return {
 		hz: i,
 		feedback: e.stringDecay === "ring" && a > 0 && i > 0 ? 10 ** (-3 / (i * a)) : null,
@@ -2974,12 +2961,12 @@ function Wt(e, t, n, r) {
 }
 //#endregion
 //#region src/engine/repeat.ts
-var Gt = .25, Kt = 1e-9, qt = (e) => e !== void 0 && [
+var qt = .25, Jt = 1e-9, Yt = (e) => e !== void 0 && [
 	e.time,
 	e.beat,
 	e.bpm
 ].every(Number.isFinite) && e.bpm > 0;
-function Jt(e, t) {
+function Xt(e, t) {
 	let n = 0, r = [e], i = () => {
 		let e = r.at(-1), n = t(e);
 		r.push(n > e ? n : Infinity);
@@ -2991,21 +2978,21 @@ function Jt(e, t) {
 			return r[e - n] ?? Infinity;
 		},
 		indexAt(e) {
-			for (; r.at(-1) < e - Kt;) i();
-			let t = r.findIndex((t) => t >= e - Kt);
+			for (; r.at(-1) < e - Jt;) i();
+			let t = r.findIndex((t) => t >= e - Jt);
 			return t > 1024 ? (r.splice(0, t - 1), n += t - 1, n + 1) : n + t;
 		}
 	};
 }
-function Yt(e, t, n, r, i) {
-	if (!e.sync || !qt(i)) {
-		let t = 1 / Ze(e, r);
+function Zt(e, t, n, r, i) {
+	if (!e.sync || !Yt(i)) {
+		let t = 1 / $e(e, r);
 		return {
 			from: n + t,
 			period: t
 		};
 	}
-	let a = 1 / Ze(e, i.bpm), o = we(e.division) ?? 1, s = Math.max(t, n) + a * Gt;
+	let a = 1 / $e(e, i.bpm), o = Ee(e.division) ?? 1, s = Math.max(t, n) + a * qt;
 	if (i.next) {
 		let e = (e) => i.next(e, o), n = e(t);
 		for (Number.isNaN(n) && (n = Infinity); n < s;) {
@@ -3015,7 +3002,7 @@ function Yt(e, t, n, r, i) {
 		return {
 			from: n,
 			period: a,
-			lines: Jt(n, e)
+			lines: Xt(n, e)
 		};
 	}
 	let c = 60 / i.bpm, l = i.beat + (t - i.time) / c, u = t + ((Math.floor(l / o + 1e-9) + 1) * o - l) * c;
@@ -3024,16 +3011,16 @@ function Yt(e, t, n, r, i) {
 		period: a
 	};
 }
-function Xt(e, t) {
+function Qt(e, t) {
 	return e.lines ? e.lines.indexAt(t) : t <= e.from ? 0 : Math.ceil((t - e.from) / e.period - 1e-9);
 }
-var Zt = (e, t) => e.lines ? e.lines.at(t) : e.from + t * e.period, Qt = 1e-4, $t = 256, en = 4096, tn = .004, nn = 1e-6;
-function rn() {
+var $t = (e, t) => e.lines ? e.lines.at(t) : e.from + t * e.period, en = 1e-4, tn = 256, nn = 4096, rn = .004, an = 1e-6;
+function on() {
 	let e = [];
 	return {
 		clear(t) {
 			let n = t;
-			for (; e.some((e) => Math.abs(e - n) < nn);) n += tn;
+			for (; e.some((e) => Math.abs(e - n) < an);) n += rn;
 			return n;
 		},
 		add(t) {
@@ -3044,16 +3031,16 @@ function rn() {
 		}
 	};
 }
-function an(e, t, n, r, i) {
-	let a = Yt(t, n, n, r, i), o = 0, s = Infinity, c = [], l = -Infinity, u = (t) => {
-		l = t - Qt, e.cut(l);
+function sn(e, t, n, r, i) {
+	let a = Zt(t, n, n, r, i), o = 0, s = Infinity, c = [], l = -Infinity, u = (t) => {
+		l = t - en, e.cut(l);
 	}, d = (e, t = Infinity) => {
 		let n = c.findIndex((t) => t >= e);
 		n < 0 || (u(Math.min(c[n], t)), c.length = n);
-	}, f = (t, n = $t) => {
-		e.now && (o = Math.max(o, Xt(a, e.now())));
+	}, f = (t, n = tn) => {
+		e.now && (o = Math.max(o, Qt(a, e.now())));
 		for (let r = 0; r < n; r++) {
-			let n = Zt(a, o);
+			let n = $t(a, o);
 			if (n > t || n >= s) break;
 			let r = e.clear ? e.clear(n) : n;
 			if (r >= s) break;
@@ -3064,12 +3051,12 @@ function an(e, t, n, r, i) {
 		grid: i,
 		write: f,
 		takeBack(e, t = Infinity) {
-			d(e, t), l > t - Qt && u(t);
+			d(e, t), l > t - en && u(t);
 		},
 		reclock(e, t, r, l) {
 			if (s !== Infinity) return;
-			let u = Yt(e, n, c.filter((e) => e < r).at(-1) ?? n, t, i), p = Xt(u, r);
-			d(r, Zt(u, p)), a = u, o = p, f(l);
+			let u = Zt(e, n, c.filter((e) => e < r).at(-1) ?? n, t, i), p = Qt(u, r);
+			d(r, $t(u, p)), a = u, o = p, f(l);
 		},
 		prune(e) {
 			let t = 0;
@@ -3078,26 +3065,26 @@ function an(e, t, n, r, i) {
 		},
 		pendingAfter: (e) => c.some((t) => t > e),
 		end(e) {
-			s === Infinity && (d(e - Kt), s = e - Kt, f(Infinity, en));
+			s === Infinity && (d(e - Jt), s = e - Jt, f(Infinity, nn));
 		},
 		ended: (e) => s <= e && l <= e
 	};
 }
-function on(e) {
+function cn(e) {
 	return 440 * 2 ** ((e - 69) / 12);
 }
-function sn(e) {
+function ln(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(16, Math.max(1, Math.round(e))) : 1;
 }
-function cn(e) {
+function un(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(6, Math.max(-60, e)) : 0;
 }
-var ln = (e) => typeof e == "object" && !!e && typeof e.setValueAtTime == "function";
-function un(e) {
+var dn = (e) => typeof e == "object" && !!e && typeof e.setValueAtTime == "function";
+function fn(e) {
 	let t = e?._scale, n = t?._add?.addend, r = t?._mult?.factor;
-	return ln(n) && ln(r) ? [n, r] : null;
+	return dn(n) && dn(r) ? [n, r] : null;
 }
-var dn = {
+var pn = {
 	MonoSynth: [{
 		path: "filterEnvelope",
 		base: "filterEnvelope.baseFrequency",
@@ -3112,18 +3099,18 @@ var dn = {
 		base: "voice1.filterEnvelope.baseFrequency",
 		octaves: 3
 	}]
-}, fn = (e, t, n) => {
+}, mn = (e, t, n) => {
 	let r = e[t];
 	return typeof r == "number" && Number.isFinite(r) ? r : n;
 };
-function pn(e, t) {
+function hn(e, t) {
 	try {
 		e.set(t);
 	} catch (t) {
 		throw e.dispose(), t;
 	}
 }
-var mn = [
+var gn = [
 	"envelope._sig",
 	"filterEnvelope._sig",
 	"modulationEnvelope._sig",
@@ -3133,13 +3120,13 @@ var mn = [
 	"voice1.filterEnvelope._sig",
 	"frequency"
 ];
-function hn(e, t, n = mn) {
+function _n(e, t, n = gn) {
 	for (let r of n) {
-		let n = kn(e, r);
+		let n = jn(e, r);
 		typeof n?.cancelAndHoldAtTime == "function" && n.cancelAndHoldAtTime(t);
 	}
 }
-var gn = [
+var vn = [
 	"oscillator",
 	"_carrier.oscillator",
 	"_modulator.oscillator",
@@ -3147,9 +3134,9 @@ var gn = [
 	"voice1.oscillator",
 	"_oscillators"
 ];
-function _n(e, t) {
-	for (let n of gn) {
-		let r = kn(e, n);
+function yn(e, t) {
+	for (let n of vn) {
+		let r = jn(e, n);
 		for (let e of Array.isArray(r) ? r : [r]) {
 			let n = e?._state;
 			if (typeof e?.start != "function" || !n || n.getValueAtTime(t) !== "started") continue;
@@ -3158,19 +3145,19 @@ function _n(e, t) {
 		}
 	}
 }
-function vn(e) {
+function bn(e) {
 	if (typeof e.setNote != "function") return;
 	let t = e.setNote.bind(e), n = 0;
 	e.setNote = (r, i) => {
 		let a = n;
-		return n = r, Bt(e.portamento, () => e.getLevelAtTime(e.toSeconds(i)), a, r) ? (e.frequency.exponentialRampTo(r, e.portamento, e.toSeconds(i)), e) : t(r, i);
+		return n = r, Ht(e.portamento, () => e.getLevelAtTime(e.toSeconds(i)), a, r) ? (e.frequency.exponentialRampTo(r, e.portamento, e.toSeconds(i)), e) : t(r, i);
 	};
 }
-var yn = tn, bn = .25, xn = .1, Sn = 30;
-function Cn(e, t, n, r) {
-	let i = -Infinity, a = (t) => (i = Math.max(t ?? e.immediate(), i + yn), i), o = (t) => Math.max(t ?? e.immediate(), i);
+var xn = rn, Sn = .25, Cn = .1, wn = 30;
+function Tn(e, t, n, r) {
+	let i = -Infinity, a = (t) => (i = Math.max(t ?? e.immediate(), i + xn), i), o = (t) => Math.max(t ?? e.immediate(), i);
 	if (t === "FormantVoice") {
-		let t = new wt(e, n);
+		let t = new Et(e, n);
 		return {
 			attack: (e, n, r, i) => t.sing(e, a(n), r, i),
 			restrike: (e, n, r, i) => t.sing(e, n, r, i),
@@ -3183,14 +3170,14 @@ function Cn(e, t, n, r) {
 	}
 	if (t === "NoiseSynth") {
 		let t = new e.NoiseSynth();
-		return pn(t, n), {
+		return hn(t, n), {
 			attack(e, n, r, i, o) {
 				if (!o) return void t.triggerAttack(a(n), r);
 				let s = a(n);
 				t.envelope.triggerAttack(s, r), t.noise.start(s);
 			},
 			restrike: (e, n, r) => void t.envelope.triggerAttack(n, r),
-			cut: (e) => hn(t, e),
+			cut: (e) => _n(t, e),
 			release: (e) => void t.triggerRelease(o(e)),
 			startsAfter: (e) => i > e,
 			attackedAt: () => i,
@@ -3198,34 +3185,34 @@ function Cn(e, t, n, r) {
 		};
 	}
 	let s = e[t], c = new s();
-	pn(c, n), t === "MembraneSynth" && vn(c);
+	hn(c, n), t === "MembraneSynth" && bn(c);
 	let l = {
 		attackTime: a,
 		releaseTime: o,
 		lastAttack: () => i,
 		immediate: () => e.immediate()
 	};
-	if (t === "PluckSynth") return Tn(c, l, r);
-	let u = dn[t];
-	return u ? En(c, u, l, r) : {
+	if (t === "PluckSynth") return Dn(c, l, r);
+	let u = pn[t];
+	return u ? On(c, u, l, r) : {
 		attack: (e, t, n) => void c.triggerAttack(e, a(t), n),
 		restrike(e, t, n) {
-			c.triggerAttack(e, t, n), _n(c, t);
+			c.triggerAttack(e, t, n), yn(c, t);
 		},
-		cut: (e) => hn(c, e),
+		cut: (e) => _n(c, e),
 		release: (e) => void c.triggerRelease(o(e)),
 		startsAfter: (e) => i > e,
 		attackedAt: () => i,
 		node: c
 	};
 }
-var wn = [
+var En = [
 	"_lfcf.delayTime",
 	"_lfcf.resonance",
 	"volume"
 ];
-function Tn(e, t, n) {
-	let r = e, i = !1, a = [], o = null, s = kn(e, "_noise");
+function Dn(e, t, n) {
+	let r = e, i = !1, a = [], o = null, s = jn(e, "_noise");
 	if (typeof s?.start == "function") {
 		let e = s.start.bind(s);
 		s.start = (t) => {
@@ -3234,8 +3221,8 @@ function Tn(e, t, n) {
 		};
 	}
 	let c = (s, c, l) => {
-		let u = n(), d = Wt(u, s, l, r.context?.sampleRate ?? 0);
-		if (r.resonance = d.feedback ?? fn(u, "resonance", .7), (d.level !== 1 || i) && ln(r.volume) && (r.volume.setValueAtTime(20 * Math.log10(d.level), c), i = d.level !== 1), o = null, e.triggerAttack(d.hz, c, l), !o) return;
+		let u = n(), d = Kt(u, s, l, r.context?.sampleRate ?? 0);
+		if (r.resonance = d.feedback ?? mn(u, "resonance", .7), (d.level !== 1 || i) && dn(r.volume) && (r.volume.setValueAtTime(20 * Math.log10(d.level), c), i = d.level !== 1), o = null, e.triggerAttack(d.hz, c, l), !o) return;
 		let f = t.immediate();
 		for (let e = a.length - 1; e >= 0; e--) a[e].end <= f && a.splice(e, 1);
 		a.push({
@@ -3247,7 +3234,7 @@ function Tn(e, t, n) {
 		attack: (e, n, r) => c(e, t.attackTime(n), r),
 		restrike: (e, t, n) => c(e, t, n),
 		cut(t) {
-			hn(e, t, wn);
+			_n(e, t, En);
 			for (let e of a) e.end > t && e.source.stop(t);
 			a.length = 0;
 		},
@@ -3257,27 +3244,27 @@ function Tn(e, t, n) {
 		node: e
 	};
 }
-function En(e, t, n, r) {
-	let i = Ht, a = !1, o = (n) => {
+function On(e, t, n, r) {
+	let i = Wt, a = !1, o = (n) => {
 		let a = r();
 		for (let r of t) {
-			let t = un(kn(e, r.path));
+			let t = fn(jn(e, r.path));
 			if (!t) continue;
-			let o = fn(a, r.base, 200) * i.track, s = (typeof r.octaves == "number" ? r.octaves : fn(a, r.octaves, 3)) * i.amount;
+			let o = mn(a, r.base, 200) * i.track, s = (typeof r.octaves == "number" ? r.octaves : mn(a, r.octaves, 3)) * i.amount;
 			t[0].setValueAtTime(o, n), t[1].setValueAtTime(o * 2 ** s - o, n);
 		}
 	};
 	return {
 		attack(t, s, c) {
 			let l = n.attackTime(s);
-			i = Ut(r(), t, c);
+			i = Gt(r(), t, c);
 			let u = i.track === 1 && i.amount === 1;
 			(!u || a) && o(l), a = !u, e.triggerAttack(t, l, c);
 		},
 		restrike(t, n, r) {
-			e.triggerAttack(t, n, r), _n(e, n);
+			e.triggerAttack(t, n, r), yn(e, n);
 		},
-		cut: (t) => hn(e, t),
+		cut: (t) => _n(e, t),
 		release: (t) => void e.triggerRelease(n.releaseTime(t)),
 		startsAfter: (e) => n.lastAttack() > e,
 		attackedAt: n.lastAttack,
@@ -3287,7 +3274,7 @@ function En(e, t, n, r) {
 		node: e
 	};
 }
-var Dn = {
+var kn = {
 	filter: "Filter",
 	distortion: "Distortion",
 	bitcrusher: "BitCrusher",
@@ -3297,11 +3284,11 @@ var Dn = {
 	eq: "EQ3",
 	compressor: "Compressor"
 };
-function On(e, t, n) {
-	let r = e[Dn[t]], i = new r({ ...n });
+function An(e, t, n) {
+	let r = e[kn[t]], i = new r({ ...n });
 	return (t === "chorus" || t === "tremolo") && i.start?.(), i;
 }
-function kn(e, t) {
+function jn(e, t) {
 	let n = e;
 	for (let e of t.split(".")) {
 		if (n === null || typeof n != "object" && typeof n != "function" || !(e in n)) return;
@@ -3309,24 +3296,24 @@ function kn(e, t) {
 	}
 	return n;
 }
-function An(e) {
+function Mn(e) {
 	return typeof e == "object" && !!e && typeof e.setValueAtTime == "function" && typeof e.cancelScheduledValues == "function";
 }
-var jn = .005;
-function Mn(n, r, i, a = {}) {
+var Nn = .005;
+function Pn(n, r, i, a = {}) {
 	let o = new n.Gain(1), s = i ?? n.getDestination();
 	o.connect(s);
 	let c = !1, l = a.bpm !== void 0 && Number.isFinite(a.bpm) && a.bpm > 0 ? a.bpm : 120, u = 0, d = [], f = /* @__PURE__ */ new Map(), p = (e) => {
-		let t = ve(e.voiceType, e.params);
+		let t = be(e.voiceType, e.params);
 		e.voices = [];
 		for (let r = 0; r < e.polyphony; r++) {
-			let r = Cn(n, e.voiceType, t, () => e.params);
+			let r = Tn(n, e.voiceType, t, () => e.params);
 			r.node.connect(e.choke ?? e.volume), e.voices.push(r);
 		}
 		e.trains = e.voices.map(() => null), e.alloc.reset(e.polyphony), h(e);
 	}, m = (e, t) => {
-		let n = le(e.voiceType, "detune"), r = n ? kn(t.node, n) : void 0;
-		return An(r) ? r : null;
+		let n = ue(e.voiceType, "detune"), r = n ? jn(t.node, n) : void 0;
+		return Mn(r) ? r : null;
 	}, h = (e) => {
 		let t = e.bus;
 		if (t) {
@@ -3344,23 +3331,7 @@ function Mn(n, r, i, a = {}) {
 	}, _ = /* @__PURE__ */ new Map(), v = (e) => {
 		for (let t of e.voices) t.node.dispose();
 		e.voices = [];
-	}, y = Tt(r) ? r.kit.pads : null, b = Et(r), x = y ? At(y, b.length) : null, S = b.map((t, r) => {
-		let i = sn(t.polyphony), a = cn(t.volume), s = {
-			voiceType: t.voiceType,
-			params: me(t.voiceType, t.params),
-			polyphony: i,
-			db: a,
-			volume: new n.Volume(a),
-			choke: x?.chokeable[r] ? new n.Gain(1) : null,
-			voices: [],
-			trains: [],
-			alloc: new e(i),
-			notes: 0,
-			bus: null,
-			staged: null
-		};
-		return s.choke?.connect(s.volume), s.volume.connect(o), y || p(s), s;
-	}), C = Qe(r.repeat), w = null, T = () => n.getContext(), E = () => typeof T().setTimeout == "function", D = (e) => Math.max(e, n.immediate()) + (E() ? bn : Sn), O = () => {
+	}, y = Dt(r) ? r.kit.pads : null, b = Ot(r), x = y ? Mt(y, b.length) : null, S = [], C = et(r.repeat), w = null, T = () => n.getContext(), E = () => typeof T().setTimeout == "function", D = (e) => Math.max(e, n.immediate()) + (E() ? Sn : wn), O = () => {
 		if (w = null, c) return;
 		let e = n.immediate(), t = !1;
 		for (let n of S) n.trains.forEach((r, i) => {
@@ -3372,23 +3343,23 @@ function Mn(n, r, i, a = {}) {
 				t = !0, r.prune(e), r.write(D(e));
 			}
 		});
-		t && k();
+		t && ee();
+	}, ee = () => {
+		w === null && E() && (w = T().setTimeout(O, Cn));
 	}, k = () => {
-		w === null && E() && (w = T().setTimeout(O, xn));
-	}, A = () => {
 		w !== null && T().clearTimeout?.(w), w = null;
-	}, j = (e, t, n, r = Infinity) => {
+	}, A = (e, t, n, r = Infinity) => {
 		let i = e.trains[t];
 		i && (e.trains[t] = null, i.takeBack(n, r));
-	}, M = /* @__PURE__ */ new WeakMap(), N = (e) => {
-		let t = M.get(e);
-		return t || M.set(e, t = rn()), t;
-	}, P = (e, t, r, i, a, o) => {
+	}, j = /* @__PURE__ */ new WeakMap(), M = (e) => {
+		let t = j.get(e);
+		return t || j.set(e, t = on()), t;
+	}, N = (e, t, r, i, a, o) => {
 		let s = e.voices[t];
 		if (!C?.on || !s) return;
 		let c = s.attackedAt();
-		_n(s.node, c);
-		let u = N(s), d = an({
+		yn(s.node, c);
+		let u = M(s), d = sn({
 			now: () => n.immediate(),
 			clear: (e) => u.clear(e),
 			strike: (e) => {
@@ -3396,57 +3367,57 @@ function Mn(n, r, i, a = {}) {
 			},
 			cut: (e) => s.cut(e)
 		}, C, c, l, o);
-		e.trains[t] = d, d.write(D(c)), k();
-	}, F = (e, t, r, i, a, o, s) => {
+		e.trains[t] = d, d.write(D(c)), ee();
+	}, P = (e, t, r, i, a, o, s) => {
 		let c = e.voices[t];
 		if (!c) return;
-		let l = N(c), u = n.immediate();
+		let l = M(c), u = n.immediate();
 		l.prune(u);
-		let d = l.clear(Math.max(i ?? u, c.attackedAt() + yn));
-		l.add(d), j(e, t, d, d), c.attack(r, d, a, o, C?.on === !0), ne(e, t), P(e, t, r, a, o, s);
-	}, I = (e, t, r) => {
+		let d = l.clear(Math.max(i ?? u, c.attackedAt() + xn));
+		l.add(d), A(e, t, d, d), c.attack(r, d, a, o, C?.on === !0), re(e, t), N(e, t, r, a, o, s);
+	}, F = (e, t, r) => {
 		let i = e.voices[t];
 		i && (e.trains[t]?.end(Math.max(r ?? n.immediate(), i.attackedAt())), i.release(r));
-	}, L = (e) => {
+	}, I = (e) => {
 		let t = n.immediate();
 		for (let n of S) for (let r of n.trains) r && e(r) && (C?.on ? r.reclock(C, l, t, D(t)) : r.end(t));
-	}, R = (e, t) => {
-		for (let n of e.alloc.releaseAll()) I(e, n, t);
+	}, L = (e, t) => {
+		for (let n of e.alloc.releaseAll()) F(e, n, t);
 		let n = e.choke?.gain;
-		n && (n.cancelScheduledValues(t), n.setTargetAtTime(0, t, jn));
-	}, z = (e) => typeof e == "number" && Number.isFinite(e) ? e : void 0, B = (e, t, n, r) => {
+		n && (n.cancelScheduledValues(t), n.setTargetAtTime(0, t, Nn));
+	}, R = (e) => typeof e == "number" && Number.isFinite(e) ? e : void 0, z = (e, t, n, r) => {
 		let i = e.notes++;
 		return {
 			midi: t,
-			index: z(n?.ordinal) ?? i,
+			index: R(n?.ordinal) ?? i,
 			attack: r,
-			key: z(n?.key),
+			key: R(n?.key),
 			syllable: typeof n?.syllable == "string" ? n.syllable : void 0
 		};
-	}, ee = t(), te = (e, t) => z(e?.attackOrdinal) ?? ee.next(t), ne = (e, t) => {
+	}, te = t(), ne = (e, t) => R(e?.attackOrdinal) ?? te.next(t), re = (e, t) => {
 		let n = e.staged?.gates[t]?.gain, r = e.voices[t]?.attackedAt();
 		if (!n || r === void 0 || !Number.isFinite(r)) return;
 		let { delay: i = 0, fade: a = 0 } = e.staged.live.patch;
 		n.cancelAndHoldAtTime(r), n.setValueAtTime(0, r), a > 0 ? (n.setValueAtTime(0, r + i), n.linearRampToValueAtTime(1, r + i + a)) : n.setValueAtTime(1, r + i);
-	}, re = (e) => {
+	}, ie = (e) => {
 		let t = S[e];
 		if (!t.voices.length) {
-			if (he(`layer:${e}:`), p(t), ge(`layer:${e}:`), t.bus) for (let e of _.values()) e.connect(t.bus);
+			if (_e(`layer:${e}:`), p(t), ve(`layer:${e}:`), t.bus) for (let e of _.values()) e.connect(t.bus);
 			else _.size && t.voices.some((e) => m(t, e)) && g(t);
 		}
-	}, ie = (e, t, r, i, a) => {
+	}, ae = (e, t, r, i, a) => {
 		let { padLayers: o, chokes: s } = x, c = y[e].pitch, l = i ?? n.immediate();
-		for (let t of s[e]) for (let e of o[t]) R(S[e], l);
-		let u = te(a, l), d = !1;
+		for (let t of s[e]) for (let e of o[t]) L(S[e], l);
+		let u = ne(a, l), d = !1;
 		for (let n of o[e]) {
-			re(n);
+			ie(n);
 			let e = S[n];
 			e.choke && (e.choke.gain.cancelScheduledValues(l), e.choke.gain.setValueAtTime(1, l));
 			let { voice: o, stolen: s } = e.alloc.noteOn(t);
-			s !== null && (d = !0), F(e, o, on(c) * Vt(e.params), i, r, B(e, c, a, u), a?.grid);
+			s !== null && (d = !0), P(e, o, cn(c) * Ut(e.params), i, r, z(e, c, a, u), a?.grid);
 		}
 		return d;
-	}, ae = () => ({
+	}, oe = () => ({
 		layers: S.map((e) => ({
 			voiceType: e.voiceType,
 			polyphony: e.polyphony,
@@ -3459,43 +3430,43 @@ function Mn(n, r, i, a = {}) {
 			bypass: e.bypass,
 			params: e.params
 		}))
-	}), oe = (e) => {
-		let t = tt(e);
+	}), se = (e) => {
+		let t = rt(e);
 		if (!t) return [];
 		if (t.kind === "layer") {
 			let e = S[t.layer];
 			if (!e) return [];
-			if (t.path === "volume") return An(e.volume.volume) ? [e.volume.volume] : [];
-			let n = le(e.voiceType, t.path);
-			return n ? e.voices.map((e) => kn(e.node, n)).filter(An) : [];
+			if (t.path === "volume") return Mn(e.volume.volume) ? [e.volume.volume] : [];
+			let n = ue(e.voiceType, t.path);
+			return n ? e.voices.map((e) => jn(e.node, n)).filter(Mn) : [];
 		}
 		let n = d.find((e) => e.id === t.effectId);
-		if (!n?.node || !Be(n.type, t.path)?.modulatable) return [];
-		let r = kn(n.node, t.path);
-		return An(r) ? [r] : [];
-	}, V = (e, t, n = ae()) => {
+		if (!n?.node || !He(n.type, t.path)?.modulatable) return [];
+		let r = jn(n.node, t.path);
+		return Mn(r) ? [r] : [];
+	}, B = (e, t, n = oe()) => {
 		if (e.pitch !== null) {
 			let n = t.patch.depth * e.depth * e.pitch;
 			e.lfo.min = -n, e.lfo.max = n;
 			return;
 		}
-		let r = nt(n, e.target), i = rt(n, e.target);
+		let r = it(n, e.target), i = at(n, e.target);
 		if (!r || i === null) return;
-		let [a, o] = ot(r, i, t.patch.depth * e.depth);
+		let [a, o] = ct(r, i, t.patch.depth * e.depth);
 		e.lfo.min = a, e.lfo.max = o;
-	}, se = (e, t) => {
+	}, ce = (e, t) => {
 		if (e.pitch !== null) {
-			H(e, t), V(e, t);
+			V(e, t), B(e, t);
 			return;
 		}
-		for (let t of oe(e.target)) try {
+		for (let t of se(e.target)) try {
 			e.lfo.connect(t), t.overridden = !0, t.cancelScheduledValues(0), t.setValueAtTime(0, 0), e.params.push(t);
 		} catch {}
-		V(e, t);
-	}, H = (e, t) => {
-		let n = tt(e.target), r = n?.kind === "layer" ? S[n.layer] : void 0;
+		B(e, t);
+	}, V = (e, t) => {
+		let n = rt(e.target), r = n?.kind === "layer" ? S[n.layer] : void 0;
 		if (r) try {
-			if (!at(t.patch)) {
+			if (!st(t.patch)) {
 				let t = g(r);
 				e.lfo.connect(t), e.sums.push(t);
 				return;
@@ -3503,13 +3474,13 @@ function Mn(n, r, i, a = {}) {
 			r.staged = {
 				link: e,
 				live: t,
-				gates: r.voices.map((t) => ce(e, r, t))
+				gates: r.voices.map((t) => le(e, r, t))
 			};
 		} catch {}
-	}, ce = (e, t, r) => {
+	}, le = (e, t, r) => {
 		let i = new n.Gain(0), a = m(t, r);
 		return a && i.connect(a), e.lfo.connect(i), e.sums.push(i), i;
-	}, ue = (e, t) => {
+	}, de = (e, t) => {
 		let n = e.staged, r = e.voices[t];
 		if (!n || !r) return;
 		let { link: i, gates: a } = n, o = a[t];
@@ -3521,9 +3492,9 @@ function Mn(n, r, i, a = {}) {
 			o.dispose();
 		}
 		try {
-			a[t] = ce(i, e, r);
+			a[t] = le(i, e, r);
 		} catch {}
-	}, U = (e) => {
+	}, fe = (e) => {
 		for (let t of e.params) try {
 			e.lfo.disconnect(t);
 		} catch {}
@@ -3536,49 +3507,49 @@ function Mn(n, r, i, a = {}) {
 			for (let e of t.staged.gates) e.dispose();
 			t.staged = null;
 		}
-	}, fe = (e) => {
+	}, me = (e) => {
 		let t = e.params;
-		U(e);
-		let r = rt(ae(), e.target), i = n.immediate();
+		fe(e);
+		let r = at(oe(), e.target), i = n.immediate();
 		for (let e of t) try {
 			e.overridden = !1, e.cancelScheduledValues(i), r !== null && e.setValueAtTime(r, i);
 		} catch {}
-	}, W = (e) => {
+	}, H = (e) => {
 		let t = [];
 		for (let n of f.values()) for (let r of n.links) r.target.startsWith(e) && t.push([r, n]);
 		return t;
-	}, he = (e) => {
-		for (let [t] of W(e)) U(t);
-	}, ge = (e) => {
-		for (let [t, n] of W(e)) t.params.length === 0 && t.sums.length === 0 && se(t, n);
 	}, _e = (e) => {
+		for (let [t] of H(e)) fe(t);
+	}, ve = (e) => {
+		for (let [t, n] of H(e)) t.params.length === 0 && t.sums.length === 0 && ce(t, n);
+	}, ye = (e) => {
 		let t = null;
-		for (let n of f.values()) for (let r of n.links) r.target === e && (t ??= ae(), V(r, n, t));
-	}, be = (e) => {
+		for (let n of f.values()) for (let r of n.links) r.target === e && (t ??= oe(), B(r, n, t));
+	}, Se = (e) => {
 		let t = S[e];
-		(!y || t.voices.length) && (he(`layer:${e}:`), v(t), p(t), ge(`layer:${e}:`));
-	}, xe = () => {
+		(!y || t.voices.length) && (_e(`layer:${e}:`), v(t), p(t), ve(`layer:${e}:`));
+	}, Ce = () => {
 		o.disconnect();
 		for (let e of d) e.node?.disconnect();
 		let e = o;
 		for (let t of d) t.node && !t.bypass && (e.connect(t.node), e = t.node);
 		e.connect(s);
-	}, Se = (e) => {
+	}, we = (e) => {
 		try {
-			e.node = On(n, e.type, e.params);
+			e.node = An(n, e.type, e.params);
 		} catch {
 			e.node = null;
 		}
-	}, Ce = (e) => {
-		he(`fx:${e.id}:`);
+	}, Te = (e) => {
+		_e(`fx:${e.id}:`);
 		try {
 			e.node?.disconnect(), e.node?.dispose();
 		} catch {}
 		e.node = null;
-	}, we = (e, t) => {
+	}, Ee = (e, t) => {
 		let n = {}, r = !1;
-		for (let i of ze(e.type)) {
-			let a = pe(i, t[i.path]) ?? i.default;
+		for (let i of Ve(e.type)) {
+			let a = he(i, t[i.path]) ?? i.default;
 			a !== e.params[i.path] && (e.params[i.path] = a, n[i.path] = a, i.rebuild && (r = !0));
 		}
 		let i = Object.keys(n);
@@ -3588,13 +3559,13 @@ function Mn(n, r, i, a = {}) {
 		} catch {
 			r = !0;
 		}
-		if (r || !e.node) return Ce(e), Se(e), ge(`fx:${e.id}:`), !0;
-		for (let t of i) _e(`fx:${e.id}:${t}`);
+		if (r || !e.node) return Te(e), we(e), ve(`fx:${e.id}:`), !0;
+		for (let t of i) ye(`fx:${e.id}:${t}`);
 		return !1;
-	}, Te = (e) => {
+	}, De = (e) => {
 		for (let t of f.values()) if (t.links.some((t) => t.target.startsWith(e))) {
 			for (let n of t.links) if (n.target.startsWith(e)) {
-				U(n);
+				fe(n);
 				try {
 					n.lfo.dispose();
 				} catch {}
@@ -3604,37 +3575,37 @@ function Mn(n, r, i, a = {}) {
 				connections: t.patch.connections.filter((t) => !t.target.startsWith(e))
 			};
 		}
-	}, Ee = (e) => {
+	}, Oe = (e) => {
 		let t = new Map(d.map((e) => [e.id, e])), n = [], r = [], i = !1;
 		for (let a of e.slice(0, 24)) {
 			if (n.length >= 6) break;
 			let e = t.get(a?.id);
 			if (e && e.type === a.type) {
-				t.delete(e.id), e.bypass !== (a.bypass === !0) && (e.bypass = a.bypass === !0, i = !0), a.params && we(e, a.params) && (i = !0), n.push(e);
+				t.delete(e.id), e.bypass !== (a.bypass === !0) && (e.bypass = a.bypass === !0, i = !0), a.params && Ee(e, a.params) && (i = !0), n.push(e);
 				continue;
 			}
-			let o = lt(a);
+			let o = dt(a);
 			if (!o || n.some((e) => e.id === o.id)) continue;
 			let s = {
 				...o,
 				params: { ...o.params },
 				node: null
 			};
-			Se(s), n.push(s), r.push(s), i = !0;
+			we(s), n.push(s), r.push(s), i = !0;
 		}
-		for (let e of t.values()) Ce(e), Te(`fx:${e.id}:`), i = !0;
-		!i && n.some((e, t) => d[t] !== e) && (i = !0), d = n, i && xe();
-		for (let e of r) ge(`fx:${e.id}:`);
-	}, G = (e, t) => {
+		for (let e of t.values()) Te(e), De(`fx:${e.id}:`), i = !0;
+		!i && n.some((e, t) => d[t] !== e) && (i = !0), d = n, i && Ce();
+		for (let e of r) ve(`fx:${e.id}:`);
+	}, U = (e, t) => {
 		for (let n of e.links) {
-			t(n.target) ? fe(n) : U(n);
+			t(n.target) ? me(n) : fe(n);
 			try {
 				n.lfo.dispose();
 			} catch {}
 		}
 		e.links = [];
-	}, De = (e) => {
-		let t = n.immediate(), r = Ye(e.patch, l);
+	}, ke = (e) => {
+		let t = n.immediate(), r = Ze(e.patch, l);
 		for (let i of e.patch.connections) {
 			let a;
 			try {
@@ -3652,14 +3623,14 @@ function Mn(n, r, i, a = {}) {
 				depth: i.depth,
 				lfo: a,
 				params: [],
-				pitch: it(ae(), i.target),
+				pitch: ot(oe(), i.target),
 				sums: []
 			};
-			e.links.push(o), se(o, e), a.start(t);
+			e.links.push(o), ce(o, e), a.start(t);
 		}
-	}, Oe = (e, t, n) => (at(t) === at(n) || !e.links.some((e) => e.pitch !== null)) && t.connections.length === n.connections.length && t.connections.every((e, t) => e.target === n.connections[t].target), ke = (e) => {
-		let t = ft(e, ae()), n = new Set(t.map((e) => e.id));
-		for (let [e, t] of f) n.has(e) || (G(t, () => !0), f.delete(e));
+	}, Ae = (e, t, n) => (st(t) === st(n) || !e.links.some((e) => e.pitch !== null)) && t.connections.length === n.connections.length && t.connections.every((e, t) => e.target === n.connections[t].target), je = (e) => {
+		let t = mt(e, oe()), n = new Set(t.map((e) => e.id));
+		for (let [e, t] of f) n.has(e) || (U(t, () => !0), f.delete(e));
 		let r = [], i = [];
 		for (let e of t) {
 			let t = e.connections, n = f.get(e.id);
@@ -3672,25 +3643,54 @@ function Mn(n, r, i, a = {}) {
 				continue;
 			}
 			let a = n.patch;
-			if (n.patch = e, !Oe(n, a, e) || n.links.length !== t.length) {
+			if (n.patch = e, !Ae(n, a, e) || n.links.length !== t.length) {
 				let e = new Set(t.map((e) => e.target));
-				G(n, (t) => !e.has(t)), r.push(n);
+				U(n, (t) => !e.has(t)), r.push(n);
 				continue;
 			}
 			i.push([n, a]);
 		}
-		for (let e of r) De(e);
+		for (let e of r) ke(e);
 		for (let [e, t] of i) {
-			let n = e.patch, r = n.connections, i = Ye(n, l), a = Ye(t, l) !== i;
+			let n = e.patch, r = n.connections, i = Ze(n, l), a = Ze(t, l) !== i;
 			for (let o of e.links) t.shape !== n.shape && (o.lfo.type = n.shape), a && (o.lfo.frequency.value = i), o.depth = r.find((e) => e.target === o.target)?.depth ?? o.depth;
 			if (t.depth !== n.depth || t.connections !== r) {
-				let t = ae();
-				for (let n of e.links) V(n, e, t);
+				let t = oe();
+				for (let n of e.links) B(n, e, t);
 			}
 		}
+	}, Me = () => {
+		k();
+		for (let e of f.values()) U(e, () => !1);
+		f.clear();
+		for (let e of _.values()) e.dispose();
+		_.clear();
+		for (let e of S) e.bus?.dispose(), v(e), e.choke?.dispose(), e.volume.dispose();
+		for (let e of d) Te(e);
+		d = [], o.dispose();
 	};
-	r.effects?.length && Ee(r.effects), r.lfos?.length && ke(r.lfos);
-	let Ae = (e) => {
+	try {
+		b.forEach((t, r) => {
+			let i = ln(t.polyphony), a = un(t.volume), s = {
+				voiceType: t.voiceType,
+				params: ge(t.voiceType, t.params),
+				polyphony: i,
+				db: a,
+				volume: new n.Volume(a),
+				choke: x?.chokeable[r] ? new n.Gain(1) : null,
+				voices: [],
+				trains: [],
+				alloc: new e(i),
+				notes: 0,
+				bus: null,
+				staged: null
+			};
+			S.push(s), s.choke?.connect(s.volume), s.volume.connect(o), y || p(s);
+		}), r.effects?.length && Oe(r.effects), r.lfos?.length && je(r.lfos);
+	} catch (e) {
+		throw Me(), e;
+	}
+	let Ne = (e) => {
 		c || e();
 	};
 	return {
@@ -3699,77 +3699,77 @@ function Mn(n, r, i, a = {}) {
 			let a = Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 1;
 			if (x) {
 				let t = x.padByNote.get(e);
-				t !== void 0 && ie(t, e, a, r, i) && u++;
+				t !== void 0 && ae(t, e, a, r, i) && u++;
 				return;
 			}
-			let o = on(e), s = te(i, r ?? n.immediate()), l = !1;
+			let o = cn(e), s = ne(i, r ?? n.immediate()), l = !1;
 			for (let t of S) {
 				let { voice: n, stolen: c } = t.alloc.noteOn(e);
-				c !== null && (l = !0), F(t, n, o * Vt(t.params), r, a, B(t, e, i, s), i?.grid);
+				c !== null && (l = !0), P(t, n, o * Ut(t.params), r, a, z(t, e, i, s), i?.grid);
 			}
 			l && u++;
 		},
 		noteOff(e, t) {
 			if (!c) for (let n of S) {
 				let r = n.alloc.noteOff(e);
-				r !== null && I(n, r, t);
+				r !== null && F(n, r, t);
 			}
 		},
 		releaseAll() {
 			if (c) return;
 			let e = n.immediate();
-			ee.reset(), A(), S.forEach((t, r) => {
+			te.reset(), k(), S.forEach((t, r) => {
 				t.alloc.releaseAll(), t.notes = 0;
 				let i = null, a = !1, o = t.staged?.link, s = t.trains.map((t) => t?.pendingAfter(e) === !0), c = t.trains.slice();
 				t.trains.fill(null), t.voices.forEach((l, u) => {
 					if (!l.startsAfter(e) && !s[u]) return c[u]?.takeBack(e, e), l.release(void 0);
 					try {
-						i ??= ve(t.voiceType, t.params);
-						let e = Cn(n, t.voiceType, i, () => t.params);
-						if (e.node.connect(t.choke ?? t.volume), !a) for (let [e] of W(`layer:${r}:`)) e !== o && U(e);
-						a = !0, l.node.dispose(), t.voices[u] = e, ue(t, u);
+						i ??= be(t.voiceType, t.params);
+						let e = Tn(n, t.voiceType, i, () => t.params);
+						if (e.node.connect(t.choke ?? t.volume), !a) for (let [e] of H(`layer:${r}:`)) e !== o && fe(e);
+						a = !0, l.node.dispose(), t.voices[u] = e, de(t, u);
 					} catch {
 						l.release(void 0);
 					}
-				}), a && (h(t), ge(`layer:${r}:`));
+				}), a && (h(t), ve(`layer:${r}:`));
 			});
 		},
 		setParam(e, t, n) {
 			let r = S[e];
 			if (c || !r) return;
-			let i = de(r.voiceType, t), a = i ? pe(i, n) : void 0;
+			let i = pe(r.voiceType, t), a = i ? he(i, n) : void 0;
 			if (!i || a === void 0) return;
 			if (r.params[t] = a, i.rebuild) {
-				be(e);
+				Se(e);
 				return;
 			}
-			let o = ye(r.voiceType, r.params, t);
+			let o = xe(r.voiceType, r.params, t);
 			if (Object.keys(o).length > 0) try {
 				for (let e of r.voices) e.node.set(o), e.reshapeFilter?.();
 			} catch {
-				be(e);
+				Se(e);
 			}
-			_e(`layer:${e}:${t}`);
+			ye(`layer:${e}:${t}`);
 		},
 		setLayerVolume(e, t) {
 			let n = S[e];
-			!c && n && Number.isFinite(t) && (n.db = cn(t), n.volume.volume.value = n.db, _e(`layer:${e}:volume`));
+			!c && n && Number.isFinite(t) && (n.db = un(t), n.volume.volume.value = n.db, ye(`layer:${e}:volume`));
 		},
-		setEffects: (e) => Ae(() => Ee(Array.isArray(e) ? e : [])),
-		setLfos: (e) => Ae(() => ke(Array.isArray(e) ? e : [])),
+		setEffects: (e) => Ne(() => Oe(Array.isArray(e) ? e : [])),
+		setLfos: (e) => Ne(() => je(Array.isArray(e) ? e : [])),
 		setTempo(e) {
 			if (!(c || !Number.isFinite(e) || e <= 0 || e === l)) {
 				l = e;
 				for (let e of f.values()) {
 					if (!e.patch.sync) continue;
-					let t = Ye(e.patch, l);
+					let t = Ze(e.patch, l);
 					for (let n of e.links) n.lfo.frequency.value = t;
 				}
-				C?.on && C.sync && L((e) => !e.grid);
+				C?.on && C.sync && I((e) => !e.grid);
 			}
 		},
 		setRepeat(e) {
-			c || (C = Qe(e), L(() => !0));
+			c || (C = et(e), I(() => !0));
 		},
 		bendPitch(e, t, r, i = "game", a) {
 			if (c || e.length === 0 || !Number.isFinite(r)) return;
@@ -3792,26 +3792,17 @@ function Mn(n, r, i, a = {}) {
 			};
 		},
 		dispose() {
-			if (!c) {
-				c = !0, A();
-				for (let e of f.values()) G(e, () => !1);
-				f.clear();
-				for (let e of _.values()) e.dispose();
-				_.clear();
-				for (let e of S) e.bus?.dispose(), v(e), e.choke?.dispose(), e.volume.dispose();
-				for (let e of d) Ce(e);
-				d = [], o.dispose();
-			}
+			c || (c = !0, Me());
 		}
 	};
 }
 //#endregion
 //#region src/song/game.ts
-var Nn = ["master:filter.frequency", "master:filter.Q"];
-function Pn(e) {
-	return Nn.includes(e);
+var Fn = ["master:filter.frequency", "master:filter.Q"];
+function In(e) {
+	return Fn.includes(e);
 }
-var Fn = {
+var Ln = {
 	frequency: {
 		min: 20,
 		max: 2e4,
@@ -3825,32 +3816,32 @@ var Fn = {
 		curve: "log"
 	}
 };
-function In() {
+function Rn() {
 	return {
-		frequency: Fn.frequency.default,
-		Q: Fn.Q.default
+		frequency: Ln.frequency.default,
+		Q: Ln.Q.default
 	};
 }
-function Ln(e) {
-	return e.frequency >= Fn.frequency.max && Math.abs(e.Q - Fn.Q.default) < 1e-6;
+function zn(e) {
+	return e.frequency >= Ln.frequency.max && Math.abs(e.Q - Ln.Q.default) < 1e-6;
 }
-function Rn(e) {
-	return e.masterFilter ?? In();
+function Bn(e) {
+	return e.masterFilter ?? Rn();
 }
-var zn = [
+var Vn = [
 	"jump",
 	"stop",
 	"fadeOut",
 	"tapeStop"
-], Bn = [
+], Hn = [
 	"now",
 	"beat",
 	"bar"
-], Vn = [
+], Un = [
 	"freeze",
 	"muffled",
 	"stop"
-], Hn = {
+], Wn = {
 	dials: 32,
 	curvePoints: 32,
 	links: 64,
@@ -3861,47 +3852,47 @@ var zn = [
 	scenarios: 32,
 	samples: 2e4,
 	hits: 2e3
-}, Un = 2e4, Wn = .75, Gn = "game-over";
-function Kn() {
+}, Gn = 2e4, Kn = .75, qn = "game-over";
+function Jn() {
 	return {
 		mode: "freeze",
 		muffleHz: 400,
 		fadeSeconds: .4
 	};
 }
-function qn() {
+function Yn() {
 	return [{
-		id: Gn,
+		id: qn,
 		name: "Game over",
 		action: "tapeStop",
 		landing: "now",
-		seconds: Wn
+		seconds: Kn
 	}];
 }
-function Jn() {
+function Xn() {
 	return {
 		links: [],
 		layers: [],
 		swaps: []
 	};
 }
-function Yn(e) {
-	return e.cues ?? qn();
-}
-function Xn(e) {
-	return e.pause ?? Kn();
-}
 function Zn(e) {
-	return e.rules ?? Jn();
+	return e.cues ?? Yn();
 }
 function Qn(e) {
+	return e.pause ?? Jn();
+}
+function $n(e) {
+	return e.rules ?? Xn();
+}
+function er(e) {
 	return e.sections ?? [];
 }
-function $n(e, t) {
+function tr(e, t) {
 	let n = Math.min(e.max, Math.max(e.min, t));
 	return e.step === "whole" ? Math.min(e.max, Math.max(e.min, Math.round(n))) : n;
 }
-function er(e, t) {
+function nr(e, t) {
 	if (e.length === 0 || !Number.isFinite(t)) return null;
 	let n = e[0];
 	if (t <= n.x) return n.y;
@@ -3913,17 +3904,17 @@ function er(e, t) {
 	}
 	return e[e.length - 1].y;
 }
-function tr(e, t, n, r) {
+function rr(e, t, n, r) {
 	return r === null ? e >= t : r ? e >= t - Math.max(0, n) : e >= t;
 }
-function nr(e, t, n, r) {
+function ir(e, t, n, r) {
 	if (t === n) return n;
 	let i = n > t ? e.riseSeconds : e.fallSeconds;
 	if (!(i > 0)) return n;
 	let a = Math.min(1, Math.max(0, r) / i);
 	return a >= 1 ? n : t + (n - t) * a;
 }
-var rr = [
+var ar = [
 	"vox",
 	"melody",
 	"harmony",
@@ -3931,88 +3922,88 @@ var rr = [
 	"kit",
 	"perc"
 ];
-function ir(e) {
-	return rr.includes(e);
+function or(e) {
+	return ar.includes(e);
 }
-function ar() {
+function sr() {
 	return [{
 		id: "reverb",
 		name: "Reverb",
 		type: "reverb",
-		params: Ke("reverb"),
+		params: Je("reverb"),
 		returnDb: 0,
 		mute: !1
 	}, {
 		id: "delay",
 		name: "Delay",
 		type: "delay",
-		params: Ke("delay"),
+		params: Je("delay"),
 		returnDb: 0,
 		mute: !1
 	}];
 }
-function or(e) {
-	return e.buses ?? ar();
-}
-function sr(e) {
-	return 3840 / e.unit;
-}
 function cr(e) {
-	return sr(e) * e.beats;
+	return e.buses ?? sr();
 }
 function lr(e) {
-	return e.startTick + e.lengthTicks;
+	return 3840 / e.unit;
 }
 function ur(e) {
-	let t = 0;
-	for (let n of e.tracks) for (let e of n.clips) t = Math.max(t, lr(e));
-	return t;
+	return lr(e) * e.beats;
 }
 function dr(e) {
-	return e.some((e) => e.solo);
+	return e.startTick + e.lengthTicks;
 }
-function fr(e, t) {
-	return e.mute ? !1 : !t || e.solo;
+function fr(e) {
+	let t = 0;
+	for (let n of e.tracks) for (let e of n.clips) t = Math.max(t, dr(e));
+	return t;
 }
 function pr(e) {
+	return e.some((e) => e.solo);
+}
+function mr(e, t) {
+	return e.mute ? !1 : !t || e.solo;
+}
+function hr(e) {
 	return e === -Infinity ? 0 : Number.isFinite(e) ? 10 ** (Math.min(e, 12) / 20) : 1;
 }
-var mr = -.3, hr = -1.5, gr = .001, _r = .1, vr = 10 ** (mr / 20), yr = 10 ** (hr / 20), br = vr - yr;
-function xr(e) {
+var gr = -.3, _r = -1.5, vr = .001, yr = .1, br = 10 ** (gr / 20), xr = 10 ** (_r / 20), Sr = br - xr;
+function Cr(e) {
 	let t = Math.abs(e);
-	return t <= yr ? e : Math.sign(e) * (yr + br * Math.tanh((t - yr) / br));
+	return t <= xr ? e : Math.sign(e) * (xr + Sr * Math.tanh((t - xr) / Sr));
 }
-var Sr = 10 ** (1.14 / 20), Cr = 1;
-function wr(e) {
+var wr = 10 ** (1.14 / 20), Tr = 1;
+function Er(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(1, Math.max(-1, e)) : 0;
 }
-function Tr(e) {
-	return typeof e == "number" && Number.isFinite(e) ? Math.min(Cr, Math.max(0, e)) : 0;
+function Dr(e) {
+	return typeof e == "number" && Number.isFinite(e) ? Math.min(Tr, Math.max(0, e)) : 0;
 }
-function Er(e) {
-	let t = dr(e), n = /* @__PURE__ */ new Map();
-	for (let r of e) n.set(r.id, fr(r, t) ? pr(r.volume) : 0);
+function Or(e) {
+	let t = pr(e), n = /* @__PURE__ */ new Map();
+	for (let r of e) n.set(r.id, mr(r, t) ? hr(r.volume) : 0);
 	return n;
 }
-function Dr(e) {
-	return e.mute ? 0 : pr(Number.isFinite(e.returnDb) ? Math.min(6, Math.max(-60, e.returnDb)) : 0);
+function kr(e) {
+	return e.mute ? 0 : hr(Number.isFinite(e.returnDb) ? Math.min(6, Math.max(-60, e.returnDb)) : 0);
 }
-function Or(e, t) {
+function Ar(e, t) {
 	let n = typeof e.division == "string" ? e.division : "8n.";
-	return Math.min(8, Te(n, t));
+	return Math.min(8, De(n, t));
 }
-function kr(e, t, n) {
+function jr(e, t, n) {
 	if (e === "delay") return {
-		delayTime: Or(t, n),
+		delayTime: Ar(t, n),
 		feedback: t.feedback,
 		wet: 1
 	};
 	let r = { wet: 1 };
-	for (let n of Ge(e)) r[n.path] = t[n.path];
+	for (let n of qe(e)) r[n.path] = t[n.path];
 	return r;
 }
-function Ar(e, t, n, r) {
-	let i = kr(t, n, r);
+function Mr(e, t, n, r) {
+	let i = jr(t, n, r);
 	if (t === "reverb") return new e.Reverb(i);
 	if (t === "delay") return new e.FeedbackDelay({
 		...i,
@@ -4021,11 +4012,11 @@ function Ar(e, t, n, r) {
 	let a = new e.Chorus(i);
 	return a.start?.(), a;
 }
-var jr = .02;
-function Mr(e, t, n, r, i) {
-	let a = new e.Gain(1), o = new e.Gain(Dr(t));
+var Nr = .02;
+function Pr(e, t, n, r, i) {
+	let a = new e.Gain(1), o = new e.Gain(kr(t));
 	o.connect(n);
-	let s = t.type, c = qe(s, t.params), l = r, u = null, d = Dr(t), f = t.name, p = 0, m = !1, h = null, g = !1, _ = () => {
+	let s = t.type, c = Ye(s, t.params), l = r, u = null, d = kr(t), f = t.name, p = 0, m = !1, h = null, g = !1, _ = () => {
 		try {
 			a.disconnect(), u?.dispose();
 		} catch {}
@@ -4034,13 +4025,13 @@ function Mr(e, t, n, r, i) {
 		if (_(), !m) {
 			m = !0;
 			try {
-				i?.(`The ${He[s]} bus "${f}" could not be built, so its send is silent.`, e);
+				i?.(`The ${We[s]} bus "${f}" could not be built, so its send is silent.`, e);
 			} catch {}
 		}
 	}, y = () => {
 		let t = ++p;
 		try {
-			let n = Ar(e, s, c, l);
+			let n = Mr(e, s, c, l);
 			u = n, a.connect(n), n.connect(o);
 			let r = n.ready;
 			s === "reverb" && r && r.catch((e) => {
@@ -4062,27 +4053,28 @@ function Mr(e, t, n, r, i) {
 		output: o,
 		update(t) {
 			f = t.name;
-			let n = qe(t.type, t.params);
+			let n = Ye(t.type, t.params);
 			if (t.type !== s) b(), s = t.type, c = n, _(), y();
 			else {
 				let e = {};
-				for (let t of Ge(s)) n[t.path] !== c[t.path] && (e[t.path] = n[t.path]);
+				for (let t of qe(s)) n[t.path] !== c[t.path] && (e[t.path] = n[t.path]);
 				if (c = n, Object.keys(e).length > 0 && s === "reverb") x();
+				else if (Object.keys(e).length > 0 && !u) y();
 				else if (Object.keys(e).length > 0 && u) try {
 					u.set(s === "delay" ? {
-						delayTime: Or(c, l),
+						delayTime: Ar(c, l),
 						feedback: c.feedback
 					} : e);
 				} catch {
 					_(), y();
 				}
 			}
-			let r = Dr(t);
-			r !== d && (d = r, o.gain.rampTo(r, jr, e.immediate()));
+			let r = kr(t);
+			r !== d && (d = r, o.gain.rampTo(r, Nr, e.immediate()));
 		},
 		setTempo(e) {
 			if (!(!Number.isFinite(e) || e <= 0 || e === l) && (l = e, s === "delay" && u)) try {
-				u.set({ delayTime: Or(c, l) });
+				u.set({ delayTime: Ar(c, l) });
 			} catch {}
 		},
 		dispose() {
@@ -4092,31 +4084,31 @@ function Mr(e, t, n, r, i) {
 }
 //#endregion
 //#region src/playback/transport/tone-ticks.ts
-function Nr(e, t, n) {
+function Fr(e, t, n) {
 	return e / (60 / t * 1) * n;
 }
-function Pr(e, t, n) {
+function Ir(e, t, n) {
 	return e * (60 / t * 1) / n;
 }
-function Fr(e, t) {
+function Lr(e, t) {
 	return e + t * Math.max(Math.abs(e) * 2 ** -52, Number.MIN_VALUE);
 }
-function Ir(e, t, n) {
-	let r = Pr(e, t, n);
-	for (let i = 0; i < 64 && Math.floor(Nr(r, t, n)) < e; i++) r = Fr(r, 1);
+function Rr(e, t, n) {
+	let r = Ir(e, t, n);
+	for (let i = 0; i < 64 && Math.floor(Fr(r, t, n)) < e; i++) r = Lr(r, 1);
 	return r;
 }
-function Lr(e, t, n) {
-	let r = Pr(e, t, n);
-	for (let i = 0; i < 64 && Nr(r, t, n) > e; i++) r = Fr(r, -1);
+function zr(e, t, n) {
+	let r = Ir(e, t, n);
+	for (let i = 0; i < 64 && Fr(r, t, n) > e; i++) r = Lr(r, -1);
 	return r;
 }
 //#endregion
 //#region src/playback/transport/tone.ts
-var Rr = 1e-6;
-function zr(e) {
+var Br = 1e-6;
+function Vr(e) {
 	let t = e.getTransport(), n = e.getContext();
-	t.PPQ !== 960 && (t.PPQ = 960), t.swing = 0, t.loop = !1, t.loopStart = 0, t.loopEnd = Lr(3840, t.bpm.value, 960);
+	t.PPQ !== 960 && (t.PPQ = 960), t.swing = 0, t.loop = !1, t.loopStart = 0, t.loopEnd = zr(3840, t.bpm.value, 960);
 	let r = 0, i = 0, a = Infinity, o = 0, s = 0, c = 0, l = /* @__PURE__ */ new Map(), u = /* @__PURE__ */ new Map(), d = /* @__PURE__ */ new Set(), f = /* @__PURE__ */ new Set(), p = /* @__PURE__ */ new Set(), m = !1, h = (e) => Math.max(e, m ? t.immediate() : t.now()), g = (e) => {
 		let t = m;
 		m = !0;
@@ -4125,8 +4117,8 @@ function zr(e) {
 		} finally {
 			m = t;
 		}
-	}, _ = (e) => e >= r - Rr && e < a - Rr, v = (e, t) => {
-		!_(t) || t >= s - Rr && t < c || g(() => e(t));
+	}, _ = (e) => e >= r - Br && e < a - Br, v = (e, t) => {
+		!_(t) || t >= s - Br && t < c || g(() => e(t));
 	}, y = (e) => {
 		_(e) && g(() => {
 			for (let t of [...d]) t(e);
@@ -4146,7 +4138,7 @@ function zr(e) {
 		relocate(e, n) {
 			t.stop(e), t.start(e, `${n}i`), r = e, i = n, a = Infinity;
 			let l = ++o, d = t.now(), f = 60 / (t.bpm.getValueAtTime(e) * 960), p = Math.max(0, Math.ceil((d - e) / f - 1e-9));
-			s = e, c = e + p * f - Rr;
+			s = e, c = e + p * f - Br;
 			for (let t = n; t < n + p; t++) {
 				let r = u.get(t);
 				if (r) {
@@ -4178,7 +4170,7 @@ function zr(e) {
 		setLoop(e) {
 			if (e) {
 				let n = t.bpm.value;
-				t.loopStart = Ir(e.startTick, n, 960), t.loopEnd = Lr(e.endTick, n, 960);
+				t.loopStart = Rr(e.startTick, n, 960), t.loopEnd = zr(e.endTick, n, 960);
 			}
 			t.loop = e !== null;
 		},
@@ -4186,7 +4178,7 @@ function zr(e) {
 			return d.add(e), () => void d.delete(e);
 		},
 		scheduleTick(e, n) {
-			let r = t.schedule((e) => v(n, e), Ir(e, t.bpm.value, 960));
+			let r = t.schedule((e) => v(n, e), Rr(e, t.bpm.value, 960));
 			l.set(r, e);
 			let i = u.get(e);
 			return i || u.set(e, i = /* @__PURE__ */ new Map()), i.set(r, n), r;
@@ -4226,11 +4218,11 @@ function zr(e) {
 }
 //#endregion
 //#region src/playback/engine/tone.ts
-function Br(e) {
+function Hr(e) {
 	return e;
 }
-var Vr = (e) => e;
-function Hr(e) {
+var Ur = (e) => e;
+function Wr(e) {
 	return {
 		rampTo: (t, n, r) => void e.rampTo(t, n, r),
 		setAt: (t, n) => void e.setValueAtTime(t, n),
@@ -4239,15 +4231,15 @@ function Hr(e) {
 		holdAt: (t) => void e.cancelAndHoldAtTime(t)
 	};
 }
-var Ur = Fn.frequency.max, Wr = Fn.Q.default, Gr = .005;
-function Kr(e) {
+var Gr = Ln.frequency.max, Kr = Ln.Q.default, qr = .005;
+function Jr(e) {
 	return (t, n) => {
 		try {
 			e ? e(t, n) : console.error(t, n);
 		} catch {}
 	};
 }
-function qr(e, t = {}) {
+function Yr(e, t = {}) {
 	let n = /* @__PURE__ */ new WeakMap(), r = (e, n) => {
 		if (!t.meter) return null;
 		try {
@@ -4257,14 +4249,14 @@ function qr(e, t = {}) {
 		}
 	};
 	return {
-		destination: Br(e.getDestination()),
-		createTransport: () => zr(e),
+		destination: Hr(e.getDestination()),
+		createTransport: () => Vr(e),
 		createTrack(t, i, a) {
-			let o = Kr(a), s = new e.Gain(i.gain), c = new e.Panner({
+			let o = Jr(a), s = new e.Gain(i.gain), c = new e.Panner({
 				pan: i.pan,
 				channelCount: 2
 			});
-			s.connect(c), c.connect(Vr(t));
+			s.connect(c), c.connect(Ur(t));
 			let l = r(c, o), u = /* @__PURE__ */ new Map(), d = (e) => {
 				try {
 					c.disconnect(e.gain);
@@ -4272,9 +4264,9 @@ function qr(e, t = {}) {
 				e.gain.disconnect(), e.gain.dispose();
 			};
 			return {
-				input: Br(s),
-				gain: Hr(s.gain),
-				pan: Hr(c.pan),
+				input: Hr(s),
+				gain: Wr(s.gain),
+				pan: Wr(c.pan),
 				setSend(t, r, i, a) {
 					let o = u.get(t);
 					if (o) {
@@ -4302,7 +4294,7 @@ function qr(e, t = {}) {
 			};
 		},
 		createBus(t, i, a, o) {
-			let s = Kr(o), c = Mr(e, t, Vr(i), a, s), l = r(c.output, s), u = {
+			let s = Jr(o), c = Pr(e, t, Ur(i), a, s), l = r(c.output, s), u = {
 				id: t.id,
 				update: (e) => c.update(e),
 				setTempo: (e) => c.setTempo(e),
@@ -4313,12 +4305,12 @@ function qr(e, t = {}) {
 			};
 			return n.set(u, c.input), u;
 		},
-		createInstrument: (t, n, r) => Mn(e, n, Vr(t), r),
+		createInstrument: (t, n, r) => Pn(e, n, Ur(t), r),
 		createMusicChain(t, n) {
-			let r = Kr(n), i = e.getContext(), a = !1, o = new e.Gain(1), s = new e.Gain(1), c = new e.Gain(1), l = new e.Gain(1), u = new e.Gain(1), d = new e.Gain(1);
-			c.connect(l), l.connect(u), u.connect(Vr(t));
+			let r = Jr(n), i = e.getContext(), a = !1, o = new e.Gain(1), s = new e.Gain(1), c = new e.Gain(1), l = new e.Gain(1), u = new e.Gain(1), d = new e.Gain(1);
+			c.connect(l), l.connect(u), u.connect(Ur(t));
 			let f = (t, n, r) => {
-				t.rampTo(n, Math.max(Gr, r), e.immediate());
+				t.rampTo(n, Math.max(qr, r), e.immediate());
 			}, p = (t, n) => {
 				let o = null, s = null;
 				t.connect(n);
@@ -4330,19 +4322,19 @@ function qr(e, t = {}) {
 				return {
 					set(u, d, p) {
 						if (a) return;
-						let m = u >= Ur && Math.abs(d - Wr) < 1e-6;
+						let m = u >= Gr && Math.abs(d - Kr) < 1e-6;
 						(!m || o && s === null) && (m || c(), o || (o = new e.Filter({
 							type: "lowpass",
-							frequency: Ur,
-							Q: Wr
-						}), o.connect(n), t.disconnect(n), t.connect(o)), f(o.frequency, Math.min(Ur, u), p), f(o.Q, d, p), m && (s = i.setTimeout(() => {
+							frequency: Gr,
+							Q: Kr
+						}), o.connect(n), t.disconnect(n), t.connect(o)), f(o.frequency, Math.min(Gr, u), p), f(o.Q, d, p), m && (s = i.setTimeout(() => {
 							s = null;
 							try {
 								l();
 							} catch (e) {
 								r("The music filter could not step aside.", e);
 							}
-						}, Math.max(Gr, p) + .05)));
+						}, Math.max(qr, p) + .05)));
 					},
 					dispose() {
 						c(), o?.dispose(), o = null;
@@ -4354,11 +4346,11 @@ function qr(e, t = {}) {
 				host: p(d, c)
 			};
 			return {
-				input: Br(o),
+				input: Hr(o),
 				setLowpass: (e, t, n, r) => m[e].set(t, n, r),
-				cue: Hr(c.gain),
-				pause: Hr(l.gain),
-				hidden: Hr(u.gain),
+				cue: Wr(c.gain),
+				pause: Wr(l.gain),
+				hidden: Wr(u.gain),
 				dispose() {
 					if (!a) {
 						a = !0;
@@ -4377,15 +4369,15 @@ function qr(e, t = {}) {
 		}
 	};
 }
-var Jr = 16385;
-function Yr(e) {
+var Xr = 16385;
+function Zr(e) {
 	let t = new e.Compressor({
 		threshold: -2,
 		ratio: 20,
 		knee: 0,
-		attack: gr,
-		release: _r
-	}), n = new e.Gain(1 / (Sr * 4)), r = new e.WaveShaper((e) => xr(e * 4), Jr);
+		attack: vr,
+		release: yr
+	}), n = new e.Gain(1 / (wr * 4)), r = new e.WaveShaper((e) => Cr(e * 4), Xr);
 	return t.connect(n), n.connect(r), {
 		input: t,
 		output: r,
@@ -4400,18 +4392,18 @@ function Yr(e) {
 }
 //#endregion
 //#region src/song/tempo.ts
-function Xr(e) {
+function Qr(e) {
 	return e.glideTo === void 0 ? 0 : (e.glideTo - e.bpm) * 960 / (e.endTick - e.tick);
 }
-function Zr(e, t) {
-	let n = t / 960, r = Xr(e);
+function $r(e, t) {
+	let n = t / 960, r = Qr(e);
 	return r === 0 ? 60 * n / e.bpm : 60 * Math.log1p(r * n / e.bpm) / r;
 }
-function Qr(e, t) {
-	let n = Xr(e);
+function ei(e, t) {
+	let n = Qr(e);
 	return (n === 0 ? t * e.bpm / 60 : e.bpm * Math.expm1(n * t / 60) / n) * 960;
 }
-function $r(e, t, n) {
+function ti(e, t, n) {
 	let r = 0, i = e.length - 1;
 	for (; r < i;) {
 		let a = r + i + 1 >> 1;
@@ -4419,7 +4411,7 @@ function $r(e, t, n) {
 	}
 	return r;
 }
-function ei(e, t) {
+function ni(e, t) {
 	let n = [{
 		tick: 0,
 		bpm: e,
@@ -4445,38 +4437,38 @@ function ei(e, t) {
 			endTick: o?.tick ?? Infinity,
 			seconds: i
 		};
-		t.glide && o && (s.glideTo = o.bpm), r.push(s), a = Math.max(a, t.bpm), o && (i += Zr(s, o.tick - t.tick));
+		t.glide && o && (s.glideTo = o.bpm), r.push(s), a = Math.max(a, t.bpm), o && (i += $r(s, o.tick - t.tick));
 	}
-	let o = (e) => r[$r(r, e, (e) => e.tick)], s = (e) => {
+	let o = (e) => r[ti(r, e, (e) => e.tick)], s = (e) => {
 		let t = o(e);
-		return t.seconds + Zr(t, e - t.tick);
+		return t.seconds + $r(t, e - t.tick);
 	};
 	return {
 		segments: r,
 		fastestBpm: a,
 		bpmAt(e) {
 			let t = o(e);
-			return t.glideTo === void 0 || e <= t.tick ? t.bpm : t.bpm + Xr(t) * (e - t.tick) / 960;
+			return t.glideTo === void 0 || e <= t.tick ? t.bpm : t.bpm + Qr(t) * (e - t.tick) / 960;
 		},
 		secondsAt: s,
 		secondsBetween: (e, t) => s(t) - s(e),
 		tickAtSeconds(e) {
-			let t = r[$r(r, e, (e) => e.seconds)], n = t.tick + Qr(t, e - t.seconds);
+			let t = r[ti(r, e, (e) => e.seconds)], n = t.tick + ei(t, e - t.seconds);
 			return Math.min(n, t.endTick);
 		},
 		changeAt: o
 	};
 }
-var ti = /* @__PURE__ */ new WeakMap(), ni = null;
-function ri(e) {
+var ri = /* @__PURE__ */ new WeakMap(), ii = null;
+function ai(e) {
 	let t = e.tempoChanges;
-	if (!t || t.length === 0) return ni?.segments[0].bpm !== e.bpm && (ni = ei(e.bpm, [])), ni;
-	let n = ti.get(t);
-	return n?.segments[0].bpm !== e.bpm && (n = ei(e.bpm, t), ti.set(t, n)), n;
+	if (!t || t.length === 0) return ii?.segments[0].bpm !== e.bpm && (ii = ni(e.bpm, [])), ii;
+	let n = ri.get(t);
+	return n?.segments[0].bpm !== e.bpm && (n = ni(e.bpm, t), ri.set(t, n)), n;
 }
 //#endregion
 //#region src/song/meter.ts
-function ii(e, t, n) {
+function oi(e, t, n) {
 	let r = 0, i = e.length - 1;
 	for (; r < i;) {
 		let a = r + i + 1 >> 1;
@@ -4484,7 +4476,7 @@ function ii(e, t, n) {
 	}
 	return r;
 }
-function ai(e, t) {
+function si(e, t) {
 	let n = [{
 		tick: 0,
 		meter: {
@@ -4507,17 +4499,17 @@ function ai(e, t) {
 	}
 	let r = [], i = 1;
 	for (let e = 0; e < n.length; e++) {
-		let { tick: t, meter: a } = n[e], o = n[e + 1]?.tick ?? Infinity, s = cr(a);
+		let { tick: t, meter: a } = n[e], o = n[e + 1]?.tick ?? Infinity, s = ur(a);
 		r.push({
 			tick: t,
 			meter: a,
 			barTicks: s,
-			beatTicks: sr(a),
+			beatTicks: lr(a),
 			bar: i,
 			endTick: o
 		}), o !== Infinity && (i += Math.ceil((o - t) / s));
 	}
-	let a = (e) => r[ii(r, e, (e) => e.tick)], o = (e, t) => {
+	let a = (e) => r[oi(r, e, (e) => e.tick)], o = (e, t) => {
 		let n = Math.max(0, e), r = a(n), i = r.tick + Math.ceil((n - r.tick) / t(r)) * t(r);
 		return Math.min(i, r.endTick);
 	}, s = (e) => o(e, (e) => e.barTicks);
@@ -4534,7 +4526,7 @@ function ai(e, t) {
 			};
 		},
 		barStart(e) {
-			let t = Math.max(1, Math.floor(e)), n = r[ii(r, t, (e) => e.bar)];
+			let t = Math.max(1, Math.floor(e)), n = r[oi(r, t, (e) => e.bar)];
 			return n.tick + (t - n.bar) * n.barTicks;
 		},
 		barLineAtOrAfter: s,
@@ -4542,7 +4534,7 @@ function ai(e, t) {
 		barLines(e, t) {
 			let n = [];
 			if (!Number.isFinite(e) || !Number.isFinite(t)) return n;
-			let i = s(e), a = ii(r, i, (e) => e.tick), o = r[a], c = o.bar + Math.round((i - o.tick) / o.barTicks);
+			let i = s(e), a = oi(r, i, (e) => e.tick), o = r[a], c = o.bar + Math.round((i - o.tick) / o.barTicks);
 			for (; i < t;) {
 				n.push({
 					tick: i,
@@ -4559,20 +4551,20 @@ function ai(e, t) {
 		barTicksAt: (e) => a(e).barTicks
 	};
 }
-var oi = /* @__PURE__ */ new WeakMap(), si = null, ci = (e, t) => e.beats === t.beats && e.unit === t.unit;
-function li(e) {
+var ci = /* @__PURE__ */ new WeakMap(), li = null, ui = (e, t) => e.beats === t.beats && e.unit === t.unit;
+function di(e) {
 	let t = e.meterChanges;
-	if (!t || t.length === 0) return (!si || !ci(si.segments[0].meter, e.timeSignature)) && (si = ai(e.timeSignature, [])), si;
-	let n = oi.get(t);
-	return (!n || !ci(n.segments[0].meter, e.timeSignature)) && (n = ai(e.timeSignature, t), oi.set(t, n)), n;
+	if (!t || t.length === 0) return (!li || !ui(li.segments[0].meter, e.timeSignature)) && (li = si(e.timeSignature, [])), li;
+	let n = ci.get(t);
+	return (!n || !ui(n.segments[0].meter, e.timeSignature)) && (n = si(e.timeSignature, t), ci.set(t, n)), n;
 }
 //#endregion
 //#region src/song/glide.ts
-var ui = .18, di = 1200, fi = .01, pi = 1024;
-function mi(e, t) {
+var fi = .18, pi = 1200, mi = .01, hi = 1024;
+function gi(e, t) {
 	return !e.ignoresGlide && !t?.kit;
 }
-function hi(e, t, n) {
+function _i(e, t, n) {
 	let r;
 	for (let n of e ?? []) n.tick < t && (!r || n.tick >= r.tick) && (r = n);
 	if (!r) return null;
@@ -4583,13 +4575,13 @@ function hi(e, t, n) {
 		rise: r.rise - i
 	} : null;
 }
-var gi = {
-	hz: K.hz,
-	depth: K.depth,
-	delay: K.delay,
-	fade: K.fade
-}, _i = 64, vi = 256;
-function yi(e) {
+var vi = {
+	hz: W.hz,
+	depth: W.depth,
+	delay: W.delay,
+	fade: W.fade
+}, yi = 64, bi = 256;
+function xi(e) {
 	if (typeof e != "string") return null;
 	if (e === "repeat:hz") return {
 		kind: "repeat",
@@ -4597,54 +4589,54 @@ function yi(e) {
 	};
 	if (e.startsWith("lfo:")) {
 		let t = e.indexOf(":", 4), n = e.slice(4, t), r = e.slice(t + 1);
-		return t > 4 && Object.hasOwn(gi, r) ? {
+		return t > 4 && Object.hasOwn(vi, r) ? {
 			kind: "lfo",
 			lfoId: n,
 			path: r
 		} : null;
 	}
-	return tt(e);
-}
-function bi(e, t) {
-	return t.kind === "layer" ? e.layers[t.layer] : void 0;
-}
-function xi(e, t) {
-	return t.kind === "fx" ? e.effects?.find((e) => e.id === t.effectId) : void 0;
+	return rt(e);
 }
 function Si(e, t) {
-	return t.kind === "lfo" ? e.lfos?.find((e) => e.id === t.lfoId) : void 0;
+	return t.kind === "layer" ? e.layers[t.layer] : void 0;
 }
 function Ci(e, t) {
-	let n = yi(t);
-	if (!n) return null;
-	if (n.kind === "layer") {
-		let t = bi(e, n);
-		return t ? n.path === "volume" ? $e : de(t.voiceType, n.path) ?? null : null;
-	}
-	if (n.kind === "fx") {
-		let t = xi(e, n);
-		return t ? Be(t.type, n.path) ?? null : null;
-	}
-	return n.kind === "repeat" ? e.repeat ? Xe.hz : null : Si(e, n) ? gi[n.path] : null;
+	return t.kind === "fx" ? e.effects?.find((e) => e.id === t.effectId) : void 0;
 }
 function wi(e, t) {
-	let n = Ci(e, t), r = yi(t);
+	return t.kind === "lfo" ? e.lfos?.find((e) => e.id === t.lfoId) : void 0;
+}
+function Ti(e, t) {
+	let n = xi(t);
+	if (!n) return null;
+	if (n.kind === "layer") {
+		let t = Si(e, n);
+		return t ? n.path === "volume" ? tt : pe(t.voiceType, n.path) ?? null : null;
+	}
+	if (n.kind === "fx") {
+		let t = Ci(e, n);
+		return t ? He(t.type, n.path) ?? null : null;
+	}
+	return n.kind === "repeat" ? e.repeat ? Qe.hz : null : wi(e, n) ? vi[n.path] : null;
+}
+function Ei(e, t) {
+	let n = Ti(e, t), r = xi(t);
 	if (n) {
 		if (r.kind === "layer") {
-			let t = bi(e, r);
+			let t = Si(e, r);
 			return (r.path === "volume" ? t.volume : t.params[r.path]) ?? n.default;
 		}
-		return r.kind === "fx" ? xi(e, r).params[r.path] ?? n.default : r.kind === "repeat" ? e.repeat.hz : Si(e, r)[r.path] ?? n.default;
+		return r.kind === "fx" ? Ci(e, r).params[r.path] ?? n.default : r.kind === "repeat" ? e.repeat.hz : wi(e, r)[r.path] ?? n.default;
 	}
 }
-function Ti(e, t, n) {
-	let r = Ci(e, t);
-	return r ? pe(r, n) : void 0;
+function Di(e, t, n) {
+	let r = Ti(e, t);
+	return r ? he(r, n) : void 0;
 }
-function Ei(e, t, n) {
-	let r = Ti(e, t, n);
-	if (r === void 0 || wi(e, t) === r) return e;
-	let i = yi(t);
+function Oi(e, t, n) {
+	let r = Di(e, t, n);
+	if (r === void 0 || Ei(e, t) === r) return e;
+	let i = xi(t);
 	if (i.kind === "layer") {
 		let t = e.layers.map((e, t) => t === i.layer ? i.path === "volume" ? {
 			...e,
@@ -4693,17 +4685,17 @@ function Ei(e, t, n) {
 		lfos: e.lfos.map((e) => e.id === i.lfoId ? a(e) : e)
 	};
 }
-function Di(e, t) {
+function ki(e, t) {
 	if (!t) return e;
 	let n = e;
-	for (let [e, r] of Object.entries(t)) n = Ei(n, e, r);
+	for (let [e, r] of Object.entries(t)) n = Oi(n, e, r);
 	return n;
 }
-function Oi(e, t) {
-	return Di(e, t?.overrides?.[e.id]);
+function Ai(e, t) {
+	return ki(e, t?.overrides?.[e.id]);
 }
-function ki(e, t) {
-	let n = new Set(e.tracks.map((e) => e.instrumentId)), r = t.filter((e) => n.has(e.id)).map((t) => Oi(t, e));
+function ji(e, t) {
+	let n = new Set(e.tracks.map((e) => e.instrumentId)), r = t.filter((e) => n.has(e.id)).map((t) => Ai(t, e));
 	if (!e.overrides) return {
 		song: e,
 		instruments: r
@@ -4714,10 +4706,10 @@ function ki(e, t) {
 		instruments: r
 	};
 }
-function Ai(e) {
+function Mi(e) {
 	return typeof e == "string" || typeof e == "boolean" || typeof e == "number" && Number.isFinite(e);
 }
-function ji(e, t, n, r) {
+function Ni(e, t, n, r) {
 	if (e === void 0) return null;
 	if (typeof e != "object" || !e || Array.isArray(e)) return n(`${r} had unreadable instrument overrides, so they were dropped.`), null;
 	let i = {}, a = 0;
@@ -4727,12 +4719,12 @@ function ji(e, t, n, r) {
 			a++;
 			continue;
 		}
-		if (Object.keys(i).length >= _i) break;
+		if (Object.keys(i).length >= yi) break;
 		let o = {}, s = 0;
-		for (let e of Object.keys(r).slice(0, vi * 4)) {
-			if (s >= vi) break;
+		for (let e of Object.keys(r).slice(0, bi * 4)) {
+			if (s >= bi) break;
 			let t = r[e];
-			if (!yi(e) || !Ai(t)) {
+			if (!xi(e) || !Mi(t)) {
 				a++;
 				continue;
 			}
@@ -4744,7 +4736,7 @@ function ji(e, t, n, r) {
 }
 //#endregion
 //#region src/song/swing.ts
-var Mi = [{
+var Pi = [{
 	step: "1/16",
 	ticks: 240,
 	label: "16ths"
@@ -4752,39 +4744,39 @@ var Mi = [{
 	step: "1/8",
 	ticks: 480,
 	label: "8ths"
-}], Ni = "1/16";
-function Pi(e) {
-	return Mi.some((t) => t.step === e);
+}], Fi = "1/16";
+function Ii(e) {
+	return Pi.some((t) => t.step === e);
 }
-function Fi(e) {
-	return Mi.find((t) => t.step === e)?.ticks ?? 240;
+function Li(e) {
+	return Pi.find((t) => t.step === e)?.ticks ?? 240;
 }
-function Ii(e, t, n) {
+function Ri(e, t, n) {
 	let r = n * 2, i = Math.floor(e / r), a = e - i * r, o = n + t * n / 2;
 	return i * r + (a <= n ? a * o / n : o + (a - n) * (r - o) / n);
 }
-var Li = /* @__PURE__ */ new WeakMap();
-function Ri(e, t) {
+var zi = /* @__PURE__ */ new WeakMap();
+function Bi(e, t) {
 	let n = t.swing;
 	if (!n || !(n.amount > 0) || e.length === 0) return e;
-	let r = t.startTick ?? 0, i = Fi(n.step), a = `${r}:${t.lengthTicks}:${n.amount}:${i}`, o = Li.get(t);
+	let r = t.startTick ?? 0, i = Li(n.step), a = `${r}:${t.lengthTicks}:${n.amount}:${i}`, o = zi.get(t);
 	if (o && o.notes === e && o.key === a) return o.out;
 	let s = e.map((e) => {
 		if (!(e.tick >= 0 && e.tick < t.lengthTicks)) return e;
-		let a = Math.round(Ii(r + e.tick, n.amount, i)) - r, o = Math.round(Ii(r + e.tick + e.durationTicks, n.amount, i)) - r, s = Math.min(a, t.lengthTicks - 1);
+		let a = Math.round(Ri(r + e.tick, n.amount, i)) - r, o = Math.round(Ri(r + e.tick + e.durationTicks, n.amount, i)) - r, s = Math.min(a, t.lengthTicks - 1);
 		return {
 			...e,
 			tick: s,
 			durationTicks: Math.max(1, o - s)
 		};
 	});
-	return Li.set(t, {
+	return zi.set(t, {
 		notes: e,
 		key: a,
 		out: s
 	}), s;
 }
-function zi(e) {
+function Vi(e) {
 	return e.tracks.some((e) => e.clips.some((e) => e.swing)) ? {
 		...e,
 		tracks: e.tracks.map((e) => e.clips.some((e) => e.swing) ? {
@@ -4794,120 +4786,281 @@ function zi(e) {
 				let { swing: t, poolId: n, ...r } = e;
 				return {
 					...r,
-					notes: Ri(e.notes, e)
+					notes: Bi(e.notes, e)
 				};
 			})
 		} : e)
 	} : e;
 }
-function Bi(e) {
+function Hi(e) {
 	if (typeof e != "object" || !e) return null;
-	let t = e, n = Object.hasOwn(t, "amount") ? t.amount : void 0, r = typeof n == "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0, i = Object.hasOwn(t, "step") && Pi(t.step) ? t.step : Ni;
+	let t = e, n = Object.hasOwn(t, "amount") ? t.amount : void 0, r = typeof n == "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0, i = Object.hasOwn(t, "step") && Ii(t.step) ? t.step : Fi;
 	return r === 0 && i === "1/16" ? null : {
 		amount: r,
 		step: i
 	};
 }
-//#endregion
-//#region src/song/patterns.ts
-var Vi = [
+var Ui = .5, Wi = 3840, Gi = [
+	{
+		size: "1/4",
+		ticks: 960,
+		label: "Quarters",
+		group: "straight"
+	},
 	{
 		size: "1/8",
 		ticks: 480,
-		label: "Eighths"
+		label: "Eighths",
+		group: "straight"
 	},
 	{
 		size: "1/16",
 		ticks: 240,
-		label: "Sixteenths"
+		label: "Sixteenths",
+		group: "straight"
 	},
 	{
 		size: "1/32",
 		ticks: 120,
-		label: "Thirty-seconds"
+		label: "Thirty-seconds",
+		group: "straight"
+	},
+	{
+		size: "1/2t",
+		ticks: 1280,
+		label: "Half-note triplets",
+		group: "triplet"
+	},
+	{
+		size: "1/4t",
+		ticks: 640,
+		label: "Quarter triplets",
+		group: "triplet"
 	},
 	{
 		size: "1/8t",
 		ticks: 320,
-		label: "Eighth triplets"
+		label: "Eighth triplets",
+		group: "triplet"
 	},
 	{
 		size: "1/16t",
 		ticks: 160,
-		label: "Sixteenth triplets"
+		label: "Sixteenth triplets",
+		group: "triplet"
+	},
+	{
+		size: "1/32t",
+		ticks: 80,
+		label: "Thirty-second triplets",
+		group: "triplet"
+	},
+	{
+		size: "1/4q",
+		ticks: 768,
+		label: "Quarter quintuplets",
+		group: "quintuplet"
+	},
+	{
+		size: "1/8q",
+		ticks: 384,
+		label: "Eighth quintuplets",
+		group: "quintuplet"
+	},
+	{
+		size: "1/16q",
+		ticks: 192,
+		label: "Sixteenth quintuplets",
+		group: "quintuplet"
 	}
+], Ki = [
+	"1/4",
+	"1/8",
+	"1/16",
+	"1/32"
 ];
-function Hi(e) {
-	return Vi.some((t) => t.size === e);
+function qi(e) {
+	return Gi.some((t) => t.size === e);
 }
-function Ui(e) {
-	return Vi.find((t) => t.size === e)?.ticks ?? 240;
+function Ji(e) {
+	return Ki.includes(e);
 }
-function Wi(e) {
-	return e.length * Ui(e.stepSize);
+function Yi(e) {
+	return Ji(e);
 }
-function Gi(e, t) {
-	let n = Ui(e.stepSize), r = t % 2 == 1 ? Math.round(e.swing * n / 2) : 0;
-	return t * n + r;
+function Xi(e) {
+	return Gi.find((t) => t.size === e)?.ticks ?? 240;
 }
-function Ki(e) {
+function Zi(e) {
+	return typeof e == "string" ? {
+		num: Xi(e),
+		den: 1
+	} : {
+		num: e.m * Xi(e.of),
+		den: e.n
+	};
+}
+function Qi(e, t) {
+	let n = Zi(e), r = Zi(t);
+	return n.num * r.den === r.num * n.den;
+}
+var $i = (e, t) => t === 0 ? e : $i(t, e % t);
+function ea(e) {
+	if (typeof e == "string") return qi(e) ? e : null;
+	if (typeof e != "object" || !e || !Ji(e.of)) return null;
+	let { n: t, m: n, of: r } = e;
+	if (!Number.isInteger(t) || !Number.isInteger(n) || t < 1 || n < 1 || t > 64 || n > 64) return null;
+	let i = n * Xi(r) / t;
+	if (i < 40 || i > Wi) return null;
+	let a = Gi.find((e) => e.ticks === i);
+	if (a) return a.size;
+	let o = $i(t, n);
+	for (t /= o, n /= o; n % 2 == 0 && r !== "1/4";) n /= 2, r = Ki[Ki.indexOf(r) - 1];
+	return {
+		n: t,
+		m: n,
+		of: r
+	};
+}
+function ta(e) {
+	return e.length * Xi(e.stepSize);
+}
+function na(e, t) {
+	return t.length ?? e.length;
+}
+function ra(e, t) {
+	return t.stepSize ?? e.stepSize;
+}
+function ia(e, t) {
+	let { num: n, den: r } = Zi(ra(e, t));
+	return Math.round(na(e, t) * n / r);
+}
+function aa(e, t, n) {
+	let r = ra(e, t), { num: i, den: a } = Zi(r), o = n % na(e, t) % 2 == 1 && Yi(r) ? Math.round(e.swing * i / a / 2) : 0;
+	return Math.round(n * i / a) + o;
+}
+function oa(e) {
+	let t = e.realign;
+	return t !== void 0 && Number.isInteger(t) && t >= 1 ? t * ta(e) : 0;
+}
+var sa = new RegExp(String.raw`^(\d{1,2}(?:,\d{1,2}){0,${7}}):(\d{1,2})$`);
+function ca(e) {
+	if (e === "first" || e === "not-first") return e;
+	if (typeof e != "string") return null;
+	let t = sa.exec(e);
+	if (!t) return null;
+	let n = Number(t[2]);
+	if (n < 1 || n > 8) return null;
+	let r = [...new Set(t[1].split(",").map(Number))].filter((e) => e >= 1 && e <= n).sort((e, t) => e - t);
+	return r.length === 0 || r.length === n ? null : {
+		every: n,
+		loops: r
+	};
+}
+function la(e) {
+	return e === null || typeof e == "string" ? e ?? "" : `${e.loops.join(",")}:${e.every}`;
+}
+function ua(e, t) {
+	return e === null ? !0 : e === "first" ? t === 0 : e === "not-first" ? t > 0 : e.loops.includes(t % e.every + 1);
+}
+var K = (e, t, n, r) => typeof e == "number" && Number.isFinite(e) ? Math.min(n, Math.max(t, e)) : r;
+function da(e) {
 	return typeof e.patternId == "string";
 }
-function qi(e, t) {
+function fa(e, t) {
 	return t === void 0 ? null : e.patterns?.find((e) => e.id === t) ?? null;
 }
-var Ji = /* @__PURE__ */ new WeakMap();
-function Yi(e, t) {
-	let n = Ji.get(e);
-	n || (n = /* @__PURE__ */ new Map(), Ji.set(e, n));
-	let r = n.get(t);
-	if (r) return n.delete(t), n.set(t, r), r;
-	let i = Wi(e), a = [];
-	if (i > 0 && t > 0) for (let n = 0; n < t; n += i) for (let r of e.rows) for (let o = 0; o < e.length; o++) {
-		let s = r.steps[o] ?? 0;
-		if (!(s > 0)) continue;
-		let c = Gi(e, o), l = n + c;
-		if (l >= t) continue;
-		let u = o + 1 < e.length ? Gi(e, o + 1) : i, d = Math.max(1, Math.min(u - c, t - l));
-		a.push({
-			tick: l,
-			durationTicks: d,
-			midi: r.note,
-			velocity: Math.min(1, s)
-		});
+var pa = /* @__PURE__ */ new WeakMap();
+function ma(e, t, n = 0) {
+	let r = pa.get(e);
+	r || (r = /* @__PURE__ */ new Map(), pa.set(e, r));
+	let i = n === 0 ? t : `${n}:${t}`, a = r.get(i);
+	if (a) return r.delete(i), r.set(i, a), a;
+	let o = [];
+	if (ta(e) > 0 && t > 0 && n >= 0) {
+		let r = n + t, i = oa(e) || r;
+		for (let t of e.rows) t.muted || ha(e, t, r, i, n, o);
 	}
-	return a.sort((e, t) => e.tick - t.tick || e.midi - t.midi), n.set(t, a), n.size > 8 && n.delete(n.keys().next().value), a;
+	return o.sort((e, t) => e.tick - t.tick || e.midi - t.midi), r.set(i, o), r.size > 8 && r.delete(r.keys().next().value), o;
 }
-var Xi = [];
-function Zi(e, t) {
-	if (!Ki(t)) return Ri(t.notes, t);
-	let n = qi(e, t.patternId);
-	return n ? Yi(n, t.lengthTicks) : Xi;
+function ha(e, t, n, r, i, a) {
+	let o = na(e, t), { num: s, den: c } = Zi(ra(e, t));
+	if (!Number.isInteger(o) || o < 1 || !(s > 0) || !(c > 0) || ia(e, t) <= 0) return;
+	let l = (n) => aa(e, t, n), u = t.conditions?.map(ca), d = 0;
+	if (u && r < n) for (; Math.round(d * o * s / c) < r;) d++;
+	let f = K(t.ratchetFade, -1, 1, 0), p = Math.round(K(t.flamGap, 1, 240, 60)), m = (e, n, r, o) => {
+		e >= i ? a.push({
+			tick: e - i,
+			durationTicks: n,
+			midi: t.note,
+			velocity: r
+		}) : o && e + n > i && a.push({
+			tick: 0,
+			durationTicks: e + n - i,
+			midi: t.note,
+			velocity: r
+		});
+	};
+	for (let e = Math.floor(i / r), a = e * r; a < n; e++, a += r) {
+		let h = Math.min(a + r, n), g = Math.max(0, Math.floor((i - a) * c / s) - o - 2);
+		for (let n = g; a + Math.round(n * s / c) < h; n++) {
+			let r = n % o, g = t.steps[r] ?? 0;
+			if (!(g > 0) || u && !ua(u[r] ?? null, e * d + Math.floor(n / o))) continue;
+			let _ = a + l(n);
+			if (_ >= h) continue;
+			let v = _ >= i ? i : 0, y = Math.floor(t.holds?.[r] ?? 0), b = y >= 2 ? Math.min(y, o - r) : 1, x = a + l(n + b), S = Math.round(K(t.nudges?.[r], -.5, Ui, 0) * s / c), C = x - _ - Math.max(0, S), w = Math.max(1, Math.min(C, Math.round(K(t.ratchets?.[r], 1, 8, 1)))), T = K(t.flams?.[r], 0, 1, 0), E = (e) => _ + S + Math.round(e * C / w), D = Math.max(v, E(0));
+			for (let e = 0; e < w; e++) {
+				let t = e === 0 ? D : E(e);
+				if (t >= h) break;
+				if (e > 0 && t <= D) continue;
+				let n = Math.min(1, w > 1 ? g * (1 - f * e / (w - 1)) : g);
+				if (!(n > 0)) continue;
+				let r = Math.max(i, t - p);
+				e === 0 && T > 0 && r < t && m(r, t - r, Math.min(1, g * T), !1);
+				let a = e + 1;
+				for (; a < w && E(a) <= D;) a++;
+				m(t, Math.max(1, Math.min(a < w ? E(a) : x, h) - t), n, b >= 2);
+			}
+		}
+	}
+}
+var ga = [], _a = /* @__PURE__ */ new WeakMap();
+function va(e, t) {
+	if (!da(t)) return Bi(t.notes, t);
+	let n = fa(e, t.patternId);
+	if (!n) return ga;
+	let r = _a.get(t);
+	if (r?.pattern === n) return r.notes;
+	let i = ma(n, t.lengthTicks, t.patternOffset ?? 0);
+	return _a.set(t, {
+		pattern: n,
+		notes: i
+	}), i;
 }
 //#endregion
 //#region src/playback/events.ts
-function Qi(e) {
+function ya(e) {
 	return Number.isFinite(e) ? Math.min(1, Math.max(0, e)) : 1;
 }
-function $i(e, t) {
+function ba(e, t) {
 	let n = [];
 	for (let r of e.clips) {
 		if (!Number.isFinite(r.startTick) || !(r.lengthTicks > 0)) continue;
 		let e = Math.round(r.startTick + r.lengthTicks);
-		for (let i of Zi(t, r)) {
+		for (let i of va(t, r)) {
 			if (!Number.isFinite(i.midi) || !(i.durationTicks > 0) || !(i.tick >= 0 && i.tick < r.lengthTicks)) continue;
 			let t = Math.round(r.startTick + i.tick), a = Math.min(Math.round(r.startTick + i.tick + i.durationTicks), e);
 			t < 0 || a <= t || n.push({
 				start: t,
 				end: a,
 				midi: i.midi,
-				velocity: Qi(i.velocity)
+				velocity: ya(i.velocity)
 			});
 		}
 	}
 	return n;
 }
-function ea(e) {
+function xa(e) {
 	e.sort((e, t) => e.start - t.start || e.midi - t.midi || t.end - e.end);
 	let t = /* @__PURE__ */ new Map(), n = [];
 	for (let r of e) {
@@ -4923,9 +5076,9 @@ function ea(e) {
 	}
 	return n;
 }
-function ta(e, t = {}) {
+function Sa(e, t = {}) {
 	let n = [];
-	for (let r of ea($i(e, t))) n.push({
+	for (let r of xa(ba(e, t))) n.push({
 		tick: r.start,
 		kind: "on",
 		midi: r.midi,
@@ -4939,7 +5092,7 @@ function ta(e, t = {}) {
 	let r = (e) => e.kind === "off" ? 0 : 1;
 	return n.sort((e, t) => e.tick - t.tick || r(e) - r(t) || e.midi - t.midi);
 }
-function na(e) {
+function Ca(e) {
 	let t = /* @__PURE__ */ new Map();
 	for (let n of e) {
 		let e = t.get(n.tick);
@@ -4953,7 +5106,7 @@ function na(e) {
 	}
 	return t;
 }
-function ra(e) {
+function wa(e) {
 	let t = /* @__PURE__ */ new Map(), n = 0;
 	for (let r of [...e.keys()].sort((e, t) => e - t)) {
 		let i = e.get(r).ons;
@@ -4964,15 +5117,15 @@ function ra(e) {
 	}
 	return t;
 }
-var ia = 60;
-function aa(e) {
+var Ta = 60;
+function Ea(e) {
 	let t = /* @__PURE__ */ new Map(), n = -1, r = -Infinity;
-	for (let i of [...e.keys()].sort((e, t) => e - t)) e.get(i).ons.length !== 0 && (i - r >= ia && (n++, r = i), t.set(i, n));
+	for (let i of [...e.keys()].sort((e, t) => e - t)) e.get(i).ons.length !== 0 && (i - r >= Ta && (n++, r = i), t.set(i, n));
 	return t;
 }
 //#endregion
 //#region src/playback/conductor.ts
-function oa(e, t) {
+function Da(e, t) {
 	let n = null, r = null, i = [], a = /* @__PURE__ */ new Set(), o = null, s = !1, c = null, l = null, u = 0, d = () => o === null || !n ? 1 : o / n.bpm, f = (e) => o === null || !n ? e : e === n.bpm ? o : e * (o / n.bpm), p = (n, r) => {
 		n !== c && (e.setTempoAt(n, r), c = n, u++, t());
 	}, m = (n, r, i, a) => {
@@ -4996,7 +5149,7 @@ function oa(e, t) {
 		rate: d,
 		load(e) {
 			let t = !n || !e || e.id !== n.id || e.bpm !== n.bpm || e.tempoChanges !== n.tempoChanges;
-			return n = e, t ? (r = e && Number.isFinite(e.bpm) && e.bpm > 0 ? ri(e) : null, i = r ? r.segments.slice(1).map((e) => e.tick) : [], a = new Set(i), o = null, l = null, !0) : !1;
+			return n = e, t ? (r = e && Number.isFinite(e.bpm) && e.bpm > 0 ? ai(e) : null, i = r ? r.segments.slice(1).map((e) => e.tick) : [], a = new Set(i), o = null, l = null, !0) : !1;
 		},
 		reach(e, t) {
 			!a.has(e) || l?.tick === e && l.time === t || h(e, t);
@@ -5026,7 +5179,7 @@ function oa(e, t) {
 }
 //#endregion
 //#region src/playback/patch-sync.ts
-function sa(e, t) {
+function Oa(e, t) {
 	if (e.kit === t.kit) return !0;
 	let n = e.kit?.pads, r = t.kit?.pads;
 	return !n || !r || n.length !== r.length ? !1 : n.every((e, t) => {
@@ -5034,13 +5187,13 @@ function sa(e, t) {
 		return e.note === n.note && e.pitch === n.pitch && e.choke === n.choke && e.layers.length === n.layers.length && e.layers.every((e, t) => e === n.layers[t]);
 	});
 }
-function ca(e, t) {
-	return e.id === t.id && sa(e, t) && e.layers.length === t.layers.length && e.layers.every((e, n) => {
+function ka(e, t) {
+	return e.id === t.id && Oa(e, t) && e.layers.length === t.layers.length && e.layers.every((e, n) => {
 		let r = t.layers[n];
 		return e.voiceType === r.voiceType && e.polyphony === r.polyphony;
 	});
 }
-function la(e, t, n) {
+function Aa(e, t, n) {
 	let r = null, i = null, a = !1, o, s = (e, t) => {
 		n ? n(e, t) : console.error(e, t);
 	}, c = () => {
@@ -5073,7 +5226,7 @@ function la(e, t, n) {
 					i = null, c();
 					return;
 				}
-				if (r && ca(r.patch, n)) {
+				if (r && ka(r.patch, n)) {
 					r.patch !== n && l(r, n);
 					return;
 				}
@@ -5110,9 +5263,9 @@ function la(e, t, n) {
 }
 //#endregion
 //#region src/playback/song-player.ts
-var ua = .5, da = 1, fa = 4, pa = 4, ma = .25, ha = 10, ga = .25, _a = 4, va = .05, ya = .05, ba = /* @__PURE__ */ new WeakMap();
-function xa(e) {
-	let t = ba.get(e);
+var ja = .5, Ma = 1, Na = 4, Pa = 4, Fa = .25, Ia = 10, La = .25, Ra = 4, za = .05, Ba = .05, Va = /* @__PURE__ */ new WeakMap();
+function Ha(e) {
+	let t = Va.get(e);
 	if (t) return t;
 	let n = /* @__PURE__ */ new Map(), r = [];
 	for (let t of [...e.keys()].sort((e, t) => e - t)) {
@@ -5145,9 +5298,9 @@ function xa(e) {
 		starts: r.map((e) => e.start),
 		longest: i
 	};
-	return ba.set(e, a), a;
+	return Va.set(e, a), a;
 }
-function Sa(e, t) {
+function Ua(e, t) {
 	let n = 0, r = e.length;
 	for (; n < r;) {
 		let i = n + r >> 1;
@@ -5155,32 +5308,32 @@ function Sa(e, t) {
 	}
 	return n;
 }
-var Ca = (e, t) => e.t0 + (t - e.k0) / (e.k1 - e.k0) * (e.t1 - e.t0), wa = /* @__PURE__ */ new WeakMap();
-function Ta(e, t, n) {
-	let r = wa.get(e);
+var Wa = (e, t) => e.t0 + (t - e.k0) / (e.k1 - e.k0) * (e.t1 - e.t0), Ga = /* @__PURE__ */ new WeakMap();
+function Ka(e, t, n) {
+	let r = Ga.get(e);
 	return r || (r = {
-		notes: ra(e),
-		attacks: aa(e)
-	}, wa.set(e, r)), {
+		notes: wa(e),
+		attacks: Ea(e)
+	}, Ga.set(e, r)), {
 		ordinal: r.notes.get(t)?.get(n),
 		attackOrdinal: r.attacks.get(t)
 	};
 }
-var Ea = 1e-6;
-function Da(e, t, n, r, i) {
-	let a = li(e), o = ri(e), s = o.secondsAt(t), c = Number.isFinite(i) && i > 0 ? i : 1;
+var qa = 1e-6;
+function Ja(e, t, n, r, i) {
+	let a = di(e), o = ai(e), s = o.secondsAt(t), c = Number.isFinite(i) && i > 0 ? i : 1;
 	return {
 		time: n,
 		beat: (t - a.barStart(a.barAt(t).bar)) / 960,
 		bpm: r,
 		next(e, t) {
-			let r = o.tickAtSeconds(s + (e - n) * c) + Ea, i = a.barAt(r).bar, l = a.barStart(i), u = t * 960, d = Math.min(l + (Math.floor((r - l) / u) + 1) * u, a.barStart(i + 1));
+			let r = o.tickAtSeconds(s + (e - n) * c) + qa, i = a.barAt(r).bar, l = a.barStart(i), u = t * 960, d = Math.min(l + (Math.floor((r - l) / u) + 1) * u, a.barStart(i + 1));
 			return n + (o.secondsAt(d) - s) / c;
 		}
 	};
 }
-var Oa = .02, ka = .1;
-function Aa(e, t) {
+var Ya = .02, Xa = .1;
+function Za(e, t) {
 	if (t === void 0 || !Number.isFinite(t)) return e;
 	let n = Math.max(1, Math.round(t));
 	return e.layers.every((e) => e.polyphony <= n) ? e : {
@@ -5191,7 +5344,7 @@ function Aa(e, t) {
 		})
 	};
 }
-function ja(e) {
+function Qa(e) {
 	if (!e.enabled) return null;
 	let t = Math.max(0, Math.round(e.startTick)), n = Math.round(e.endTick);
 	return Number.isFinite(t) && Number.isFinite(n) && n > t ? {
@@ -5199,13 +5352,13 @@ function ja(e) {
 		end: n
 	} : null;
 }
-function Ma(e, t) {
+function $a(e, t) {
 	return e.enabled === t.enabled && e.startTick === t.startTick && e.endTick === t.endTick;
 }
-function Na(e) {
+function eo(e) {
 	return Number.isFinite(e) ? Math.max(0, Math.round(e)) : 0;
 }
-function Pa(e, t = {}) {
+function to(e, t = {}) {
 	let n = t.transport === void 0, r = t.transport ?? e.createTransport(), i = t.destination ?? e.destination, a = (e, n) => {
 		try {
 			t.onError ? t.onError(e, n) : console.error(e, n);
@@ -5220,26 +5373,26 @@ function Pa(e, t = {}) {
 		m !== e && (m = e, E());
 	}, O = (e) => {
 		v || (v = !0, a("An instrument failed while playing. Some notes may be missing.", e));
-	}, k = !1, A = (e) => {
-		k || (k = !0, a("A game rule could not be applied.", e));
-	}, j = (e, t, n) => {
+	}, ee = !1, k = (e) => {
+		ee || (ee = !0, a("A game rule could not be applied.", e));
+	}, A = (e, t, n) => {
 		let i = r.immediate();
-		n !== null && (e.fadeEnd = n > 0 ? i + n : 0), e.gainTarget = t, e.channel.gain.rampTo(t, Math.max(Oa, n ?? e.fadeEnd - i), i);
-	}, M = () => {
+		n !== null && (e.fadeEnd = n > 0 ? i + n : 0), e.gainTarget = t, e.channel.gain.rampTo(t, Math.max(Ya, n ?? e.fadeEnd - i), i);
+	}, j = () => {
 		let e = r.tempo();
 		if (!(e === u || !Number.isFinite(e) || e <= 0)) {
 			u = e;
 			for (let t of c.values()) t.instrument.setTempo(e);
 			for (let { channel: t } of l.values()) t.setTempo(e);
 		}
-	}, N = oa(r, () => M()), P = (e) => {
+	}, M = Da(r, () => j()), N = (e) => {
 		b++, e.held.clear();
 		try {
 			e.instrument.handle()?.releaseAll();
 		} catch (e) {
 			O(e);
 		}
-	}, F = (e, t, n) => {
+	}, P = (e, t, n) => {
 		let r = e.instrument.handle(), i = [...e.held.values()];
 		e.held.clear();
 		for (let e of i) try {
@@ -5248,74 +5401,74 @@ function Pa(e, t = {}) {
 			if (O(e), b !== n) return !1;
 		}
 		return !0;
-	}, I = () => {
-		for (let e of c.values()) P(e);
-	}, L = (e) => mi(e.track, e.source), R = !1, z = (e, t, n, r, i, a) => {
-		i !== "game" && (R = !0);
+	}, F = () => {
+		for (let e of c.values()) N(e);
+	}, I = (e) => gi(e.track, e.source), L = !1, R = (e, t, n, r, i, a) => {
+		i !== "game" && (L = !0);
 		try {
 			e.instrument.handle()?.bendPitch?.(t, n, r, i, a);
 		} catch (e) {
 			O(e);
 		}
-	}, B = {
+	}, z = {
 		glide: [],
 		wheel: []
-	}, ee = (e, t, n, i, a) => {
+	}, te = (e, t, n, i, a) => {
 		if (Number.isFinite(i) && t.length > 0) {
-			let o = r.immediate(), s = B[e].filter((e) => e.time < i), c = 0;
+			let o = r.immediate(), s = z[e].filter((e) => e.time < i), c = 0;
 			for (let e = 0; e < s.length; e++) s[e].time <= o && (c = e);
-			B[e] = [...s.slice(c), {
+			z[e] = [...s.slice(c), {
 				cents: t,
 				seconds: n,
 				time: i,
 				from: a
 			}];
 		}
-		for (let r of c.values()) L(r) && z(r, t, n, i, e, a);
-	}, te = (e, t) => {
+		for (let r of c.values()) I(r) && R(r, t, n, i, e, a);
+	}, ne = (e, t) => {
 		for (let n of ["glide", "wheel"]) {
-			let r = B[n];
+			let r = z[n];
 			for (let i = 0; i < r.length; i++) {
 				let a = r[i];
 				if (a.time > t) {
-					z(e, a.cents, a.seconds, a.time, n, a.from);
+					R(e, a.cents, a.seconds, a.time, n, a.from);
 					continue;
 				}
 				if ((r[i + 1]?.time ?? Infinity) <= t) continue;
 				let o = Number.isFinite(a.seconds) ? Math.max(0, a.seconds) : 0, s = a.cents[a.cents.length - 1] ?? 0;
 				if (o === 0 || t >= a.time + o) {
-					s !== 0 && z(e, [s], 0, t, n);
+					s !== 0 && R(e, [s], 0, t, n);
 					continue;
 				}
 				let c = o / a.cents.length, l = Math.min(a.cents.length - 1, Math.floor((t - a.time) / c)), u = a.time + l * c, d = l === 0 ? a.from !== void 0 && Number.isFinite(a.from) ? a.from : 0 : a.cents[l - 1], f = a.cents[l];
-				z(e, [f], u + c - t, t, n, d + (f - d) * (t - u) / c), l < a.cents.length - 1 && z(e, a.cents.slice(l + 1), c * (a.cents.length - 1 - l), u + c, n, f);
+				R(e, [f], u + c - t, t, n, d + (f - d) * (t - u) / c), l < a.cents.length - 1 && R(e, a.cents.slice(l + 1), c * (a.cents.length - 1 - l), u + c, n, f);
 			}
 		}
-	}, ne = (e, t) => {
-		R && (z(e, [0], 0, t, "glide"), z(e, [0], 0, t, "wheel"));
-	}, re = (e) => {
-		if (B.glide = [], B.wheel = [], R) {
-			for (let t of c.values()) ne(t, e);
-			R = !1;
+	}, re = (e, t) => {
+		L && (R(e, [0], 0, t, "glide"), R(e, [0], 0, t, "wheel"));
+	}, ie = (e) => {
+		if (z.glide = [], z.wheel = [], L) {
+			for (let t of c.values()) re(t, e);
+			L = !1;
 		}
-	}, ie = (e, t, n = !0) => {
+	}, ae = (e, t, n = !0) => {
 		if (!o?.glides?.length) return;
-		let r = ri(o), i = N.rate(), a = hi(o.glides, e, (t) => r.secondsBetween(t, e) / i);
-		a ? ee("glide", [0], a.rise, t, a.depth) : n && R && ee("glide", [0], 0, t);
-	}, ae = () => {
+		let r = ai(o), i = M.rate(), a = _i(o.glides, e, (t) => r.secondsBetween(t, e) / i);
+		a ? te("glide", [0], a.rise, t, a.depth) : n && L && te("glide", [0], 0, t);
+	}, oe = () => {
 		r.isRunning() && r.stop(r.now());
-	}, oe = -Infinity, V = -1, se = -Infinity, H = -Infinity, ce = (e) => {
-		oe = Math.min(oe, e);
-	}, le = (e) => {
-		let t = o ? ja(o.loop) : null;
+	}, se = -Infinity, B = -1, ce = -Infinity, V = -Infinity, le = (e) => {
+		se = Math.min(se, e);
+	}, ue = (e) => {
+		let t = o ? Qa(o.loop) : null;
 		_ = t !== null && e < t.end, r.setLoop(t && _ ? {
 			startTick: t.start,
 			endTick: t.end
-		} : null), ce(r.now());
-	}, ue = (e, t) => {
-		let n = o && _ ? ja(o.loop) : null, i = [], a = e, s = r.ticksAt(e);
+		} : null), le(r.now());
+	}, de = (e, t) => {
+		let n = o && _ ? Qa(o.loop) : null, i = [], a = e, s = r.ticksAt(e);
 		for (; a < t;) {
-			let e = Math.min(t, a + ya), o = r.ticksAt(e);
+			let e = Math.min(t, a + Ba), o = r.ticksAt(e);
 			if (o > s) i.push({
 				t0: a,
 				t1: e,
@@ -5339,29 +5492,29 @@ function Pa(e, t = {}) {
 			a = e, s = o;
 		}
 		return i;
-	}, U = (e, t, n, r, i = !1) => {
-		let a = o && _ ? ja(o.loop) : null, s = t.at(-1)?.t1 ?? n, c = /* @__PURE__ */ new Map(), l = (e, n) => {
+	}, fe = (e, t, n, r, i = !1) => {
+		let a = o && _ ? Qa(o.loop) : null, s = t.at(-1)?.t1 ?? n, c = /* @__PURE__ */ new Map(), l = (e, n) => {
 			let r = a && e.start < a.end ? Math.min(e.end, a.end) : e.end;
 			for (let i = n; i < t.length; i++) {
 				let a = t[i];
 				if (i > n && a.k0 <= e.start) break;
-				if (r >= a.k0 && r <= a.k1) return Ca(a, r);
+				if (r >= a.k0 && r <= a.k1) return Wa(a, r);
 			}
 			return s;
 		};
 		for (let a of e) {
-			let { spans: e, starts: o, longest: s } = xa(a.table), u = a.pitched ? C : 0, d = [], f = t[0];
-			if (i && f) for (let t = Sa(o, f.k0 - s); t < e.length && e[t].start < f.k0; t++) {
+			let { spans: e, starts: o, longest: s } = Ha(a.table), u = a.pitched ? C : 0, d = [], f = t[0];
+			if (i && f) for (let t = Ua(o, f.k0 - s); t < e.length && e[t].start < f.k0; t++) {
 				let n = e[t], r = n.midi + u;
 				n.end > f.k0 && r >= 0 && r <= 127 && d.push({
 					midi: r,
-					at: f.t0 - va,
+					at: f.t0 - za,
 					end: l(n, 0)
 				});
 			}
 			t.forEach((t, i) => {
-				for (let a = Sa(o, Math.ceil(t.k0)); a < e.length && e[a].start < t.k1; a++) {
-					let o = e[a], s = Ca(t, o.start);
+				for (let a = Ua(o, Math.ceil(t.k0)); a < e.length && e[a].start < t.k1; a++) {
+					let o = e[a], s = Wa(t, o.start);
 					if (s < n) continue;
 					let c = o.midi + u;
 					if (!(c < 0 || c > 127) && (d.push({
@@ -5373,67 +5526,67 @@ function Pa(e, t = {}) {
 			}), d.length > 0 && c.set(a, d);
 		}
 		return c;
-	}, de = () => {
+	}, pe = () => {
 		if (m !== "playing" || !o) return;
 		let e = [...c.values()].filter((e) => e.instrument.handle()?.prepare);
 		if (e.length === 0) return;
 		let t = r.immediate(), n = r.now();
-		N.revision !== V && (V = N.revision, ce(n));
+		M.revision !== B && (B = M.revision, le(n));
 		for (let t of e) {
 			let e = t.instrument.handle();
 			(t.plannedFor?.handle !== e || t.plannedFor.table !== t.table) && (t.plannedFor = {
 				handle: e,
 				table: t.table
-			}, ce(n));
+			}, le(n));
 		}
-		let i = Math.max(n - va, oe), a = t + ua, s = a + ga * 3, l = U(e, ue(t, s + ma), i, !0), u = Math.min(Infinity, ...[...l.values()].map((e) => Math.min(...e.map((e) => e.at)))), d = null, f = () => d ??= U(e, ue(t, Math.max(a, u) + fa), t, !1, !0), p = s + ma;
-		if (t - se >= pa && (u === Infinity || fe(f(), u, p, { dryRun: !0 }) === 0) && (se = t, u !== Infinity && fe(f(), u, p, { hold: !0 }), e[0].instrument.handle().prepare([], t, { sleep: !0 })), u > s) return;
+		let i = Math.max(n - za, se), a = t + ja, s = a + La * 3, l = fe(e, de(t, s + Fa), i, !0), u = Math.min(Infinity, ...[...l.values()].map((e) => Math.min(...e.map((e) => e.at)))), d = null, f = () => d ??= fe(e, de(t, Math.max(a, u) + Na), t, !1, !0), p = s + Fa;
+		if (t - ce >= Pa && (u === Infinity || me(f(), u, p, { dryRun: !0 }) === 0) && (ce = t, u !== Infinity && me(f(), u, p, { hold: !0 }), e[0].instrument.handle().prepare([], t, { sleep: !0 })), u > s) return;
 		if (u > a) {
-			pe(f(), u);
+			he(f(), u);
 			return;
 		}
-		if (t - H < ga && H + ga < u - (n - t) - va) return;
+		if (t - V < La && V + La < u - (n - t) - za) return;
 		let h = [...f().values()].flatMap((e) => e.map((e) => e.at)).sort((e, t) => e - t), g = i;
 		for (let e of h) if (!(e < g)) {
 			if (e > a) break;
-			g = e + da;
+			g = e + Ma;
 		}
-		oe = g;
-		let _ = g - da + fa, v = 0;
+		se = g;
+		let _ = g - Ma + Na, v = 0;
 		for (let [e, t] of f()) {
 			let n = t.filter((e) => e.at < _);
 			n.length > 0 && (v += e.instrument.handle().prepare(n, g));
 		}
-		v > 0 && (se = H = t);
-	}, fe = (e, t, n, r = {}) => {
+		v > 0 && (ce = V = t);
+	}, me = (e, t, n, r = {}) => {
 		let i = 0;
 		for (let [a, o] of e) {
-			let e = o.filter((e) => e.at < t + fa);
+			let e = o.filter((e) => e.at < t + Na);
 			e.length > 0 && (i += a.instrument.handle().prepare(e, n, r));
 		}
 		return i;
-	}, pe = (e, t) => {
+	}, he = (e, t) => {
 		let n = r.immediate();
-		if (n - H < ga) return;
-		let i = t + da, a = [...e].map(([e, n]) => {
-			let r = n.filter((e) => e.at < t + fa);
+		if (n - V < La) return;
+		let i = t + Ma, a = [...e].map(([e, n]) => {
+			let r = n.filter((e) => e.at < t + Na);
 			return {
 				handle: e.instrument.handle(),
 				kept: r,
 				voices: e.instrument.handle().prepare(r, i, { dryRun: !0 })
 			};
-		}), o = a.reduce((e, t) => e + t.voices, 0), s = Math.min(_a, Math.ceil(o / ha));
-		if (s <= 1 || n < t - ua - ga * (s - 1) - va) return;
-		let c = ha, l = 0;
+		}), o = a.reduce((e, t) => e + t.voices, 0), s = Math.min(Ra, Math.ceil(o / Ia));
+		if (s <= 1 || n < t - ja - La * (s - 1) - za) return;
+		let c = Ia, l = 0;
 		for (let e of a) e.voices === 0 || l > 0 && e.voices > c || (l += e.handle.prepare(e.kept, i), c -= e.voices);
-		l > 0 && (se = H = n);
-	}, me = r.setInterval(() => {
+		l > 0 && (ce = V = n);
+	}, ge = r.setInterval(() => {
 		try {
-			de();
+			pe();
 		} catch (e) {
 			O(e);
 		}
-	}, va), W = () => r.ticksAt(r.now()), he = null, ge = () => he ?? (m === "playing" ? W() : m === "paused" ? g : h), _e = (e, t) => {
+	}, za), H = () => r.ticksAt(r.now()), _e = null, ve = () => _e ?? (m === "playing" ? H() : m === "paused" ? g : h), ye = (e, t) => {
 		let n = w.get(e);
 		if (!n) return !0;
 		w.delete(e);
@@ -5442,25 +5595,25 @@ function Pa(e, t = {}) {
 			try {
 				e(t);
 			} catch (e) {
-				A(e);
+				k(e);
 			}
 			if (r !== T || m !== "playing") return !1;
 		}
 		return !0;
-	}, ve = (e, t) => {
+	}, be = (e, t) => {
 		if (m !== "playing") return;
-		N.reach(e, t), M();
-		let n = he;
-		he = e;
+		M.reach(e, t), j();
+		let n = _e;
+		_e = e;
 		let i;
 		try {
-			i = _e(e, t);
+			i = ye(e, t);
 		} finally {
-			he = n;
+			_e = n;
 		}
 		if (!i) return;
-		let a = b, s = t < r.immediate() - ka, l = s ? void 0 : f.get(e);
-		l && ee("glide", [0], l.rise, t, l.depth);
+		let a = b, s = t < r.immediate() - Xa, l = s ? void 0 : f.get(e);
+		l && te("glide", [0], l.rise, t, l.depth);
 		let d;
 		for (let n of [...c.values()]) {
 			let r = n.table.get(e), i = r && n.instrument.handle();
@@ -5482,17 +5635,17 @@ function Pa(e, t = {}) {
 				if (r !== void 0 && (n.held.delete(l), i.noteOff(r, t)), s) continue;
 				let a = l + c;
 				if (a < 0 || a > 127) continue;
-				n.held.set(l, a), d ??= o ? Da(o, e, t, u, N.rate()) : void 0, i.noteOn(a, f, t, {
+				n.held.set(l, a), d ??= o ? Ja(o, e, t, u, M.rate()) : void 0, i.noteOn(a, f, t, {
 					key: e,
-					...Ta(n.table, e, l),
+					...Ka(n.table, e, l),
 					...d ? { grid: d } : {}
 				});
 			} catch (e) {
 				if (O(e), b !== a) return;
 			}
 		}
-		e === p && !_ && be(t);
-	}, ye = (e) => {
+		e === p && !_ && Se(t);
+	}, xe = (e) => {
 		if (w.size === 0) return;
 		let t = [...w.values()].flat();
 		w.clear();
@@ -5501,61 +5654,61 @@ function Pa(e, t = {}) {
 				try {
 					i?.();
 				} catch (e) {
-					A(e);
+					k(e);
 				}
 				continue;
 			}
 			try {
 				n(e);
 			} catch (e) {
-				A(e);
+				k(e);
 			}
 		}
-	}, be = (e) => {
+	}, Se = (e) => {
 		m = "stopped", T++;
 		let t = ++b;
-		for (let n of [...c.values()]) if (!F(n, e, t)) return;
-		re(e);
+		for (let n of [...c.values()]) if (!P(n, e, t)) return;
+		ie(e);
 		try {
 			r.stop(e);
 		} catch (e) {
 			a("The Transport could not be stopped.", e);
 		}
-		ye(e), E();
-	}, xe = r.onLoop((e) => {
+		xe(e), E();
+	}, Ce = r.onLoop((e) => {
 		if (m !== "playing") return;
-		let t = o && _ ? ja(o.loop) : null;
-		t && N.relocate(t.start, e);
+		let t = o && _ ? Qa(o.loop) : null;
+		t && M.relocate(t.start, e);
 		let n = b;
-		for (let t of [...c.values()]) if (!F(t, e, n)) return;
-		t && ie(t.start, e, !1);
-	}), Se = (e) => {
-		let t = o ? ja(o.loop) : null;
+		for (let t of [...c.values()]) if (!P(t, e, n)) return;
+		t && ae(t.start, e, !1);
+	}), we = (e) => {
+		let t = o ? Qa(o.loop) : null;
 		if (!o || (!t || e >= t.end) && e >= p) return !1;
-		m === "playing" && I(), b++, T++, ye(r.immediate()), le(e);
+		m === "playing" && F(), b++, T++, xe(r.immediate()), ue(e);
 		let n = r.now();
-		return r.isRunning() && r.stop(n), ie(e, n), r.start(n, e), N.relocate(e, n), oe = -Infinity, v = !1, !0;
-	}, Ce = () => {
+		return r.isRunning() && r.stop(n), ae(e, n), r.start(n, e), M.relocate(e, n), se = -Infinity, v = !1, !0;
+	}, Te = () => {
 		let e = /* @__PURE__ */ new Set();
 		for (let t of c.values()) for (let n of t.table.keys()) e.add(n);
 		p > 0 && e.add(p);
 		for (let t of w.keys()) e.add(t);
-		for (let t of N.ticks) e.add(t);
+		for (let t of M.ticks) e.add(t);
 		for (let t of f.keys()) e.add(t);
 		for (let [t, n] of d) e.has(t) || (r.clearTick(n), d.delete(t));
-		for (let t of e) d.has(t) || d.set(t, r.scheduleTick(t, (e) => ve(t, e)));
-	}, we = (e) => e === null ? null : s?.find((t) => t.id === e) ?? null, Te = (e) => {
+		for (let t of e) d.has(t) || d.set(t, r.scheduleTick(t, (e) => be(t, e)));
+	}, Ee = (e) => e === null ? null : s?.find((t) => t.id === e) ?? null, De = (e) => {
 		let t = S.get(e.id)?.instrumentId;
-		return t !== void 0 && we(t) ? t : e.instrumentId;
-	}, Ee = (e) => {
-		let t = we(Te(e.track)), n = e.track.voiceLimit, i = S.get(e.track.id)?.knobs;
+		return t !== void 0 && Ee(t) ? t : e.instrumentId;
+	}, Oe = (e) => {
+		let t = Ee(De(e.track)), n = e.track.voiceLimit, i = S.get(e.track.id)?.knobs;
 		if (t === e.source && n === e.limit && i === e.knobs) return;
 		e.source = t, e.limit = n, e.knobs = i, e.pitched = t !== null && !t.kit;
-		let a = t ? Aa(t, n) : null;
-		if (a && i) for (let [e, t] of Object.entries(i)) a = Ei(a, e, t);
+		let a = t ? Za(t, n) : null;
+		if (a && i) for (let [e, t] of Object.entries(i)) a = Oi(a, e, t);
 		let o = e.instrument.handle();
-		e.instrument.update(a), e.instrument.handle() !== o && (e.held.clear(), L(e) && te(e, r.immediate()));
-	}, G = (e) => {
+		e.instrument.update(a), e.instrument.handle() !== o && (e.held.clear(), I(e) && ne(e, r.immediate()));
+	}, U = (e) => {
 		let t = S.get(e.id);
 		if (!t || t.volumeDb === void 0 && t.pan === void 0 && !t.sends) return e;
 		let n = { ...e };
@@ -5563,20 +5716,20 @@ function Pa(e, t = {}) {
 			...e.sends,
 			...t.sends
 		}), n;
-	}, De = (e) => {
+	}, ke = (e) => {
 		let t = S.get(e)?.gainScale;
 		return t === void 0 || !Number.isFinite(t) ? 1 : Math.min(1, Math.max(0, t));
-	}, Oe = (e) => {
-		let t = Er(e.map(G));
-		for (let [e, n] of t) t.set(e, n * De(e));
+	}, Ae = (e) => {
+		let t = Or(e.map(U));
+		for (let [e, n] of t) t.set(e, n * ke(e));
 		return t;
-	}, ke = (e) => {
+	}, je = (e) => {
 		let t = S.get(e.id)?.patternId;
 		return t !== void 0 && o?.patterns?.some((e) => e.id === t) ? t : void 0;
-	}, Ae = (e) => {
-		let t = ke(e);
+	}, Me = (e) => {
+		let t = je(e);
 		return {
-			table: na(ta(t === void 0 ? e : {
+			table: Ca(Sa(t === void 0 ? e : {
 				...e,
 				clips: e.clips.map((e) => e.patternId === void 0 ? e : {
 					...e,
@@ -5585,11 +5738,11 @@ function Pa(e, t = {}) {
 			}, o ?? {})),
 			swap: t
 		};
-	}, je = (t, n) => {
-		let o = wr(G(t).pan), s = e.createTrack(i, {
+	}, Ne = (t, n) => {
+		let o = Er(U(t).pan), s = e.createTrack(i, {
 			gain: n,
 			pan: o
-		}, a), c = la(e, s.input, a);
+		}, a), c = Aa(e, s.input, a);
 		r.tempo() > 0 && c.setTempo(r.tempo());
 		let l = {
 			track: t,
@@ -5607,45 +5760,45 @@ function Pa(e, t = {}) {
 			patternSwap: void 0,
 			plannedFor: null
 		};
-		return {table: l.table, swap: l.patternSwap} = Ae(t), Ee(l), l;
-	}, Me = (e) => {
-		P(e), e.instrument.dispose(), e.channel.dispose();
-	}, Ne = (e) => {
+		return {table: l.table, swap: l.patternSwap} = Me(t), Oe(l), l;
+	}, Pe = (e) => {
+		N(e), e.instrument.dispose(), e.channel.dispose();
+	}, Fe = (e) => {
 		for (let t of c.values()) t.channel.dropSend(e.channel);
 		e.channel.dispose();
-	}, Pe = () => {
-		for (let e of c.values()) Me(e);
+	}, Ie = () => {
+		for (let e of c.values()) Pe(e);
 		c.clear();
-		for (let e of l.values()) Ne(e);
+		for (let e of l.values()) Fe(e);
 		l.clear();
 		for (let e of d.values()) r.clearTick(e);
 		d.clear(), p = 0;
-	}, Fe = (t) => {
-		let n = or(t), o = new Set(n.map((e) => e.id));
-		for (let [e, t] of l) o.has(e) || (Ne(t), l.delete(e));
+	}, Le = (t) => {
+		let n = cr(t), o = new Set(n.map((e) => e.id));
+		for (let [e, t] of l) o.has(e) || (Fe(t), l.delete(e));
 		for (let o of n) {
 			let n = l.get(o.id);
 			if (n) {
 				n.bus !== o && n.channel.update(o), n.bus = o;
 				continue;
 			}
-			t.tracks.some((e) => Tr(G(e).sends?.[o.id]) > 0) && l.set(o.id, {
+			t.tracks.some((e) => Dr(U(e).sends?.[o.id]) > 0) && l.set(o.id, {
 				bus: o,
 				channel: e.createBus(o, i, r.tempo(), a)
 			});
 		}
-	}, Ie = (e, t) => {
-		let n = wr(t.pan);
-		n !== e.panTarget && (e.panTarget = n, e.channel.pan.rampTo(n, Oa, r.immediate()));
-		for (let [n, i] of l) e.channel.setSend(i.channel, Tr(t.sends?.[n]), Oa, r.immediate());
-	}, Le = () => {
-		m = "stopped", b++, T++, I(), re(r.immediate()), ae(), ye(r.immediate()), E();
-	}, Re = (e) => {
+	}, Re = (e, t) => {
+		let n = Er(t.pan);
+		n !== e.panTarget && (e.panTarget = n, e.channel.pan.rampTo(n, Ya, r.immediate()));
+		for (let [n, i] of l) e.channel.setSend(i.channel, Dr(t.sends?.[n]), Ya, r.immediate());
+	}, ze = () => {
+		m = "stopped", b++, T++, F(), ie(r.immediate()), oe(), xe(r.immediate()), E();
+	}, Be = (e) => {
 		if (m !== "playing" || e.held.size === 0) {
-			P(e);
+			N(e);
 			return;
 		}
-		let t = W(), n = /* @__PURE__ */ new Set();
+		let t = H(), n = /* @__PURE__ */ new Set();
 		for (let [r, i] of e.table) if (r >= t || _) for (let e of i.offs) n.add(e);
 		let i = r.immediate(), a = e.instrument.handle();
 		for (let [t, r] of [...e.held]) if (!n.has(t)) {
@@ -5656,73 +5809,73 @@ function Pa(e, t = {}) {
 				O(e);
 			}
 		}
-	}, ze = (e, t) => {
+	}, Ve = (e, t) => {
 		let n = o, i = t !== s;
-		if (s = t, (!e || !n || e.id !== n.id) && (m !== "stopped" && Le(), ye(r.immediate()), Pe(), k = !1, h = 0, g = 0), o = e, !e) return;
-		let a = N.ticks;
-		if (N.load(e) && N.assert(ge(), r.immediate()), !n || n.timeSignature !== e.timeSignature) {
+		if (s = t, (!e || !n || e.id !== n.id) && (m !== "stopped" && ze(), xe(r.immediate()), Ie(), ee = !1, h = 0, g = 0), o = e, !e) return;
+		let a = M.ticks;
+		if (M.load(e) && M.assert(ve(), r.immediate()), !n || n.timeSignature !== e.timeSignature) {
 			let { beats: t, unit: n } = e.timeSignature;
 			t > 0 && n > 0 && r.setTimeSignature(t, n);
 		}
-		let l = Oe(e.tracks), u = !1, d = /* @__PURE__ */ new Set();
+		let l = Ae(e.tracks), u = !1, d = /* @__PURE__ */ new Set();
 		for (let t of e.tracks) {
 			if (d.has(t.id)) continue;
 			d.add(t.id);
 			let a = c.get(t.id);
 			if (!a) {
-				c.set(t.id, je(t, l.get(t.id) ?? 0)), u = !0;
+				c.set(t.id, Ne(t, l.get(t.id) ?? 0)), u = !0;
 				continue;
 			}
-			let o = n !== null && n.patterns !== e.patterns && t.clips.some(Ki), s = t.clips !== a.track.clips || o, f = i || t.instrumentId !== a.track.instrumentId || t.voiceLimit !== a.track.voiceLimit, p = L(a);
-			a.track = t, s && ({table: a.table, swap: a.patternSwap} = Ae(t), Re(a), u = !0), f && Ee(a), p && !L(a) && ne(a, r.immediate());
+			let o = n !== null && n.patterns !== e.patterns && t.clips.some(da), s = t.clips !== a.track.clips || o, f = i || t.instrumentId !== a.track.instrumentId || t.voiceLimit !== a.track.voiceLimit, p = I(a);
+			a.track = t, s && ({table: a.table, swap: a.patternSwap} = Me(t), Be(a), u = !0), f && Oe(a), p && !I(a) && re(a, r.immediate());
 		}
-		for (let [e, t] of c) d.has(e) || (Me(t), c.delete(e), u = !0);
-		Fe(e);
+		for (let [e, t] of c) d.has(e) || (Pe(t), c.delete(e), u = !0);
+		Le(e);
 		for (let [e, t] of c) {
-			Ie(t, G(t.track));
+			Re(t, U(t.track));
 			let n = l.get(e) ?? 0;
-			n !== t.gainTarget && j(t, n, null);
+			n !== t.gainTarget && A(t, n, null);
 		}
-		M(), (!n || n.glides !== e.glides) && (f = new Map((e.glides ?? []).map((e) => [e.tick, e])), u = !0);
-		let v = Na(ur(e));
-		v !== p && (p = v, u = !0), N.ticks !== a && (u = !0), u && Ce(), m === "playing" && (n && !Ma(n.loop, e.loop) && le(W()), !_ && W() >= p && Le());
-	}, Be = () => r.ticksAt(r.immediate());
+		j(), (!n || n.glides !== e.glides) && (f = new Map((e.glides ?? []).map((e) => [e.tick, e])), u = !0);
+		let v = eo(fr(e));
+		v !== p && (p = v, u = !0), M.ticks !== a && (u = !0), u && Te(), m === "playing" && (n && !$a(n.loop, e.loop) && ue(H()), !_ && H() >= p && ze());
+	}, He = () => r.ticksAt(r.immediate());
 	return {
 		setSong(e, t) {
 			if (!(y || e === o && t === s)) try {
-				ze(e, t);
+				Ve(e, t);
 			} catch (e) {
 				a("The song could not be loaded for playback.", e);
 			}
 		},
 		play() {
-			if (!(y || m === "playing") && (M(), Se(m === "paused" ? g : h))) {
+			if (!(y || m === "playing") && (j(), we(m === "paused" ? g : h))) {
 				D("playing");
 				try {
-					de();
+					pe();
 				} catch (e) {
 					O(e);
 				}
 			}
 		},
 		pause() {
-			y || m !== "playing" || (g = Na(Be()), m = "paused", b++, T++, I(), re(r.immediate()), ae(), ye(r.immediate()), E());
+			y || m !== "playing" || (g = eo(He()), m = "paused", b++, T++, F(), ie(r.immediate()), oe(), xe(r.immediate()), E());
 		},
 		stop() {
-			y || m === "stopped" || Le();
+			y || m === "stopped" || ze();
 		},
 		seek(e) {
-			y || (h = Na(e), g = h, m === "playing" && (Se(h) || Le()));
+			y || (h = eo(e), g = h, m === "playing" && (we(h) || ze()));
 		},
 		getCursorTick: () => h,
 		getPositionTicks() {
-			return m === "playing" ? Be() : m === "paused" ? g : h;
+			return m === "playing" ? He() : m === "paused" ? g : h;
 		},
 		getState: () => m,
 		liveGrid() {
 			if (m !== "playing" || !o) return null;
 			let e = r.immediate();
-			return Da(o, r.ticksAt(e), e, r.tempo(), N.rate());
+			return Ja(o, r.ticksAt(e), e, r.tempo(), M.rate());
 		},
 		voiceStats() {
 			let e = {};
@@ -5733,17 +5886,17 @@ function Pa(e, t = {}) {
 			return e;
 		},
 		refreshTempo() {
-			y || M();
+			y || j();
 		},
 		setTempoRule(e, t = {}) {
-			y || N.setRule(e, ge(), t.time ?? r.immediate(), t.glideSeconds ?? 0);
+			y || M.setRule(e, ve(), t.time ?? r.immediate(), t.glideSeconds ?? 0);
 		},
-		tempoRate: () => N.rate(),
+		tempoRate: () => M.rate(),
 		slumpTempo(e, t, n) {
-			y || N.slump(e, t, n);
+			y || M.slump(e, t, n);
 		},
 		releaseTempo() {
-			y || N.release(ge(), r.immediate());
+			y || M.release(ve(), r.immediate());
 		},
 		setTrackControl(e, t) {
 			if (y) return;
@@ -5752,17 +5905,17 @@ function Pa(e, t = {}) {
 			let i = c.get(e);
 			if (i && o) try {
 				if (n?.instrumentId !== t?.instrumentId || n?.knobs !== t?.knobs) {
-					let e = L(i);
-					Ee(i), e && !L(i) && ne(i, r.immediate());
+					let e = I(i);
+					Oe(i), e && !I(i) && re(i, r.immediate());
 				}
-				ke(i.track) !== i.patternSwap && ({table: i.table, swap: i.patternSwap} = Ae(i.track), Re(i), Ce()), (n?.pan !== t?.pan || n?.sends !== t?.sends || n?.volumeDb !== t?.volumeDb) && (Fe(o), Ie(i, G(i.track)));
-				let a = Oe(o.tracks).get(e) ?? 0;
+				je(i.track) !== i.patternSwap && ({table: i.table, swap: i.patternSwap} = Me(i.track), Be(i), Te()), (n?.pan !== t?.pan || n?.sends !== t?.sends || n?.volumeDb !== t?.volumeDb) && (Le(o), Re(i, U(i.track)));
+				let a = Ae(o.tracks).get(e) ?? 0;
 				if (a !== i.gainTarget) {
 					let e = (n?.gainScale ?? 1) !== (t?.gainScale ?? 1), r = t?.gainSeconds ?? n?.gainSeconds ?? 0;
-					j(i, a, e ? Number.isFinite(r) ? r : 0 : null);
+					A(i, a, e ? Number.isFinite(r) ? r : 0 : null);
 				}
 			} catch (e) {
-				A(e);
+				k(e);
 			}
 		},
 		setTranspose(e) {
@@ -5775,7 +5928,7 @@ function Pa(e, t = {}) {
 			};
 			if (y) return i;
 			if (m !== "playing" || e === "now" || !o) return t(m === "playing" ? r.now() : r.immediate()), i;
-			let a = li(o), s = e === "beat" ? a.beatLineAtOrAfter : a.barLineAtOrAfter, c = s(Math.floor(Math.max(0, W())) + 1), l = ja(o.loop);
+			let a = di(o), s = e === "beat" ? a.beatLineAtOrAfter : a.barLineAtOrAfter, c = s(Math.floor(Math.max(0, H())) + 1), l = Qa(o.loop);
 			if (_ && l && c >= l.end) {
 				let e = s(l.start);
 				c = e < l.end ? e : l.start;
@@ -5785,7 +5938,7 @@ function Pa(e, t = {}) {
 				drop: n.drop === !0,
 				onDrop: n.onDrop
 			};
-			return w.set(c, [...w.get(c) ?? [], u]), Ce(), {
+			return w.set(c, [...w.get(c) ?? [], u]), Te(), {
 				tick: c,
 				cancel: () => {
 					let e = w.get(c);
@@ -5797,28 +5950,28 @@ function Pa(e, t = {}) {
 		},
 		jumpAt(e, t) {
 			if (y) return;
-			let n = Na(e);
+			let n = eo(e);
 			if (m !== "playing" || !o) {
 				h = n, g = n;
 				return;
 			}
-			let i = ja(o.loop);
+			let i = Qa(o.loop);
 			if ((!i || n >= i.end) && n >= p) {
-				be(t);
+				Se(t);
 				return;
 			}
 			T++;
 			let a = ++b;
-			for (let e of [...c.values()]) if (!F(e, t, a)) return;
-			le(n), ie(n, t), N.relocate(n, t), r.relocate(t, n), ce(t);
+			for (let e of [...c.values()]) if (!P(e, t, a)) return;
+			ue(n), ae(n, t), M.relocate(n, t), r.relocate(t, n), le(t);
 		},
 		stopAt(e) {
-			!y && m === "playing" && be(e);
+			!y && m === "playing" && Se(e);
 		},
 		bendPitch(e, t, n, r = "game", i) {
 			if (!y) {
-				if (r !== "game") ee(r, e, t, n, i);
-				else for (let a of c.values()) z(a, e, t, n, r, i);
+				if (r !== "game") te(r, e, t, n, i);
+				else for (let a of c.values()) R(a, e, t, n, r, i);
 			}
 		},
 		meterPeaks() {
@@ -5840,108 +5993,108 @@ function Pa(e, t = {}) {
 			return x.add(e), () => void x.delete(e);
 		},
 		dispose() {
-			y || (m !== "stopped" && Le(), y = !0, Pe(), xe(), r.clearInterval(me), r.setLoop(null), n && r.dispose(), x.clear(), o = null, s = null);
+			y || (m !== "stopped" && ze(), y = !0, Ie(), Ce(), r.clearInterval(ge), r.setLoop(null), n && r.dispose(), x.clear(), o = null, s = null);
 		}
 	};
 }
 //#endregion
 //#region src/playback/game-runtime.ts
-var Fa = 20, Ia = 400, La = -60, Ra = 1 / 30, za = Fn.frequency.max, Ba = Fn.Q.default, Va = .1, Ha = .05, Ua = .005, Wa = .02, Ga = .7, Ka = 1e-4, qa = "A game rule could not be applied.";
-function Ja() {
+var no = 20, ro = 400, io = -60, ao = 1 / 30, oo = Ln.frequency.max, so = Ln.Q.default, co = .1, lo = .05, uo = .005, fo = .02, po = .7, mo = 1e-4, ho = "A game rule could not be applied.";
+function go() {
 	let e = globalThis.document;
 	return e && typeof e.addEventListener == "function" && typeof e.removeEventListener == "function" ? e : null;
 }
-function Ya(e, t) {
-	return e === void 0 || t === void 0 ? e === t : Math.abs(e - t) <= Ka * Math.max(1, Math.abs(e), Math.abs(t));
+function _o(e, t) {
+	return e === void 0 || t === void 0 ? e === t : Math.abs(e - t) <= mo * Math.max(1, Math.abs(e), Math.abs(t));
 }
-function Xa(e, t) {
+function vo(e, t) {
 	if (!e || !t) return e === t;
 	let n = Object.keys(e);
-	return n.length === Object.keys(t).length && n.every((n) => Object.hasOwn(t, n) && Ya(e[n], t[n]));
+	return n.length === Object.keys(t).length && n.every((n) => Object.hasOwn(t, n) && _o(e[n], t[n]));
 }
-function Za(e, t) {
-	return !e || !t ? e === t : Ya(e.gainScale, t.gainScale) && Ya(e.volumeDb, t.volumeDb) && Ya(e.pan, t.pan) && Xa(e.sends, t.sends) && Xa(e.knobs, t.knobs) && e.instrumentId === t.instrumentId && e.patternId === t.patternId;
+function yo(e, t) {
+	return !e || !t ? e === t : _o(e.gainScale, t.gainScale) && _o(e.volumeDb, t.volumeDb) && _o(e.pan, t.pan) && vo(e.sends, t.sends) && vo(e.knobs, t.knobs) && e.instrumentId === t.instrumentId && e.patternId === t.patternId;
 }
-function Qa(e, t, n, r) {
+function bo(e, t, n, r) {
 	let i = Math.min(1, Math.max(0, t));
-	if (e === "track:volume") return La + i * 72;
-	if (e === "track:pan") return wr(i * 2 - 1);
-	if (e.startsWith("track:send:")) return r.has(e.slice(11)) ? Tr(i) : null;
-	let a = n ? nt(n, e) : null;
-	return a && !a.rebuild ? U(a, i) : null;
+	if (e === "track:volume") return io + i * 72;
+	if (e === "track:pan") return Er(i * 2 - 1);
+	if (e.startsWith("track:send:")) return r.has(e.slice(11)) ? Dr(i) : null;
+	let a = n ? it(n, e) : null;
+	return a && !a.rebuild ? fe(a, i) : null;
 }
-function $a() {
+function xo() {
 	return Array.from({ length: 12 }, (e, t) => 1200 * Math.log2(1 - .98 * ((t + 1) / 12)));
 }
-function eo(e, t = {}) {
+function So(e, t = {}) {
 	let n = t.transport === void 0, r = t.transport ?? e.createTransport(), i = (e, n) => {
 		try {
 			t.onError ? t.onError(e, n) : console.error(e, n);
 		} catch {}
 	}, a = e.createMusicChain(t.destination ?? e.destination, i), { cue: o, pause: s, hidden: c } = a, l = !1, u = (e) => {
-		l || (l = !0, i(qa, e));
-	}, d = Pa(e, {
-		onError: (e, t) => e === qa ? u(t) : i(e, t),
+		l || (l = !0, i(ho, e));
+	}, d = to(e, {
+		onError: (e, t) => e === ho ? u(t) : i(e, t),
 		destination: a.input,
 		transport: r
-	}), f = null, p = [], m = Zn({}), h = /* @__PURE__ */ new Map(), g = /* @__PURE__ */ new Map(), _ = /* @__PURE__ */ new Map(), v = !1, y = null, b = 0, x = null, S = 0, C = null, w = /* @__PURE__ */ new Map(), T = /* @__PURE__ */ new Map(), E = /* @__PURE__ */ new Map(), D = /* @__PURE__ */ new Map(), O = /* @__PURE__ */ new Map(), k = null, A = !1, j = null, M = null, N = null, P = !1, F = (e) => g.get(e) ?? h.get(e), I = (e) => e.tick === null ? null : e, L = () => r.immediate(), R = (e, t, n, r = L()) => {
-		e.rampTo(t, Math.max(Ua, n), r);
-	}, z = (e) => {
+	}), f = null, p = [], m = $n({}), h = /* @__PURE__ */ new Map(), g = /* @__PURE__ */ new Map(), _ = /* @__PURE__ */ new Map(), v = !1, y = null, b = 0, x = null, S = 0, C = null, w = /* @__PURE__ */ new Map(), T = /* @__PURE__ */ new Map(), E = /* @__PURE__ */ new Map(), D = /* @__PURE__ */ new Map(), O = /* @__PURE__ */ new Map(), ee = null, k = !1, A = null, j = null, M = null, N = !1, P = (e) => g.get(e) ?? h.get(e), F = (e) => e.tick === null ? null : e, I = () => r.immediate(), L = (e, t, n, r = I()) => {
+		e.rampTo(t, Math.max(uo, n), r);
+	}, R = (e) => {
 		e !== null && r.clearTimeout(e);
-	}, B = () => d.getState() === "playing", ee = (e) => h.get(e)?.value ?? null, te = () => {
-		let e = m.tempo, t = e ? ee(e.dialId) : null, n = e && t !== null ? er(e.points, t) : null;
+	}, z = () => d.getState() === "playing", te = (e) => h.get(e)?.value ?? null, ne = () => {
+		let e = m.tempo, t = e ? te(e.dialId) : null, n = e && t !== null ? nr(e.points, t) : null;
 		if (!e || n === null) {
 			x?.cancel(), x = null, y !== null && f && Number.isFinite(f.bpm) && d.setTempoRule(null), y = null;
 			return;
 		}
-		let i = Math.min(Ia, Math.max(Fa, n));
-		if (b = i, y === null || !Ya(y, i) || x) {
-			if (e.landing === "now" || !B()) {
+		let i = Math.min(ro, Math.max(no, n));
+		if (b = i, y === null || !_o(y, i) || x) {
+			if (e.landing === "now" || !z()) {
 				x?.cancel(), x = null, y = i, d.setTempoRule(i);
 				return;
 			}
-			x || y !== null && Ya(y, i) || (y = i, x = I(d.atBoundary("bar", (e) => {
+			x || y !== null && _o(y, i) || (y = i, x = F(d.atBoundary("bar", (e) => {
 				x = null;
 				let t = b;
 				y = t;
-				let n = m.tempo ? m.tempo.glideBeats * 60 / Math.max(Fa, r.tempo()) : 0;
+				let n = m.tempo ? m.tempo.glideBeats * 60 / Math.max(no, r.tempo()) : 0;
 				d.setTempoRule(t, {
 					time: e,
-					glideSeconds: Math.max(Ua, n)
+					glideSeconds: Math.max(uo, n)
 				});
 			})));
 		}
-	}, ne = () => {
-		let e = m.transpose, t = e ? ee(e.dialId) : null, n = e && t !== null ? er(e.points, t) : null, r = n === null ? 0 : Math.max(-24, Math.min(24, Math.round(n)));
-		r !== S && (S = r, C?.cancel(), C = I(d.atBoundary("bar", () => {
+	}, re = () => {
+		let e = m.transpose, t = e ? te(e.dialId) : null, n = e && t !== null ? nr(e.points, t) : null, r = n === null ? 0 : Math.max(-24, Math.min(24, Math.round(n)));
+		r !== S && (S = r, C?.cancel(), C = F(d.atBoundary("bar", () => {
 			C = null, d.setTranspose(S);
 		})));
-	}, re = (e) => e ? p.find((t) => t.id === e) ?? null : null, ie = (e) => {
+	}, ie = (e) => e ? p.find((t) => t.id === e) ?? null : null, ae = (e) => {
 		let t = {};
 		for (let n of m.swaps) n.trackId === e && T.get(n.id) === !0 && (n.kind === "instrument" ? t.instrumentId = n.to : t.patternId = n.to);
 		return t;
-	}, ae = () => {
+	}, oe = () => {
 		if (f) {
 			for (let e of m.swaps) {
 				let t = h.get(e.dialId);
-				t && T.set(e.id, tr(t.value, e.threshold, t.dial.cushion, T.get(e.id) ?? null));
+				t && T.set(e.id, rr(t.value, e.threshold, t.dial.cushion, T.get(e.id) ?? null));
 			}
 			for (let e of f.tracks) {
-				let t = ie(e.id), n = E.get(e.id) ?? {};
+				let t = ae(e.id), n = E.get(e.id) ?? {};
 				if (t.instrumentId === n.instrumentId && t.patternId === n.patternId) {
 					D.get(e.id)?.cancel(), D.delete(e.id);
 					continue;
 				}
 				if (D.has(e.id)) continue;
-				let r = e.id, i = I(d.atBoundary("bar", () => {
-					D.delete(r), E.set(r, ie(r)), oe();
+				let r = e.id, i = F(d.atBoundary("bar", () => {
+					D.delete(r), E.set(r, ae(r)), se();
 				}));
 				i && D.set(r, i);
 			}
 		}
-	}, oe = (e) => {
+	}, se = (e) => {
 		if (!f) return;
-		let t = new Set(or(f).map((e) => e.id)), n = /* @__PURE__ */ new Map(), r = (e) => {
+		let t = new Set(cr(f).map((e) => e.id)), n = /* @__PURE__ */ new Map(), r = (e) => {
 			let t = n.get(e.id);
 			return t || n.set(e.id, t = {}), t;
 		}, i = new Map(f.tracks.map((e) => [e.id, e]));
@@ -5952,23 +6105,23 @@ function eo(e, t = {}) {
 		for (let t of m.layers) {
 			let n = i.get(t.trackId), a = h.get(t.dialId);
 			if (!n || !a) continue;
-			let o = w.get(t.id) ?? null, s = tr(a.value, t.threshold, a.dial.cushion, o);
+			let o = w.get(t.id) ?? null, s = rr(a.value, t.threshold, a.dial.cushion, o);
 			w.set(t.id, s);
 			let c = r(n);
 			c.gainScale = (c.gainScale ?? 1) * +!!s, c.gainSeconds = Math.max(c.gainSeconds ?? 0, e ?? t.fadeSeconds);
 		}
-		let o = { ...Rn(f) };
+		let o = { ...Bn(f) };
 		for (let e of m.links) {
-			let n = ee(e.dialId), a = n === null ? null : er(e.points, n);
+			let n = te(e.dialId), a = n === null ? null : nr(e.points, n);
 			if (a === null) continue;
-			if (Pn(e.target)) {
+			if (In(e.target)) {
 				let t = e.target === "master:filter.Q" ? "Q" : "frequency";
-				o[t] = U(Fn[t], a);
+				o[t] = fe(Ln[t], a);
 				continue;
 			}
 			let s = e.trackId === void 0 ? void 0 : i.get(e.trackId);
 			if (!s) continue;
-			let c = re(E.get(s.id)?.instrumentId ?? s.instrumentId), l = Qa(e.target, a, c, t);
+			let c = ie(E.get(s.id)?.instrumentId ?? s.instrumentId), l = bo(e.target, a, c, t);
 			if (l === null) continue;
 			let u = r(s);
 			e.target === "track:volume" ? u.volumeDb = l : e.target === "track:pan" ? u.pan = l : e.target.startsWith("track:send:") ? u.sends = {
@@ -5979,59 +6132,59 @@ function eo(e, t = {}) {
 				[e.target]: l
 			};
 		}
-		for (let [e, t] of n) Za(O.get(e), t) || (O.set(e, t), d.setTrackControl(e, t));
+		for (let [e, t] of n) yo(O.get(e), t) || (O.set(e, t), d.setTrackControl(e, t));
 		for (let e of [...O.keys()]) n.has(e) || (O.delete(e), d.setTrackControl(e, null));
-		v || (!k || !Ya(k.frequency, o.frequency) || !Ya(k.Q, o.Q)) && (k = o, a.setLowpass("master", o.frequency, o.Q, e === 0 ? Ua : Va));
-	}, V = (e) => {
+		v || (!ee || !_o(ee.frequency, o.frequency) || !_o(ee.Q, o.Q)) && (ee = o, a.setLowpass("master", o.frequency, o.Q, e === 0 ? uo : co));
+	}, B = (e) => {
 		if (f) try {
-			te(), ne(), ae(), oe(e);
+			ne(), re(), oe(), se(e);
 		} catch (e) {
 			u(e);
 		}
-	}, se = () => {
+	}, ce = () => {
 		if (v) return;
-		let e = L();
-		for (let t of h.values()) t.value = nr(t.dial, t.from, t.target, e - t.since);
-		V();
-	}, H = r.setInterval(se, Ra), ce = () => {
+		let e = I();
+		for (let t of h.values()) t.value = ir(t.dial, t.from, t.target, e - t.since);
+		B();
+	}, V = r.setInterval(ce, ao), le = () => {
 		x?.cancel(), x = null, y = null, C?.cancel(), C = null;
 		for (let e of D.values()) e.cancel();
 		D.clear(), w.clear(), T.clear();
-	}, le = () => {
-		M?.cancel(), M = null, N = null, de();
 	}, ue = () => {
-		let e = L();
-		o.holdAt(e), R(o, 1, Ua, e);
+		j?.cancel(), j = null, M = null, pe();
 	}, de = () => {
-		P && (P = !1, ue());
-	}, fe = () => j !== null || N !== null && N.action !== "jump", pe = () => {
-		le(), z(j), j = null, f && Number.isFinite(f.bpm) && d.releaseTempo(), y = null;
-	}, me = () => {
-		R(o, 1, Ua), d.bendPitch([0], 0, L());
-	}, W = (e) => {
-		A = !1, a.setLowpass("muffle", za, Ba, e), R(s, 1, e);
-	}, he = (e) => {
+		let e = I();
+		o.holdAt(e), L(o, 1, uo, e);
+	}, pe = () => {
+		N && (N = !1, de());
+	}, me = () => A !== null || M !== null && M.action !== "jump", he = () => {
+		ue(), R(A), A = null, f && Number.isFinite(f.bpm) && d.releaseTempo(), y = null;
+	}, ge = () => {
+		L(o, 1, uo), d.bendPitch([0], 0, I());
+	}, H = (e) => {
+		k = !1, a.setLowpass("muffle", oo, so, e), L(s, 1, e);
+	}, _e = (e) => {
 		if (!f) return 0;
 		let t = d.getPositionTicks(), { loop: n } = f, i = e < t && n.enabled;
 		if (!f.tempoChanges?.length) {
 			let a = e - t + (i ? n.endTick - n.startTick : 0);
-			return Math.max(0, a) * (60 / (Math.max(Fa, r.tempo()) * 960));
+			return Math.max(0, a) * (60 / (Math.max(no, r.tempo()) * 960));
 		}
-		let a = ri(f), o = i ? a.secondsBetween(t, n.endTick) + a.secondsBetween(n.startTick, e) : a.secondsBetween(t, e);
+		let a = ai(f), o = i ? a.secondsBetween(t, n.endTick) + a.secondsBetween(n.startTick, e) : a.secondsBetween(t, e);
 		return Math.max(0, o) / d.tempoRate();
-	}, ge = (e) => {
-		z(j), j = r.setTimeout(() => {
-			j = null;
+	}, ve = (e) => {
+		R(A), A = r.setTimeout(() => {
+			A = null;
 			try {
-				d.stop(), d.seek(0), pe(), V();
+				d.stop(), d.seek(0), he(), B();
 			} catch (e) {
 				i("A cue could not finish.", e);
 			}
 		}, Math.max(0, e));
-	}, _e = (e, t) => {
+	}, ye = (e, t) => {
 		let n = e.seconds;
 		if (e.action === "jump") {
-			let r = Qn(f ?? {}).find((t) => t.id === e.sectionId);
+			let r = er(f ?? {}).find((t) => t.id === e.sectionId);
 			if (!r) return;
 			d.jumpAt(r.startTick, t), n > 0 && (o.cancelFrom(t), o.setAt(0, t), o.linearTo(1, t + n / 2));
 			return;
@@ -6041,40 +6194,40 @@ function eo(e, t = {}) {
 			return;
 		}
 		if (e.action === "fadeOut") {
-			let e = Math.max(Ua, n);
-			o.cancelFrom(t), o.setAt(1, t), o.linearTo(0, t + e), ge(t + e - L());
+			let e = Math.max(uo, n);
+			o.cancelFrom(t), o.setAt(1, t), o.linearTo(0, t + e), ve(t + e - I());
 			return;
 		}
-		let i = n > 0 ? n : Wn, a = Math.max(Fa, r.tempo());
-		d.slumpTempo(Math.max(1, a * Wa), i, t), d.bendPitch($a(), i, t), o.cancelFrom(t), o.setAt(1, t + i * Ga), o.linearTo(0, t + i), ge(t + i - L());
-	}, ve = t.visibility === void 0 ? Ja() : t.visibility, ye = () => {
-		!v && ve && R(c, +!ve.hidden, Ha);
+		let i = n > 0 ? n : Kn, a = Math.max(no, r.tempo());
+		d.slumpTempo(Math.max(1, a * fo), i, t), d.bendPitch(xo(), i, t), o.cancelFrom(t), o.setAt(1, t + i * po), o.linearTo(0, t + i), ve(t + i - I());
+	}, be = t.visibility === void 0 ? go() : t.visibility, xe = () => {
+		!v && be && L(c, +!be.hidden, lo);
 	};
-	return ve?.addEventListener("visibilitychange", ye), ve?.hidden && c.setAt(0, L()), {
+	return be?.addEventListener("visibilitychange", xe), be?.hidden && c.setAt(0, I()), {
 		player: d,
 		setGame(e, t, n) {
 			if (v) return;
 			let r = e?.id !== f?.id, i = e?.bpm !== f?.bpm || e?.tempoChanges !== f?.tempoChanges;
 			if (r) {
 				for (let e of O.keys()) d.setTrackControl(e, null);
-				O.clear(), A && W(Ua), pe();
+				O.clear(), k && H(uo), he();
 			}
-			d.setSong(e, t), f = e, p = t, m = Zn(e ?? {}), (r || i) && (y = null), r && (l = !1, ce(), E.clear(), d.setTranspose(0), S = 0);
+			d.setSong(e, t), f = e, p = t, m = $n(e ?? {}), (r || i) && (y = null), r && (l = !1, le(), E.clear(), d.setTranspose(0), S = 0);
 			let a = /* @__PURE__ */ new Set();
 			g.clear();
 			for (let e of n) {
 				if (a.has(e.id) || g.has(e.name)) continue;
 				a.add(e.id);
-				let t = h.get(e.id), n = $n(e, _.get(e.name) ?? _.get(e.id) ?? t?.target ?? e.defaultValue), r;
+				let t = h.get(e.id), n = tr(e, _.get(e.name) ?? _.get(e.id) ?? t?.target ?? e.defaultValue), r;
 				if (!t) r = {
 					dial: e,
 					target: n,
 					value: n,
 					from: n,
-					since: L()
+					since: I()
 				};
 				else {
-					let i = $n({
+					let i = tr({
 						...e,
 						step: "continuous"
 					}, t.value);
@@ -6083,7 +6236,7 @@ function eo(e, t = {}) {
 						target: n,
 						value: i,
 						from: i,
-						since: L()
+						since: I()
 					} : {
 						...t,
 						dial: e
@@ -6092,85 +6245,91 @@ function eo(e, t = {}) {
 				h.set(e.id, r), g.set(e.name, r);
 			}
 			for (let e of [...h.keys()]) a.has(e) || h.delete(e);
-			V();
+			B();
+		},
+		clearDial(e) {
+			if (v) return;
+			_.delete(e);
+			let t = P(e);
+			t && (t.value = t.from = t.target = tr(t.dial, t.dial.defaultValue), ce());
 		},
 		setDial(e, t, n = {}) {
 			if (v || typeof e != "string" || !Number.isFinite(t)) return;
 			_.set(e, t);
-			let r = F(e);
+			let r = P(e);
 			if (!r) return;
-			let i = $n(r.dial, t);
-			i !== r.target && (r.from = r.value, r.since = L(), r.target = i), n.jump && (r.value = r.from = r.target), se();
+			let i = tr(r.dial, t);
+			i !== r.target && (r.from = r.value, r.since = I(), r.target = i), n.jump && (r.value = r.from = r.target), ce();
 		},
-		dialValue: (e) => F(e)?.value ?? null,
+		dialValue: (e) => P(e)?.value ?? null,
 		cue(e) {
 			if (v || !f) return !1;
-			let t = Yn(f), n = t.find((t) => t.name === e) ?? t.find((t) => t.id === e);
+			let t = Zn(f), n = t.find((t) => t.name === e) ?? t.find((t) => t.id === e);
 			if (!n) return !1;
-			let r = n.action === "jump" ? Qn(f).find((e) => e.id === n.sectionId) : void 0;
+			let r = n.action === "jump" ? er(f).find((e) => e.id === n.sectionId) : void 0;
 			if (n.action === "jump" && !r) return !1;
-			if (!B()) return r ? d.seek(r.startTick) : d.stop(), !0;
-			if (j !== null && (pe(), me()), le(), M = I(d.atBoundary(n.landing, (e) => {
-				M = null, N = null, P = !1;
+			if (!z()) return r ? d.seek(r.startTick) : d.stop(), !0;
+			if (A !== null && (he(), ge()), ue(), j = F(d.atBoundary(n.landing, (e) => {
+				j = null, M = null, N = !1;
 				try {
-					_e(n, e);
+					ye(n, e);
 				} catch (e) {
-					ue(), i("A cue could not be played.", e);
+					de(), i("A cue could not be played.", e);
 				}
 			}, {
 				drop: !0,
-				onDrop: le
-			})), M && (N = n), n.action === "jump" && n.seconds > 0 && M && M.tick !== null) {
-				let e = L() + he(M.tick), t = Math.max(L(), e - n.seconds / 2);
-				o.cancelFrom(t), o.setAt(1, t), o.linearTo(0, Math.max(t + Ua, e)), P = !0;
+				onDrop: ue
+			})), j && (M = n), n.action === "jump" && n.seconds > 0 && j && j.tick !== null) {
+				let e = I() + _e(j.tick), t = Math.max(I(), e - n.seconds / 2);
+				o.cancelFrom(t), o.setAt(1, t), o.linearTo(0, Math.max(t + uo, e)), N = !0;
 			}
 			return !0;
 		},
 		play() {
-			v || (A && W(Xn(f ?? {}).fadeSeconds), B() && fe() && (pe(), d.stop(), d.seek(0)), !B() && (pe(), me(), V(), d.play()));
+			v || (k && H(Qn(f ?? {}).fadeSeconds), z() && me() && (he(), d.stop(), d.seek(0)), !z() && (he(), ge(), B(), d.play()));
 		},
 		pause() {
-			if (v || A || !B()) return;
-			let e = Xn(f ?? {});
-			if (A = !0, le(), e.mode === "stop") {
+			if (v || k || !z()) return;
+			let e = Qn(f ?? {});
+			if (k = !0, ue(), e.mode === "stop") {
 				d.stop(), d.seek(0);
 				return;
 			}
-			a.setLowpass("muffle", e.muffleHz, Ba, e.fadeSeconds), e.mode === "freeze" && (d.pause(), e.fadeSeconds > 0 && R(s, 0, e.fadeSeconds));
+			a.setLowpass("muffle", e.muffleHz, so, e.fadeSeconds), e.mode === "freeze" && (d.pause(), e.fadeSeconds > 0 && L(s, 0, e.fadeSeconds));
 		},
 		stop() {
-			v || (A && W(Ua), d.stop(), pe(), V());
+			v || (k && H(uo), d.stop(), he(), B());
 		},
-		isPaused: () => A,
+		isPaused: () => k,
 		settle: () => {
 			for (let e of h.values()) e.value = e.from = e.target;
-			w.clear(), T.clear(), V(0);
+			w.clear(), T.clear(), B(0);
 		},
 		setMuffle(e, t) {
 			if (v || !Number.isFinite(e)) return;
-			let n = Math.min(za, Math.max(Fn.frequency.min, e));
-			a.setLowpass("host", n, Ba, Math.max(Ua, Number.isFinite(t) ? t : 0));
+			let n = Math.min(oo, Math.max(Ln.frequency.min, e));
+			a.setLowpass("host", n, so, Math.max(uo, Number.isFinite(t) ? t : 0));
 		},
 		dispose() {
-			v || (v = !0, r.clearInterval(H), z(j), ve?.removeEventListener("visibilitychange", ye), d.dispose(), n && r.dispose(), a.dispose(), h.clear(), g.clear(), _.clear());
+			v || (v = !0, r.clearInterval(V), R(A), be?.removeEventListener("visibilitychange", xe), d.dispose(), n && r.dispose(), a.dispose(), h.clear(), g.clear(), _.clear());
 		}
 	};
 }
 //#endregion
 //#region src/engine/patch-io.ts
-function to(e, t) {
+function Co(e, t) {
 	return typeof e == "string" ? e : t;
 }
-function no(e, t) {
+function wo(e, t) {
 	return Array.isArray(e) ? e.map((e) => {
 		if (typeof e != "object" || !e || !Array.isArray(e.connections)) return e;
 		let n = e.connections.flatMap((e) => {
-			let n = typeof e == "object" && e ? tt(e.target) : null;
+			let n = typeof e == "object" && e ? rt(e.target) : null;
 			if (n?.kind !== "layer") return [e];
 			let r = t.get(n.layer);
 			return r === void 0 ? [] : [{
 				...e,
-				target: et(r, n.path)
+				target: nt(r, n.path)
 			}];
 		});
 		return {
@@ -6179,7 +6338,7 @@ function no(e, t) {
 		};
 	}) : e;
 }
-function ro(e) {
+function To(e) {
 	let t = e;
 	if (typeof e == "string") try {
 		t = JSON.parse(e);
@@ -6215,33 +6374,33 @@ function ro(e) {
 		};
 		s.push({
 			voiceType: n.voiceType,
-			polyphony: sn(n.polyphony),
-			volume: cn(n.volume),
-			params: me(n.voiceType, n.params)
+			polyphony: ln(n.polyphony),
+			volume: un(n.volume),
+			params: ge(n.voiceType, n.params)
 		});
 	}
 	let c, l = n.lfos;
 	if (Array.isArray(a)) {
-		let e = kt(a, s);
+		let e = jt(a, s);
 		if (!e) return {
 			ok: !1,
 			error: "The drum kit has no pads, so there is nothing to play."
 		};
-		c = e.kit, s = e.layers, l = no(l, e.moved);
+		c = e.kit, s = e.layers, l = wo(l, e.moved);
 	}
 	let u = {
 		id: r,
-		name: to(n.name, "Untitled"),
-		category: to(n.category, "Uncategorized"),
-		description: to(n.description, ""),
+		name: Co(n.name, "Untitled"),
+		category: Co(n.category, "Uncategorized"),
+		description: Co(n.description, ""),
 		layers: s
 	};
 	c && (u.kit = c);
-	let d = dt(n.effects);
+	let d = pt(n.effects);
 	d.length > 0 && (u.effects = d);
-	let f = ft(l, u);
+	let f = mt(l, u);
 	f.length > 0 && (u.lfos = f);
-	let p = Qe(n.repeat);
+	let p = et(n.repeat);
 	return p && (u.repeat = p), {
 		ok: !0,
 		patch: u
@@ -6249,7 +6408,7 @@ function ro(e) {
 }
 //#endregion
 //#region src/song/key.ts
-var io = [
+var Eo = [
 	"major",
 	"minor",
 	"harmonic-minor",
@@ -6262,21 +6421,21 @@ var io = [
 	"lydian",
 	"mixolydian"
 ];
-function ao(e) {
-	return io.includes(e);
+function Do(e) {
+	return Eo.includes(e);
 }
-function oo(e) {
+function Oo(e) {
 	return (Math.round(e) % 12 + 12) % 12;
 }
-function so(e) {
+function ko(e) {
 	if (typeof e != "object" || !e || Array.isArray(e)) return null;
 	let t = Object.hasOwn(e, "root") ? e.root : void 0, n = Object.hasOwn(e, "scale") ? e.scale : void 0;
-	return typeof t != "number" || !Number.isFinite(t) || !ao(n) ? null : {
-		root: oo(t),
+	return typeof t != "number" || !Number.isFinite(t) || !Do(n) ? null : {
+		root: Oo(t),
 		scale: n
 	};
 }
-var co = [
+var Ao = [
 	"maj",
 	"min",
 	"dim",
@@ -6302,93 +6461,93 @@ var co = [
 	"13",
 	"maj13"
 ];
-function lo(e) {
-	return co.includes(e);
+function jo(e) {
+	return Ao.includes(e);
 }
 //#endregion
 //#region src/song/chords.ts
-var uo = 1024;
+var Mo = 1024;
 Object.freeze({
 	root: 0,
 	scale: "major"
 });
-function fo(e) {
+function No(e) {
 	return e.startTick + e.lengthTicks;
 }
 //#endregion
 //#region src/state/immutable.ts
-var po = /* @__PURE__ */ new Set([
+var Po = /* @__PURE__ */ new Set([
 	"__proto__",
 	"prototype",
 	"constructor"
 ]);
-function mo(e) {
-	return po.has(e);
+function Fo(e) {
+	return Po.has(e);
 }
-function ho(e) {
+function Io(e) {
 	let t = 0;
-	for (let n of po) Object.hasOwn(e, n) && t++;
+	for (let n of Po) Object.hasOwn(e, n) && t++;
 	return t;
 }
 //#endregion
 //#region src/state/mix-normalize.ts
-var go = 40, _o = 16, vo = _o * 4, yo = 16, bo = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
-function xo(e) {
+var Lo = 40, Ro = 16, zo = Ro * 4, Bo = 16, Vo = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
+function Ho(e) {
 	if (typeof e != "string") return null;
 	let t = e.trim();
-	return t.length > 0 && t.length <= 64 && !mo(t) ? t : null;
+	return t.length > 0 && t.length <= 64 && !Fo(t) ? t : null;
 }
-function So(e) {
+function Uo(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(16, Math.max(1, Math.round(e))) : null;
 }
-function Co(e) {
+function Wo(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(6, Math.max(-60, e)) : null;
 }
-function wo(e, t) {
-	return typeof e == "string" && e.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, go).trim() || t;
+function Go(e, t) {
+	return typeof e == "string" && e.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, Lo).trim() || t;
 }
-function To(e) {
+function Ko(e) {
 	if (typeof e != "object" || !e || Array.isArray(e)) return null;
 	let t = {}, n = 0, r = 0;
 	for (let i in e) {
-		if (n >= _o || r++ >= vo) break;
+		if (n >= Ro || r++ >= zo) break;
 		if (!Object.hasOwn(e, i)) continue;
-		let a = xo(i), o = Tr(bo(e, i));
+		let a = Ho(i), o = Dr(Vo(e, i));
 		a === null || a !== i || o <= 0 || (t[a] = o, n++);
 	}
 	return n > 0 ? t : null;
 }
-function Eo(e, t) {
-	let n = wr(bo(t, "pan"));
+function qo(e, t) {
+	let n = Er(Vo(t, "pan"));
 	n !== 0 && (e.pan = n);
-	let r = To(bo(t, "sends"));
+	let r = Ko(Vo(t, "sends"));
 	r && (e.sends = r);
-	let i = So(bo(t, "voiceLimit"));
+	let i = Uo(Vo(t, "voiceLimit"));
 	i !== null && (e.voiceLimit = i);
 }
-function Do(e) {
+function Jo(e) {
 	if (typeof e != "object" || !e || Array.isArray(e)) return null;
-	let t = e, n = xo(bo(t, "id")), r = bo(t, "type");
-	return n === null || !Ue(r) ? null : {
+	let t = e, n = Ho(Vo(t, "id")), r = Vo(t, "type");
+	return n === null || !Ge(r) ? null : {
 		id: n,
-		name: wo(bo(t, "name"), He[r]),
+		name: Go(Vo(t, "name"), We[r]),
 		type: r,
-		params: qe(r, bo(t, "params")),
-		returnDb: Co(bo(t, "returnDb")) ?? 0,
-		mute: bo(t, "mute") === !0
+		params: Ye(r, Vo(t, "params")),
+		returnDb: Wo(Vo(t, "returnDb")) ?? 0,
+		mute: Vo(t, "mute") === !0
 	};
 }
-function Oo(e, t, n) {
+function Yo(e, t, n) {
 	if (e === void 0) return null;
 	if (!Array.isArray(e)) return t(`${n} had an unreadable list of send buses, so it got the default Reverb and Delay.`), null;
-	let r = [], i = Math.max(0, e.length - yo);
-	for (let t of e.slice(0, yo)) {
-		let e = Do(t);
+	let r = [], i = Math.max(0, e.length - Bo);
+	for (let t of e.slice(0, Bo)) {
+		let e = Jo(t);
 		!e || r.length >= 4 || r.some((t) => t.id === e.id) ? i++ : r.push(e);
 	}
 	return i > 0 && t(`${n}: dropped ${i === 1 ? "a send bus" : `${i} send buses`} that couldn't be read or didn't fit.`), r;
 }
-function ko(e, t) {
+function Xo(e, t) {
 	if (!e.sends) return e;
 	let n = Object.entries(e.sends).filter(([e]) => t.has(e));
 	if (n.length === Object.keys(e.sends).length) return e;
@@ -6396,71 +6555,138 @@ function ko(e, t) {
 	return n.length > 0 ? r.sends = Object.fromEntries(n) : delete r.sends, r;
 }
 //#endregion
+//#region src/song/pattern-rows.ts
+var Zo = {
+	holds: 0,
+	ratchets: 1,
+	nudges: 0,
+	flams: 0,
+	conditions: ""
+}, Qo = Object.keys(Zo);
+function $o(e, t) {
+	let n = e.stepSize === void 0 ? null : ea(e.stepSize), r = n !== null && !(t.stepSize !== void 0 && Qi(n, t.stepSize)) ? n : void 0, i = Math.round(K(e.length, 1, 64, NaN)), a = Number.isNaN(i) || i === t.length && r === void 0 ? void 0 : i, o = a ?? t.length, s = Array.from({ length: o }, (t, n) => K(e.steps[n], 0, 1, 0)), c = {
+		note: e.note,
+		steps: s
+	};
+	a !== void 0 && (c.length = a), r !== void 0 && (c.stepSize = r), e.muted === !0 && (c.muted = !0);
+	let l = (e) => s[e] > 0, u = Array(o).fill(Zo.holds);
+	for (let t = 0; t < o; t++) {
+		let n = Math.floor(K(e.holds?.[t], 0, o - t, 0));
+		if (!(!l(t) || n < 2)) {
+			for (let e = t + 1; e < t + n; e++) if (l(e)) {
+				n = e - t;
+				break;
+			}
+			n >= 2 && (u[t] = n);
+		}
+	}
+	let d = (e, t) => s.map((n, r) => l(r) ? t(r) : Zo[e]), f = {
+		holds: u,
+		ratchets: d("ratchets", (t) => Math.round(K(e.ratchets?.[t], 1, 8, 1))),
+		nudges: d("nudges", (t) => K(e.nudges?.[t], -.5, .5, 0) || 0),
+		flams: d("flams", (t) => K(e.flams?.[t], 0, 1, 0)),
+		conditions: d("conditions", (t) => la(ca(e.conditions?.[t])))
+	};
+	for (let e of Qo) f[e].some((t) => t !== Zo[e]) && (c[e] = f[e]);
+	let p = K(e.ratchetFade, -1, 1, 0);
+	p !== 0 && (c.ratchetFade = p);
+	let m = Math.round(K(e.flamGap, 1, 240, 60));
+	return m !== 60 && (c.flamGap = m), c;
+}
+//#endregion
 //#region src/state/pattern-normalize.ts
-var Ao = 128, jo = 40, Mo = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
-function No(e) {
+var es = 128, ts = 40, q = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
+function ns(e) {
 	return typeof e == "object" && e && !Array.isArray(e) ? e : null;
 }
-function Po(e) {
+function rs(e) {
 	if (typeof e != "string") return null;
 	let t = e.trim();
-	return t.length > 0 && t.length <= Ao ? t : null;
+	return t.length > 0 && t.length <= es ? t : null;
 }
-function Fo(e, t) {
+function is(e, t) {
 	if (typeof e != "string") return t;
 	let n = e.slice(0, 160).replace(/[\u0000-\u001f\u007f]/g, " ").trim();
-	return Array.from(n).slice(0, jo).join("").trim() || t;
+	return Array.from(n).slice(0, ts).join("").trim() || t;
 }
-function Io(e) {
+function as(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(64, Math.max(1, Math.round(e))) : null;
 }
-function Lo(e) {
+function os(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(1, Math.max(0, e)) : null;
 }
-function Ro(e) {
+function ss(e) {
+	return typeof e == "number" && Number.isInteger(e) && e >= 1 && e <= 16 ? e : null;
+}
+function cs(e) {
 	return typeof e == "number" && Number.isFinite(e) ? Math.min(1, Math.max(0, e)) : 0;
 }
-function zo(e, t) {
-	let n = Array(t).fill(0);
-	for (let r = 0; r < Math.min(t, e.length); r++) n[r] = Ro(e[r]);
-	return n;
+function ls(e) {
+	if (typeof e == "string") return qi(e) ? e : null;
+	let t = ns(e);
+	if (!t) return null;
+	let n = q(t, "n"), r = q(t, "m"), i = q(t, "of");
+	return typeof n != "number" || typeof r != "number" || !Ji(i) ? null : ea({
+		n,
+		m: r,
+		of: i
+	});
 }
-function Bo(e, t) {
-	let n = No(e);
+var us = 64;
+function ds(e, t) {
+	let n = ns(e);
 	if (!n) return null;
-	let r = Mo(n, "note"), i = Mo(n, "steps");
+	let r = q(n, "note"), i = q(n, "steps");
 	if (typeof r != "number" || !Number.isFinite(r) || !Array.isArray(i)) return null;
 	let a = Math.round(r);
-	return a < 0 || a > 127 ? null : {
+	if (a < 0 || a > 127) return null;
+	let o = {
 		note: a,
-		steps: zo(i.slice(0, 64), t)
-	};
-}
-function Vo(e) {
-	let t = No(e);
-	if (!t) return null;
-	let n = Po(Mo(t, "id"));
-	if (n === null) return null;
-	let r = Io(Mo(t, "length")) ?? 16, i = Mo(t, "stepSize"), a = Mo(t, "rows"), o = [], s = /* @__PURE__ */ new Set();
-	if (Array.isArray(a)) for (let e of a.slice(0, 64)) {
-		let t = Bo(e, r);
-		if (t && !s.has(t.note) && (s.add(t.note), o.push(t), o.length >= 16)) break;
+		steps: i.slice(0, 64).map(cs)
+	}, s = as(q(n, "length"));
+	s !== null && (o.length = s);
+	let c = ls(q(n, "stepSize"));
+	c !== null && (o.stepSize = c), q(n, "muted") === !0 && (o.muted = !0);
+	for (let e of Qo) {
+		let t = q(n, e);
+		if (!Array.isArray(t)) continue;
+		let r = Zo[e];
+		o[e] = t.slice(0, 64).map((e) => typeof e == typeof r ? typeof e == "string" ? e.slice(0, us) : e : r);
 	}
-	return {
-		id: n,
-		name: Fo(Mo(t, "name"), "Pattern"),
-		length: r,
-		stepSize: Hi(i) ? i : "1/16",
-		swing: Lo(Mo(t, "swing")) ?? 0,
-		rows: o
-	};
+	let l = q(n, "ratchetFade");
+	typeof l == "number" && (o.ratchetFade = l);
+	let u = q(n, "flamGap");
+	return typeof u == "number" && (o.flamGap = u), $o(o, t);
 }
-function Ho(e, t, n) {
+function fs(e) {
+	let t = ns(e);
+	if (!t) return null;
+	let n = rs(q(t, "id"));
+	if (n === null) return null;
+	let r = as(q(t, "length")) ?? 16, i = q(t, "stepSize"), a = qi(i) ? i : "1/16", o = q(t, "rows"), s = [], c = /* @__PURE__ */ new Set();
+	if (Array.isArray(o)) for (let e of o.slice(0, 64)) {
+		let t = ds(e, {
+			length: r,
+			stepSize: a
+		});
+		if (t && !c.has(t.note) && (c.add(t.note), s.push(t), s.length >= 16)) break;
+	}
+	let l = {
+		id: n,
+		name: is(q(t, "name"), "Pattern"),
+		length: r,
+		stepSize: a,
+		swing: os(q(t, "swing")) ?? 0,
+		rows: s
+	}, u = ss(q(t, "realign"));
+	return u !== null && (l.realign = u), l;
+}
+function ps(e, t, n) {
 	if (e === void 0) return null;
 	if (!Array.isArray(e)) return t(`${n} had an unreadable pattern list, so its pattern clips are now empty.`), null;
 	let r = [], i = /* @__PURE__ */ new Set(), a = 0;
 	for (let t of e.slice(0, 128)) {
-		let e = Vo(t);
+		let e = fs(t);
 		if (!e || i.has(e.id)) {
 			a++;
 			continue;
@@ -6469,12 +6695,12 @@ function Ho(e, t, n) {
 	}
 	return a += Math.max(0, e.length - 128), a > 0 && t(`${n}: dropped ${a} unreadable or repeated ${a === 1 ? "pattern" : "patterns"}.`), r.length > 0 ? r : null;
 }
-function Uo(e, t, n, r) {
+function ms(e, t, n, r) {
 	let i = 0, a = e.clips.map((e) => {
 		if (e.patternId === void 0 || t.has(e.patternId)) return e;
 		i++;
-		let { patternId: n, ...r } = e;
-		return r;
+		let { patternId: n, patternOffset: r, ...a } = e;
+		return a;
 	});
 	return i === 0 ? e : (n(`${r}: ${i} pattern ${i === 1 ? "clip lost its pattern" : "clips lost their patterns"}, so ${i === 1 ? "it is" : "they are"} now empty.`), {
 		...e,
@@ -6483,66 +6709,66 @@ function Uo(e, t, n, r) {
 }
 //#endregion
 //#region src/song/arrange.ts
-var Wo = [...rr, "none"];
-function Go(e) {
-	return e === "none" || ir(e);
+var hs = [...ar, "none"];
+function gs(e) {
+	return e === "none" || or(e);
 }
-function Ko(e) {
+function _s(e) {
 	return e.role ?? "none";
 }
-function qo(e) {
-	return Wo.indexOf(e);
+function vs(e) {
+	return hs.indexOf(e);
 }
-function Jo(e) {
+function ys(e) {
 	let t = !0;
-	for (let n = 1; n < e.length && t; n++) qo(Ko(e[n - 1])) > qo(Ko(e[n])) && (t = !1);
+	for (let n = 1; n < e.length && t; n++) vs(_s(e[n - 1])) > vs(_s(e[n])) && (t = !1);
 	return t ? e : e.map((e, t) => ({
 		track: e,
 		i: t,
-		g: qo(Ko(e))
+		g: vs(_s(e))
 	})).sort((e, t) => e.g - t.g || e.i - t.i).map((e) => e.track);
 }
-function Yo(e) {
+function bs(e) {
 	if (!Array.isArray(e)) return [];
-	let t = new Set(e.filter(Go));
-	return Wo.filter((e) => t.has(e));
+	let t = new Set(e.filter(gs));
+	return hs.filter((e) => t.has(e));
 }
-function Xo(e) {
+function xs(e) {
 	return Number.isFinite(e) ? Math.min(40, Math.max(3, Math.round(e * 16) / 16)) : 6;
 }
-function Zo(e) {
-	return typeof e == "number" && Number.isFinite(e) ? Xo(e) : null;
+function Ss(e) {
+	return typeof e == "number" && Number.isFinite(e) ? xs(e) : null;
 }
 //#endregion
 //#region src/song/track-colors.ts
-var Qo = /^#[0-9a-f]{6}$/;
-function $o(e) {
+var Cs = /^#[0-9a-f]{6}$/;
+function ws(e) {
 	if (typeof e != "string") return null;
 	let t = e.trim().toLowerCase();
-	return Qo.test(t) ? t : null;
+	return Cs.test(t) ? t : null;
 }
 //#endregion
 //#region src/state/document.ts
-function es(e, t) {
-	let n = $o(J(t, "color"));
+function Ts(e, t) {
+	let n = ws(J(t, "color"));
 	n && (e.color = n, J(t, "colorPicked") === !0 && (e.colorPicked = !0));
-	let r = Zo(J(t, "height"));
+	let r = Ss(J(t, "height"));
 	r !== null && (e.height = r);
 }
-var ts = "Untitled Song", ns = "Track", rs = 120, is = -60, as = 12, os = [
+var Es = "Untitled Song", Ds = "Track", Os = 120, ks = -60, As = 12, js = [
 	2,
 	4,
 	8,
 	16
-], ss = 32767, cs = 384e5, ls = 128, us = {
+], Ms = 32767, Ns = 384e5, Ps = 128, Fs = {
 	rack: 1024,
 	songs: 64,
 	tracksPerSong: 128,
 	clipsPerTrack: 512,
 	notesPerClip: 2e4,
 	totalNotes: 1e5
-}, ds = 1024, fs = 50, ps = (e, t, n) => Math.min(n, Math.max(t, e));
-function ms(e) {
+}, Is = 1024, Ls = 50, Rs = (e, t, n) => Math.min(n, Math.max(t, e));
+function zs(e) {
 	return typeof e == "number" && Number.isFinite(e);
 }
 function J(e, t) {
@@ -6551,107 +6777,107 @@ function J(e, t) {
 function Y(e, t, n = `${t}s`) {
 	return `${e.toLocaleString("en-US")} ${e === 1 ? t : n}`;
 }
-function hs(e) {
-	return ms(e) ? ps(e, 20, 400) : null;
+function Bs(e) {
+	return zs(e) ? Rs(e, 20, 400) : null;
 }
-function gs(e) {
-	return ms(e) ? ps(e, is, as) : null;
+function Vs(e) {
+	return zs(e) ? Rs(e, ks, As) : null;
 }
-function _s(e) {
-	return ms(e) ? ps(Math.round(e), 0, cs) : null;
+function Hs(e) {
+	return zs(e) ? Rs(Math.round(e), 0, Ns) : null;
 }
-function vs(e) {
-	return ms(e) ? ps(Math.round(e), 1, cs) : null;
+function Us(e) {
+	return zs(e) ? Rs(Math.round(e), 1, Ns) : null;
 }
-function ys(e) {
+function Ws(e) {
 	if (typeof e != "object" || !e) return null;
 	let t = J(e, "beats"), n = J(e, "unit");
-	return typeof t != "number" || !Number.isInteger(t) || t < 1 || t > 32 || typeof n != "number" || !os.includes(n) ? null : {
+	return typeof t != "number" || !Number.isInteger(t) || t < 1 || t > 32 || typeof n != "number" || !js.includes(n) ? null : {
 		beats: t,
 		unit: n
 	};
 }
-function bs(e) {
+function Gs(e) {
 	if (typeof e != "object" || !e) return null;
-	let t = _s(J(e, "startTick")), n = _s(J(e, "endTick"));
+	let t = Hs(J(e, "startTick")), n = Hs(J(e, "endTick"));
 	return t === null || n === null ? null : {
 		enabled: J(e, "enabled") === !0,
 		startTick: t,
 		endTick: Math.max(t, n)
 	};
 }
-var xs = /[\u0000-\u001f\u007f]/g;
-function Ss(e, t) {
+var Ks = /[\u0000-\u001f\u007f]/g;
+function qs(e, t) {
 	if (typeof e != "string") return t;
-	let n = e.slice(0, 400).replace(xs, " ").trim();
+	let n = e.slice(0, 400).replace(Ks, " ").trim();
 	return n.length > 100 && (n = Array.from(n).slice(0, 100).join("").trim()), n || t;
 }
-function Cs(e) {
+function Js(e) {
 	if (typeof e != "string") return null;
 	let t = e.trim();
-	return t.length > 0 && t.length <= ls ? t : null;
+	return t.length > 0 && t.length <= Ps ? t : null;
 }
-function ws() {
+function Ys() {
 	return {
 		beats: 4,
 		unit: 4
 	};
 }
-function Ts() {
+function Xs() {
 	return {
 		enabled: !1,
 		startTick: 0,
 		endTick: 0
 	};
 }
-function Es(e, t = us.totalNotes, n = {}) {
+function Zs(e, t = Fs.totalNotes, n = {}) {
 	let r = [], i = 0, a = 0, o = 0;
 	return {
 		rackIds: new Set(e),
 		notesLeft: Math.max(0, t),
 		...n.clipReader ? { clipReader: n.clipReader } : {},
 		warn(e) {
-			r.length < fs ? r.push(e) : i++;
+			r.length < Ls ? r.push(e) : i++;
 		},
 		overBudget(e) {
 			o += e;
 		},
 		record(e) {
-			return typeof e != "object" || !e || Array.isArray(e) ? null : (a += ho(e), e);
+			return typeof e != "object" || !e || Array.isArray(e) ? null : (a += Io(e), e);
 		},
 		warnings() {
 			let e = [...r];
-			return o > 0 && e.push(`The project held more notes than the ${Y(us.totalNotes, "note")} limit, so ${Y(o, "note")} were dropped.`), a > 0 && e.push(`Ignored ${Y(a, "unsafe key")} (such as "__proto__") in the file.`), i > 0 && e.push(`…and ${Y(i, "more problem")}.`), e;
+			return o > 0 && e.push(`The project held more notes than the ${Y(Fs.totalNotes, "note")} limit, so ${Y(o, "note")} were dropped.`), a > 0 && e.push(`Ignored ${Y(a, "unsafe key")} (such as "__proto__") in the file.`), i > 0 && e.push(`…and ${Y(i, "more problem")}.`), e;
 		}
 	};
 }
-function Ds(e, t) {
+function Qs(e, t) {
 	let n = t.record(e);
 	if (!n) return null;
-	let r = _s(J(n, "tick")), i = vs(J(n, "durationTicks")), a = J(n, "midi"), o = J(n, "velocity");
-	if (r === null || i === null || !ms(a) || !ms(o)) return null;
+	let r = Hs(J(n, "tick")), i = Us(J(n, "durationTicks")), a = J(n, "midi"), o = J(n, "velocity");
+	if (r === null || i === null || !zs(a) || !zs(o)) return null;
 	let s = Math.round(a);
 	return s < 0 || s > 127 ? null : {
 		tick: r,
 		durationTicks: i,
 		midi: s,
-		velocity: ps(o, 0, 1)
+		velocity: Rs(o, 0, 1)
 	};
 }
-var Os = (e, t) => e.tick - t.tick || e.midi - t.midi;
-function ks(e, t, n) {
+var $s = (e, t) => e.tick - t.tick || e.midi - t.midi;
+function ec(e, t, n) {
 	return e ? `${t} "${e}"` : `${t} ${n}`;
 }
-function As(e) {
-	return typeof e == "object" && e && !Array.isArray(e) ? Cs(J(e, "id")) : null;
+function tc(e) {
+	return typeof e == "object" && e && !Array.isArray(e) ? Js(J(e, "id")) : null;
 }
-function js(e, t, n, r, i, a) {
+function nc(e, t, n, r, i, a) {
 	if (!Array.isArray(e)) return e !== void 0 && n.warn(`${r} had an unreadable ${i} list, so it is now empty.`), [];
 	let o = Math.min(e.length, t);
 	e.length > o && n.warn(`${r} held more than ${Y(o, i)}; the extra ${Y(e.length - o, i)} were dropped.`);
 	let s = [], c = /* @__PURE__ */ new Set(), l = 0, u = 0;
 	for (let t = 0; t < o; t++) {
-		let n = As(e[t]);
+		let n = tc(e[t]);
 		if (n !== null && c.has(n)) {
 			u++;
 			continue;
@@ -6661,25 +6887,29 @@ function js(e, t, n, r, i, a) {
 	}
 	return l > 0 && n.warn(`${r}: dropped ${Y(l, `unreadable ${i}`)}.`), u > 0 && n.warn(`${r}: dropped ${Y(u, i)} that repeated an earlier ${i}'s id.`), s;
 }
-function Ms(e, t, n = "A track") {
+function rc(e, t, n = "A track") {
 	let r = t.record(e);
 	if (!r) return null;
-	let i = Cs(J(r, "id")), a = _s(J(r, "startTick")), o = vs(J(r, "lengthTicks")), s = J(r, "notes");
+	let i = Js(J(r, "id")), a = Hs(J(r, "startTick")), o = Us(J(r, "lengthTicks")), s = J(r, "notes");
 	if (i === null || a === null || o === null || !Array.isArray(s)) return null;
-	let c = Ss(J(r, "name"), ""), l = `${n}, ${ks(c, "clip", i)}`, u = Po(J(r, "patternId"));
-	if (u !== null) return {
-		id: i,
-		name: c,
-		startTick: a,
-		lengthTicks: o,
-		notes: [],
-		patternId: u
-	};
-	let d = Math.min(s.length, us.notesPerClip);
+	let c = qs(J(r, "name"), ""), l = `${n}, ${ec(c, "clip", i)}`, u = rs(J(r, "patternId"));
+	if (u !== null) {
+		let e = Hs(J(r, "patternOffset")) ?? 0;
+		return {
+			id: i,
+			name: c,
+			startTick: a,
+			lengthTicks: o,
+			notes: [],
+			patternId: u,
+			...e > 0 && { patternOffset: e }
+		};
+	}
+	let d = Math.min(s.length, Fs.notesPerClip);
 	s.length > d && t.warn(`${l} held more than ${Y(d, "note")}; the extra ${Y(s.length - d, "note")} were dropped.`);
 	let f = [], p = 0;
 	for (let e = 0; e < d; e++) {
-		let n = Ds(s[e], t);
+		let n = Qs(s[e], t);
 		if (!n) {
 			p++;
 			continue;
@@ -6690,28 +6920,28 @@ function Ms(e, t, n = "A track") {
 		}
 		t.notesLeft--, f.push(n);
 	}
-	p > 0 && t.warn(`${l}: dropped ${Y(p, "invalid note")}.`), f.sort(Os);
+	p > 0 && t.warn(`${l}: dropped ${Y(p, "invalid note")}.`), f.sort($s);
 	let m = {
 		id: i,
 		name: c,
 		startTick: a,
 		lengthTicks: o,
 		notes: f
-	}, h = Cs(J(r, "poolId"));
+	}, h = Js(J(r, "poolId"));
 	h !== null && (m.poolId = h);
-	let g = Bi(J(r, "swing"));
+	let g = Hi(J(r, "swing"));
 	return g && (m.swing = g), t.clipReader?.(r, m, t, l), m;
 }
-function Ns(e, t, n = "A song") {
+function ic(e, t, n = "A song") {
 	let r = t.record(e);
 	if (!r) return null;
-	let i = Cs(J(r, "id"));
+	let i = Js(J(r, "id"));
 	if (i === null) return null;
-	let a = Ss(J(r, "name"), ns), o = `${n}, ${ks(a, "track", i)}`, s = J(r, "instrumentId"), c = null;
+	let a = qs(J(r, "name"), Ds), o = `${n}, ${ec(a, "track", i)}`, s = J(r, "instrumentId"), c = null;
 	typeof s == "string" && t.rackIds.has(s) ? c = s : s != null && t.warn(`${o} used an instrument that isn't in the rack, so it is now silent.`);
-	let l = J(r, "volume"), u = gs(l);
+	let l = J(r, "volume"), u = Vs(l);
 	u === null && (l !== void 0 && t.warn(`${o} had an unreadable volume, so it was reset to 0 dB.`), u = 0);
-	let d = js(J(r, "clips"), us.clipsPerTrack, t, o, "clip", (e) => Ms(e, t, o)), f = {
+	let d = nc(J(r, "clips"), Fs.clipsPerTrack, t, o, "clip", (e) => rc(e, t, o)), f = {
 		id: i,
 		name: a,
 		instrumentId: c,
@@ -6720,24 +6950,24 @@ function Ns(e, t, n = "A song") {
 		solo: J(r, "solo") === !0,
 		clips: d
 	}, p = J(r, "role");
-	return ir(p) && (f.role = p), J(r, "ignoresGlide") === !0 && (f.ignoresGlide = !0), Eo(f, r), es(f, r), f;
+	return or(p) && (f.role = p), J(r, "ignoresGlide") === !0 && (f.ignoresGlide = !0), qo(f, r), Ts(f, r), f;
 }
-function Ps(e, t) {
+function ac(e, t) {
 	let n = t.record(e);
 	if (!n) return null;
-	let r = Cs(J(n, "id"));
+	let r = Js(J(n, "id"));
 	if (r === null) return null;
-	let i = Ss(J(n, "name"), ts), a = `Song "${i}"`, o = hs(J(n, "bpm"));
-	o === null && (t.warn(`${a} had an unreadable tempo, so it was set to ${rs} BPM.`), o = rs);
-	let s = ys(t.record(J(n, "timeSignature")));
-	s ||= (t.warn(`${a} had an unreadable time signature, so it was set to 4/4.`), ws());
-	let c = zs(J(n, "tempoChanges"), o, t, a), l = Bs(J(n, "meterChanges"), s, t, a);
+	let i = qs(J(n, "name"), Es), a = `Song "${i}"`, o = Bs(J(n, "bpm"));
+	o === null && (t.warn(`${a} had an unreadable tempo, so it was set to ${Os} BPM.`), o = Os);
+	let s = Ws(t.record(J(n, "timeSignature")));
+	s ||= (t.warn(`${a} had an unreadable time signature, so it was set to 4/4.`), Ys());
+	let c = uc(J(n, "tempoChanges"), o, t, a), l = dc(J(n, "meterChanges"), s, t, a);
 	o = c.bpm, s = l.timeSignature;
-	let u = bs(t.record(J(n, "loop")));
-	u ||= (J(n, "loop") !== void 0 && t.warn(`${a} had an unreadable loop region, so looping was turned off.`), Ts());
-	let d = J(n, "sourcePpq"), f = typeof d == "number" && Number.isInteger(d) && d >= 1 && d <= ss ? d : null, p = Oo(J(n, "buses"), t.warn, a), m = new Set(or({ buses: p ?? void 0 }).map((e) => e.id)), h = Ho(J(n, "patterns"), t.warn, a), g = new Set((h ?? []).map((e) => e.id)), _ = js(J(n, "tracks"), us.tracksPerSong, t, a, "track", (e) => {
-		let n = Ns(e, t, a);
-		return n && Uo(ko(n, m), g, t.warn, a);
+	let u = Gs(t.record(J(n, "loop")));
+	u ||= (J(n, "loop") !== void 0 && t.warn(`${a} had an unreadable loop region, so looping was turned off.`), Xs());
+	let d = J(n, "sourcePpq"), f = typeof d == "number" && Number.isInteger(d) && d >= 1 && d <= Ms ? d : null, p = Yo(J(n, "buses"), t.warn, a), m = new Set(cr({ buses: p ?? void 0 }).map((e) => e.id)), h = ps(J(n, "patterns"), t.warn, a), g = new Set((h ?? []).map((e) => e.id)), _ = nc(J(n, "tracks"), Fs.tracksPerSong, t, a, "track", (e) => {
+		let n = ic(e, t, a);
+		return n && ms(Xo(n, m), g, t.warn, a);
 	}), v = {
 		id: r,
 		name: i,
@@ -6747,27 +6977,27 @@ function Ps(e, t) {
 		...l.changes.length ? { meterChanges: l.changes } : {},
 		loop: u,
 		sourcePpq: f,
-		tracks: Jo(_)
+		tracks: ys(_)
 	};
 	p && (v.buses = p), h && (v.patterns = h);
-	let y = Yo(J(n, "folded"));
+	let y = bs(J(n, "folded"));
 	y.length && (v.folded = y);
-	let b = ji(J(n, "overrides"), t.rackIds, t.warn, a);
-	b && (v.overrides = b), hc(v, n, {
+	let b = Ni(J(n, "overrides"), t.rackIds, t.warn, a);
+	b && (v.overrides = b), Bc(v, n, {
 		trackIds: new Set(_.map((e) => e.id)),
 		busIds: m,
 		patternIds: g,
 		rackIds: t.rackIds
 	}, (e) => t.warn(`${a}: ${e}`));
-	let x = Vs(J(n, "glides"), t, a);
+	let x = fc(J(n, "glides"), t, a);
 	return x.length && (v.glides = x), v;
 }
-function Fs(e) {
-	if (!ms(e)) return null;
+function oc(e) {
+	if (!zs(e)) return null;
 	let t = Math.round(e);
-	return t >= 0 && t <= cs ? t : null;
+	return t >= 0 && t <= Ns ? t : null;
 }
-function Is(e, t, n, r, i, a) {
+function sc(e, t, n, r, i, a) {
 	if (e === void 0) return [];
 	if (!Array.isArray(e)) return i(` had an unreadable ${a} list, so it is now empty.`), [];
 	let o = Math.min(e.length, t * 4), s = [], c = 0;
@@ -6780,59 +7010,59 @@ function Is(e, t, n, r, i, a) {
 	for (let e of s) l.length > 0 && l[l.length - 1].tick === e.tick ? l[l.length - 1] = e : l.push(e);
 	return l;
 }
-function Ls(e, t, n, r, i) {
+function cc(e, t, n, r, i) {
 	if (e.length <= n && t <= n * 4) return e;
 	let a = e.slice(0, n);
 	return r(` held more than ${Y(n, i)}; the ones past that were dropped.`), a;
 }
-var Rs = (e) => (t) => e ? e.record(t) : typeof t == "object" && t && !Array.isArray(t) ? t : null;
-function zs(e, t, n, r = "A song") {
-	let i = (e) => n?.warn(`${r}${e}`), a = Is(e, ds, (e) => {
-		let t = Fs(J(e, "tick")), n = J(e, "bpm");
-		if (t === null || !ms(n)) return null;
+var lc = (e) => (t) => e ? e.record(t) : typeof t == "object" && t && !Array.isArray(t) ? t : null;
+function uc(e, t, n, r = "A song") {
+	let i = (e) => n?.warn(`${r}${e}`), a = sc(e, Is, (e) => {
+		let t = oc(J(e, "tick")), n = J(e, "bpm");
+		if (t === null || !zs(n)) return null;
 		let r = {
 			tick: t,
-			bpm: Math.round(ps(n, 20, 400) * 1e3) / 1e3
+			bpm: Math.round(Rs(n, 20, 400) * 1e3) / 1e3
 		};
 		return J(e, "glide") === !0 && (r.glide = !0), r;
-	}, Rs(n), i, "tempo change");
+	}, lc(n), i, "tempo change");
 	return {
 		bpm: a[0]?.tick === 0 ? a.shift().bpm : t,
-		changes: Ls(a, Array.isArray(e) ? e.length : 0, ds, i, "tempo change")
+		changes: cc(a, Array.isArray(e) ? e.length : 0, Is, i, "tempo change")
 	};
 }
-function Bs(e, t, n, r = "A song") {
-	let i = (e) => n?.warn(`${r}${e}`), a = Is(e, 256, (e) => {
-		let t = Fs(J(e, "tick")), n = ys(e);
+function dc(e, t, n, r = "A song") {
+	let i = (e) => n?.warn(`${r}${e}`), a = sc(e, 256, (e) => {
+		let t = oc(J(e, "tick")), n = Ws(e);
 		return t === null || !n ? null : {
 			tick: t,
 			beats: n.beats,
 			unit: n.unit
 		};
-	}, Rs(n), i, "meter change"), o = a[0]?.tick === 0 ? a.shift() : null, s = o ? {
+	}, lc(n), i, "meter change"), o = a[0]?.tick === 0 ? a.shift() : null, s = o ? {
 		beats: o.beats,
 		unit: o.unit
 	} : t, c = [], l = s, u = 0;
-	for (let e of a) (e.beats !== l.beats || e.unit !== l.unit || (e.tick - u) % cr(l) !== 0) && (c.push(e), l = e, u = e.tick);
+	for (let e of a) (e.beats !== l.beats || e.unit !== l.unit || (e.tick - u) % ur(l) !== 0) && (c.push(e), l = e, u = e.tick);
 	return {
 		timeSignature: s,
-		changes: Ls(c, Array.isArray(e) ? e.length : 0, 256, i, "meter change")
+		changes: cc(c, Array.isArray(e) ? e.length : 0, 256, i, "meter change")
 	};
 }
-function Vs(e, t, n = "A song") {
+function fc(e, t, n = "A song") {
 	let r = (e) => t?.warn(`${n}${e}`);
-	return Ls(Is(e, pi, (e) => {
-		let t = Fs(J(e, "tick")), n = J(e, "depth") === void 0 ? -50 : J(e, "depth"), r = J(e, "rise") === void 0 ? ui : J(e, "rise");
-		return t === null || !ms(n) || !ms(r) ? null : {
+	return cc(sc(e, hi, (e) => {
+		let t = oc(J(e, "tick")), n = J(e, "depth") === void 0 ? -50 : J(e, "depth"), r = J(e, "rise") === void 0 ? fi : J(e, "rise");
+		return t === null || !zs(n) || !zs(r) ? null : {
 			tick: t,
-			depth: Math.round(ps(n, -di, di) * 10) / 10,
-			rise: Math.round(ps(r, fi, 5) * 1e3) / 1e3
+			depth: Math.round(Rs(n, -pi, pi) * 10) / 10,
+			rise: Math.round(Rs(r, mi, 5) * 1e3) / 1e3
 		};
-	}, Rs(t), r, "glide mark"), Array.isArray(e) ? e.length : 0, pi, r, "glide mark");
+	}, lc(t), r, "glide mark"), Array.isArray(e) ? e.length : 0, hi, r, "glide mark");
 }
 //#endregion
 //#region src/state/game-normalize.ts
-var Hs = 128, Us = 40, Ws = 1e6, X = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
+var pc = 128, mc = 40, hc = 1e6, X = (e, t) => Object.hasOwn(e, t) ? e[t] : void 0;
 function Z(e) {
 	return typeof e == "object" && e && !Array.isArray(e) ? e : null;
 }
@@ -6840,20 +7070,20 @@ function Q(e) {
 	return typeof e == "number" && Number.isFinite(e);
 }
 var $ = (e, t, n) => Math.min(n, Math.max(t, e));
-function Gs(e) {
+function gc(e) {
 	if (typeof e != "string") return null;
 	let t = e.trim();
-	return t.length > 0 && t.length <= Hs && !t.includes(":") && !mo(t) ? t : null;
+	return t.length > 0 && t.length <= pc && !t.includes(":") && !Fo(t) ? t : null;
 }
-function Ks(e) {
+function _c(e) {
 	if (typeof e != "string") return null;
-	let t = e.slice(0, 160).replace(/[\u0000-\u001f\u007f]/g, " ").trim(), n = Array.from(t).slice(0, Us).join("").trim();
-	return n && !mo(n) ? n : null;
+	let t = e.slice(0, 160).replace(/[\u0000-\u001f\u007f]/g, " ").trim(), n = Array.from(t).slice(0, mc).join("").trim();
+	return n && !Fo(n) ? n : null;
 }
-function qs(e, t) {
+function vc(e, t) {
 	return Q(e) ? $(e, 0, t) : null;
 }
-function Js(e, t, n, r, i) {
+function yc(e, t, n, r, i) {
 	if (!Array.isArray(e)) return [];
 	let a = [], o = /* @__PURE__ */ new Set(), s = Math.max(0, e.length - t);
 	for (let n of e.slice(0, t)) {
@@ -6866,12 +7096,12 @@ function Js(e, t, n, r, i) {
 	}
 	return s > 0 && n(`Dropped ${s} unreadable or extra ${r}${s === 1 ? "" : "s"}.`), a;
 }
-function Ys(e) {
+function bc(e) {
 	let t = Z(e);
 	if (!t) return null;
-	let n = Gs(X(t, "id")), r = Ks(X(t, "name")), i = X(t, "min"), a = X(t, "max");
+	let n = gc(X(t, "id")), r = _c(X(t, "name")), i = X(t, "min"), a = X(t, "max");
 	if (!n || !r || !Q(i) || !Q(a)) return null;
-	let o = $(i, -1e6, Ws), s = $(a, -1e6, Ws);
+	let o = $(i, -1e6, hc), s = $(a, -1e6, hc);
 	if (!(s > o)) return null;
 	let c = X(t, "step") === "whole" ? "whole" : "continuous", l = X(t, "defaultValue"), u = Q(l) ? $(l, o, s) : o;
 	return c === "whole" && (u = $(Math.round(u), o, s)), {
@@ -6881,56 +7111,56 @@ function Ys(e) {
 		max: s,
 		step: c,
 		defaultValue: u,
-		riseSeconds: qs(X(t, "riseSeconds"), 60) ?? 0,
-		fallSeconds: qs(X(t, "fallSeconds"), 60) ?? 0,
+		riseSeconds: vc(X(t, "riseSeconds"), 60) ?? 0,
+		fallSeconds: vc(X(t, "fallSeconds"), 60) ?? 0,
 		cushion: Q(X(t, "cushion")) ? $(X(t, "cushion"), 0, s - o) : 0
 	};
 }
-function Xs(e, t, n) {
+function xc(e, t, n) {
 	if (!Array.isArray(e)) return null;
 	let r = [];
-	for (let i of e.slice(0, Hn.curvePoints)) {
+	for (let i of e.slice(0, Wn.curvePoints)) {
 		let e = Z(i), a = e ? X(e, "x") : void 0, o = e ? X(e, "y") : void 0;
 		Q(a) && Q(o) && r.push({
-			x: $(a, -1e6, Ws),
+			x: $(a, -1e6, hc),
 			y: $(o, t, n)
 		});
 	}
 	return r.sort((e, t) => e.x - t.x), r.length > 0 ? r : null;
 }
-function Zs(e) {
-	let t = Z(e), n = t ? Gs(X(t, "dialId")) : null, r = t ? Xs(X(t, "points"), 20, 400) : null;
+function Sc(e) {
+	let t = Z(e), n = t ? gc(X(t, "dialId")) : null, r = t ? xc(X(t, "points"), 20, 400) : null;
 	if (!t || !n || !r) return null;
 	let i = {
 		dialId: n,
 		points: r,
-		glideBeats: qs(X(t, "glideBeats"), 64) ?? 0
+		glideBeats: vc(X(t, "glideBeats"), 64) ?? 0
 	};
 	return X(t, "landing") === "now" && (i.landing = "now"), i;
 }
-function Qs(e) {
-	let t = Z(e), n = t ? Gs(X(t, "dialId")) : null, r = t ? Xs(X(t, "points"), -24, 24) : null;
+function Cc(e) {
+	let t = Z(e), n = t ? gc(X(t, "dialId")) : null, r = t ? xc(X(t, "points"), -24, 24) : null;
 	return t && n && r ? {
 		dialId: n,
 		points: r
 	} : null;
 }
-function $s(e, t) {
-	return typeof e != "string" || e.length > 256 ? !1 : e === "track:volume" || e === "track:pan" || Pn(e) ? !0 : e.startsWith("track:send:") ? t.has(e.slice(11)) : tt(e) !== null;
+function wc(e, t) {
+	return typeof e != "string" || e.length > 256 ? !1 : e === "track:volume" || e === "track:pan" || In(e) ? !0 : e.startsWith("track:send:") ? t.has(e.slice(11)) : rt(e) !== null;
 }
-function ec(e, t) {
-	let n = Gs(X(e, "id")), r = Gs(X(e, "dialId")), i = X(e, "trackId");
+function Tc(e, t) {
+	let n = gc(X(e, "id")), r = gc(X(e, "dialId")), i = X(e, "trackId");
 	return !n || !r || typeof i != "string" || !t.trackIds.has(i) ? null : {
 		id: n,
 		dialId: r,
 		trackId: i
 	};
 }
-function tc(e, t) {
-	let n = Z(e), r = n ? X(n, "target") : void 0, i = n ? Xs(X(n, "points"), 0, 1) : null;
-	if (!n || !$s(r, t.busIds) || !i) return null;
-	if (Pn(r)) {
-		let e = Gs(X(n, "id")), t = Gs(X(n, "dialId"));
+function Ec(e, t) {
+	let n = Z(e), r = n ? X(n, "target") : void 0, i = n ? xc(X(n, "points"), 0, 1) : null;
+	if (!n || !wc(r, t.busIds) || !i) return null;
+	if (In(r)) {
+		let e = gc(X(n, "id")), t = gc(X(n, "dialId"));
 		return e && t ? {
 			id: e,
 			dialId: t,
@@ -6938,183 +7168,183 @@ function tc(e, t) {
 			points: i
 		} : null;
 	}
-	let a = ec(n, t);
+	let a = Tc(n, t);
 	return a ? {
 		...a,
 		target: r,
 		points: i
 	} : null;
 }
-function nc(e) {
+function Dc(e) {
 	let t = Z(e);
 	if (!t) return null;
-	let { frequency: n, Q: r } = Fn, i = X(t, "frequency"), a = X(t, "Q");
+	let { frequency: n, Q: r } = Ln, i = X(t, "frequency"), a = X(t, "Q");
 	return {
 		frequency: Q(i) ? $(i, n.min, n.max) : n.default,
 		Q: Q(a) ? $(a, r.min, r.max) : r.default
 	};
 }
-function rc(e, t) {
-	let n = Z(e), r = n && ec(n, t), i = n ? X(n, "threshold") : void 0;
+function Oc(e, t) {
+	let n = Z(e), r = n && Tc(n, t), i = n ? X(n, "threshold") : void 0;
 	return !r || !Q(i) ? null : {
 		...r,
-		threshold: $(i, -1e6, Ws),
-		fadeSeconds: qs(X(n, "fadeSeconds"), 30) ?? 0
+		threshold: $(i, -1e6, hc),
+		fadeSeconds: vc(X(n, "fadeSeconds"), 30) ?? 0
 	};
 }
-function ic(e, t) {
-	let n = Z(e), r = n && ec(n, t), i = n ? X(n, "threshold") : void 0, a = n ? X(n, "kind") : void 0, o = n ? X(n, "to") : void 0;
+function kc(e, t) {
+	let n = Z(e), r = n && Tc(n, t), i = n ? X(n, "threshold") : void 0, a = n ? X(n, "kind") : void 0, o = n ? X(n, "to") : void 0;
 	return !r || !Q(i) || typeof o != "string" || (a === "instrument" ? !t.rackIds.has(o) : a !== "pattern" || !t.patternIds.has(o)) ? null : {
 		...r,
-		threshold: $(i, -1e6, Ws),
+		threshold: $(i, -1e6, hc),
 		kind: a,
 		to: o
 	};
 }
-function ac(e, t, n) {
+function Ac(e, t, n) {
 	let r = Z(e);
 	if (!r) return null;
 	let i = {
-		links: Js(X(r, "links"), Hn.links, n, "dial link", (e) => tc(e, t)),
-		layers: Js(X(r, "layers"), Hn.layers, n, "layer rule", (e) => rc(e, t)),
-		swaps: Js(X(r, "swaps"), Hn.swaps, n, "swap rule", (e) => ic(e, t))
-	}, a = Zs(X(r, "tempo"));
+		links: yc(X(r, "links"), Wn.links, n, "dial link", (e) => Ec(e, t)),
+		layers: yc(X(r, "layers"), Wn.layers, n, "layer rule", (e) => Oc(e, t)),
+		swaps: yc(X(r, "swaps"), Wn.swaps, n, "swap rule", (e) => kc(e, t))
+	}, a = Sc(X(r, "tempo"));
 	a && (i.tempo = a);
-	let o = Qs(X(r, "transpose"));
+	let o = Cc(X(r, "transpose"));
 	return o && (i.transpose = o), i;
 }
-function oc(e) {
+function jc(e) {
 	return !e.tempo && !e.transpose && e.links.length === 0 && e.layers.length === 0 && e.swaps.length === 0;
 }
-function sc(e) {
-	return Q(e) ? $(Math.round(e), 0, cs) : null;
+function Mc(e) {
+	return Q(e) ? $(Math.round(e), 0, Ns) : null;
 }
-function cc(e) {
+function Nc(e) {
 	let t = Z(e);
 	if (!t) return null;
-	let n = Gs(X(t, "id")), r = Ks(X(t, "name")), i = sc(X(t, "startTick")), a = sc(X(t, "endTick"));
+	let n = gc(X(t, "id")), r = _c(X(t, "name")), i = Mc(X(t, "startTick")), a = Mc(X(t, "endTick"));
 	if (!n || !r || i === null || a === null) return null;
 	let o = {
 		id: n,
 		name: r,
 		startTick: i,
 		endTick: Math.max(i, a)
-	}, s = so(X(t, "key"));
+	}, s = ko(X(t, "key"));
 	return s && (o.key = s), o;
 }
-function lc(e, t) {
-	return Array.isArray(e) ? Js(e, Hn.sections, t, "section", cc) : null;
+function Pc(e, t) {
+	return Array.isArray(e) ? yc(e, Wn.sections, t, "section", Nc) : null;
 }
-function uc(e, t) {
+function Fc(e, t) {
 	let n = Z(e);
 	if (!n) return null;
-	let r = Gs(X(n, "id")), i = Ks(X(n, "name")), a = X(n, "action"), o = X(n, "landing");
-	if (!r || !i || !zn.includes(a)) return null;
+	let r = gc(X(n, "id")), i = _c(X(n, "name")), a = X(n, "action"), o = X(n, "landing");
+	if (!r || !i || !Vn.includes(a)) return null;
 	let s = {
 		id: r,
 		name: i,
 		action: a,
-		landing: Bn.includes(o) ? o : "bar",
-		seconds: qs(X(n, "seconds"), 30) ?? 0
+		landing: Hn.includes(o) ? o : "bar",
+		seconds: vc(X(n, "seconds"), 30) ?? 0
 	}, c = X(n, "sectionId");
 	return typeof c == "string" && t.has(c) && (s.sectionId = c), s;
 }
-function dc(e, t, n) {
+function Ic(e, t, n) {
 	if (!Array.isArray(e)) return null;
 	let r = /* @__PURE__ */ new Set();
-	return Js(e, Hn.cues, n, "cue", (e) => {
-		let n = uc(e, t);
+	return yc(e, Wn.cues, n, "cue", (e) => {
+		let n = Fc(e, t);
 		return !n || r.has(n.name) ? null : (r.add(n.name), n);
 	});
 }
-function fc(e) {
+function Lc(e) {
 	let t = Z(e);
 	if (!t) return null;
-	let n = Kn(), r = X(t, "mode"), i = X(t, "muffleHz");
+	let n = Jn(), r = X(t, "mode"), i = X(t, "muffleHz");
 	return {
-		mode: Vn.includes(r) ? r : n.mode,
-		muffleHz: Q(i) ? $(i, 50, Un) : n.muffleHz,
-		fadeSeconds: qs(X(t, "fadeSeconds"), 30) ?? n.fadeSeconds
+		mode: Un.includes(r) ? r : n.mode,
+		muffleHz: Q(i) ? $(i, 50, Gn) : n.muffleHz,
+		fadeSeconds: vc(X(t, "fadeSeconds"), 30) ?? n.fadeSeconds
 	};
 }
-function pc(e) {
+function Rc(e) {
 	let t = Z(e);
 	if (!t) return null;
-	let n = Gs(X(t, "id")), r = sc(X(t, "startTick")), i = X(t, "lengthTicks"), a = X(t, "root"), o = X(t, "quality");
-	if (!n || r === null || r >= cs || !Q(i) || !Q(a) || !lo(o)) return null;
+	let n = gc(X(t, "id")), r = Mc(X(t, "startTick")), i = X(t, "lengthTicks"), a = X(t, "root"), o = X(t, "quality");
+	if (!n || r === null || r >= Ns || !Q(i) || !Q(a) || !jo(o)) return null;
 	let s = {
 		id: n,
 		startTick: r,
-		lengthTicks: $(Math.round(i), 1, cs - r),
-		root: oo(a),
+		lengthTicks: $(Math.round(i), 1, Ns - r),
+		root: Oo(a),
 		quality: o
 	}, c = X(t, "bass");
-	Q(c) && oo(c) !== s.root && (s.bass = oo(c));
+	Q(c) && Oo(c) !== s.root && (s.bass = Oo(c));
 	let l = X(t, "confidence");
 	return Q(l) && (s.confidence = $(l, 0, 1)), s;
 }
-function mc(e, t) {
+function zc(e, t) {
 	if (!Array.isArray(e)) return null;
-	let n = Js(e, uo, t, "chord", pc).sort((e, t) => e.startTick - t.startTick), r = [];
+	let n = yc(e, Mo, t, "chord", Rc).sort((e, t) => e.startTick - t.startTick), r = [];
 	for (let e of n) {
 		let t = r.at(-1);
-		t && fo(t) > e.startTick && (t.startTick === e.startTick ? r.pop() : r[r.length - 1] = {
+		t && No(t) > e.startTick && (t.startTick === e.startTick ? r.pop() : r[r.length - 1] = {
 			...t,
 			lengthTicks: e.startTick - t.startTick
 		}), r.push(e);
 	}
 	return r;
 }
-function hc(e, t, n, r) {
-	let i = ac(X(t, "rules"), n, r);
-	i && !oc(i) && (e.rules = i);
-	let a = lc(X(t, "sections"), r);
+function Bc(e, t, n, r) {
+	let i = Ac(X(t, "rules"), n, r);
+	i && !jc(i) && (e.rules = i);
+	let a = Pc(X(t, "sections"), r);
 	a?.length && (e.sections = a);
-	let o = dc(X(t, "cues"), new Set((a ?? []).map((e) => e.id)), r);
+	let o = Ic(X(t, "cues"), new Set((a ?? []).map((e) => e.id)), r);
 	o && (e.cues = o);
-	let s = fc(X(t, "pause"));
+	let s = Lc(X(t, "pause"));
 	s && (e.pause = s);
-	let c = nc(X(t, "masterFilter"));
-	c && !Ln(c) && (e.masterFilter = c);
-	let l = so(X(t, "key"));
+	let c = Dc(X(t, "masterFilter"));
+	c && !zn(c) && (e.masterFilter = c);
+	let l = ko(X(t, "key"));
 	l && (e.key = l);
-	let u = mc(X(t, "chords"), r);
+	let u = zc(X(t, "chords"), r);
 	u?.length && (e.chords = u);
 }
 //#endregion
 //#region src/player/bundle.ts
-var gc = "sine-sculptor-song", _c = 6, vc = Hn.dials;
-function yc(e) {
+var Vc = "sine-sculptor-song", Hc = 8, Uc = Wn.dials;
+function Wc(e) {
 	let t = {};
-	for (let { name: n, ...r } of e) !mo(n) && !Object.hasOwn(t, n) && (t[n] = r);
+	for (let { name: n, ...r } of e) !Fo(n) && !Object.hasOwn(t, n) && (t[n] = r);
 	return t;
 }
-function bc(e) {
+function Gc(e) {
 	return Object.entries(e).map(([e, t]) => ({
 		...t,
 		name: e
 	}));
 }
-function xc() {
+function Kc() {
 	return { limiterDb: -1 };
 }
-function Sc(e, t, n = {}) {
-	let { song: r, instruments: i } = ki(Cc(zi(e)), t), { chords: a, ...o } = r, s = new Set(i.map((e) => e.id));
+function qc(e, t, n = {}) {
+	let { song: r, instruments: i } = ji(Jc(Vi(e)), t), { chords: a, ...o } = r, s = new Set(i.map((e) => e.id));
 	for (let n of e.rules?.swaps ?? []) {
 		let r = n.kind === "instrument" && !s.has(n.to) ? t.find((e) => e.id === n.to) : void 0;
-		r && (s.add(r.id), i.push(Oi(r, e)));
+		r && (s.add(r.id), i.push(Ai(r, e)));
 	}
 	return {
-		format: gc,
-		version: 6,
+		format: Vc,
+		version: 8,
 		name: o.name,
 		song: o,
 		instruments: i,
-		dials: Ec(n.dials ?? {}, []),
-		mix: wc(n.mix)
+		dials: Zc(n.dials ?? {}, []),
+		mix: Yc(n.mix)
 	};
 }
-function Cc(e) {
+function Jc(e) {
 	return e.tracks.some((e) => e.clips.some((e) => "groove" in e)) ? {
 		...e,
 		tracks: e.tracks.map((e) => e.clips.some((e) => "groove" in e) ? {
@@ -7127,22 +7357,22 @@ function Cc(e) {
 		} : e)
 	} : e;
 }
-function wc(e) {
-	let t = xc();
+function Yc(e) {
+	let t = Kc();
 	if (typeof e != "object" || !e || Array.isArray(e)) return t;
 	let n = J(e, "limiterDb");
-	return Tc(n) && (t.limiterDb = Math.min(0, Math.max(-24, n))), t;
+	return Xc(n) && (t.limiterDb = Math.min(0, Math.max(-24, n))), t;
 }
-function Tc(e) {
+function Xc(e) {
 	return typeof e == "number" && Number.isFinite(e);
 }
-function Ec(e, t) {
+function Zc(e, t) {
 	let n = {};
 	if (typeof e != "object" || !e || Array.isArray(e)) return n;
 	let r = /* @__PURE__ */ new Set();
-	for (let i of Object.keys(e).slice(0, vc)) {
-		if (mo(i)) continue;
-		let a = J(e, i), o = typeof a == "object" && a && !Array.isArray(a) ? a : {}, s = Ys({
+	for (let i of Object.keys(e).slice(0, Uc)) {
+		if (Fo(i)) continue;
+		let a = J(e, i), o = typeof a == "object" && a && !Array.isArray(a) ? a : {}, s = bc({
 			id: J(o, "id") ?? i,
 			...o,
 			name: i
@@ -7155,7 +7385,7 @@ function Ec(e, t) {
 	}
 	return n;
 }
-function Dc(e) {
+function Qc(e) {
 	let t = e;
 	if (typeof e == "string") try {
 		t = JSON.parse(e);
@@ -7175,37 +7405,37 @@ function Dc(e) {
 		error: "This file is not a Sine Sculptor song bundle."
 	};
 	let r = J(n, "version");
-	if (!Tc(r)) return {
+	if (!Xc(r)) return {
 		ok: !1,
 		error: "The song bundle has no format version."
 	};
-	if (r > 6) return {
+	if (r > 8) return {
 		ok: !1,
 		error: `This bundle needs a newer player (bundle format ${r}).`
 	};
-	if (r !== 6) return {
+	if (r !== 8) return {
 		ok: !1,
 		error: "This file is not a Sine Sculptor song bundle."
 	};
 	let i = [], a = [], o = J(n, "instruments");
 	if (Array.isArray(o)) {
 		let e = /* @__PURE__ */ new Set();
-		for (let t of o.slice(0, us.rack)) {
-			let n = ro(t);
+		for (let t of o.slice(0, Fs.rack)) {
+			let n = To(t);
 			n.ok ? e.has(n.patch.id) || (e.add(n.patch.id), a.push(n.patch)) : i.push(`An instrument was dropped: ${n.error}`);
 		}
 	}
-	let s = Es(a.map((e) => e.id)), c = Ps(J(n, "song"), s);
+	let s = Zs(a.map((e) => e.id)), c = ac(J(n, "song"), s);
 	return c ? (i.push(...s.warnings()), {
 		ok: !0,
 		bundle: {
-			format: gc,
-			version: 6,
-			name: Ss(J(n, "name"), c.name),
+			format: Vc,
+			version: 8,
+			name: qs(J(n, "name"), c.name),
 			song: c,
 			instruments: a,
-			dials: Ec(J(n, "dials"), i),
-			mix: wc(J(n, "mix"))
+			dials: Zc(J(n, "dials"), i),
+			mix: Yc(J(n, "mix"))
 		},
 		warnings: i
 	}) : {
@@ -7215,23 +7445,23 @@ function Dc(e) {
 }
 //#endregion
 //#region src/player/core.ts
-var Oc = .05, kc = .005;
-function Ac(e) {
-	let t = ur(e);
+var $c = .05, el = .005;
+function tl(e) {
+	let t = fr(e);
 	return t <= 0 ? e : {
 		...e,
 		loop: {
 			enabled: !0,
 			startTick: 0,
-			endTick: li(e).barLineAtOrAfter(t)
+			endTick: di(e).barLineAtOrAfter(t)
 		}
 	};
 }
-function jc(e) {
+function nl(e) {
 	return e.mode === "freeze" && e.muffleHz >= 2e4 && e.fadeSeconds === 0;
 }
-function Mc(e, t, n = {}) {
-	let r = eo(e, {
+function rl(e, t, n = {}) {
+	let r = So(e, {
 		destination: t.destination,
 		onError: n.onError,
 		visibility: n.visibility
@@ -7254,7 +7484,7 @@ function Mc(e, t, n = {}) {
 			};
 			let n;
 			try {
-				n = Dc(e);
+				n = Qc(e);
 			} catch {
 				return {
 					ok: !1,
@@ -7262,9 +7492,9 @@ function Mc(e, t, n = {}) {
 				};
 			}
 			if (!n.ok) return n;
-			let i = n.bundle, l = a ? Ac(i.song) : i.song;
-			c = jc(Xn(l)) ? null : Xn(l), r.setGame(null, [], []), t.setLimiter(i.mix.limiterDb);
-			let u = bc(i.dials);
+			let i = n.bundle, l = a ? tl(i.song) : i.song;
+			c = nl(Qn(l)) ? null : Qn(l), r.setGame(null, [], []), t.setLimiter(i.mix.limiterDb);
+			let u = Gc(i.dials);
 			return s = u.map(({ name: e, min: t, max: n, step: r }) => ({
 				name: e,
 				min: t,
@@ -7291,10 +7521,10 @@ function Mc(e, t, n = {}) {
 		dials: () => s.map((e) => ({ ...e })),
 		pauseTreatment: () => o || !c ? null : { ...c },
 		cue: (e) => !o && r.cue(e),
-		setVolume(e, n = Oc) {
-			o || t.setVolume(e, Math.max(kc, n));
+		setVolume(e, n = $c) {
+			o || t.setVolume(e, Math.max(el, n));
 		},
-		setMuffle(e, t = Oc) {
+		setMuffle(e, t = $c) {
 			o || r.setMuffle(e, t);
 		},
 		getState: u,
@@ -7309,12 +7539,12 @@ function Mc(e, t, n = {}) {
 }
 //#endregion
 //#region src/player/player.ts
-function Nc(e, t = {}) {
-	let n = new e.Gain(pr(t.volumeDb ?? 0)), r = new e.Limiter(-1), i = Yr(e);
+function il(e, t = {}) {
+	let n = new e.Gain(hr(t.volumeDb ?? 0)), r = new e.Limiter(-1), i = Zr(e);
 	n.connect(r), r.connect(i.input), i.output.connect(t.destination ?? e.getDestination());
-	let a = Mc(qr(e), {
-		destination: Br(n),
-		setVolume: (t, r) => n.gain.rampTo(pr(t), r, e.immediate()),
+	let a = rl(Yr(e), {
+		destination: Hr(n),
+		setVolume: (t, r) => n.gain.rampTo(hr(t), r, e.immediate()),
 		setLimiter: (e) => void (r.threshold.value = e)
 	}, t);
 	return {
@@ -7326,4 +7556,4 @@ function Nc(e, t = {}) {
 	};
 }
 //#endregion
-export { gc as BUNDLE_FORMAT, _c as BUNDLE_VERSION, Sc as buildBundle, yc as bundleDials, Nc as createPlayer, xc as defaultMix, bc as dialList, Dc as parseBundle };
+export { Vc as BUNDLE_FORMAT, Hc as BUNDLE_VERSION, qc as buildBundle, Wc as bundleDials, il as createPlayer, Kc as defaultMix, Gc as dialList, Qc as parseBundle };
