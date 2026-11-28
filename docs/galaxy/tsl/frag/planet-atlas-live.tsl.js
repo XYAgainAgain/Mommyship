@@ -1,12 +1,12 @@
 // Three.js r184 TSL
 
-import { Discard, Fn, If, dot, float, fract, int, ivec2, max, mix, normalize, round, screenCoordinate, smoothstep, texture, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
+import { Discard, Fn, If, dot, float, fract, fwidth, int, ivec2, length, max, mix, normalize, round, screenCoordinate, smoothstep, texture, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
 
 import { uvToSphere } from '../glsl/noise-common.tsl.js';
 import { uAtlas } from './planet-atlas.tsl.js';
 import {
 	renderRocky, renderBarren, renderGas, renderOcean,
-	renderIce, renderVolcanic, renderCrystalline, renderFungal, uTime,
+	renderIce, renderVolcanic, renderCrystalline, renderFungal, renderEvaporite, uTime,
 } from './planet-detail.tsl.js';
 
 /* Live atlas: evaluates the SAME render functions as the detail mesh, per-fragment,
@@ -27,6 +27,10 @@ export const uParamTex = texture( null ).setSampler( false );
 export const uQuality = uniform( float( 0 ) );
 
 export const main = /*@__PURE__*/ Fn( () => {
+
+	/* Before the discard, as in planet-detail.tsl.js */
+
+	const footprint = length( fwidth( uvToSphere( vUv ) ) ).toVar();
 
 	/* IGN (Jimenez 2014) complementary discard with the detail mesh —
 	   each screen pixel draws from exactly one LOD surface, no alpha blend */
@@ -95,6 +99,9 @@ export const main = /*@__PURE__*/ Fn( () => {
 			live.assign( renderVolcanic( sp, s, crackScale, craterDensity, baseColor1, baseColor2, baseColor3, temperature, slopeness, emissiveColor, emissiveIntensity, uQuality, terrainType, crackPattern, uTime ).color );
 		} ).ElseIf( mode.equal( int( 6 ) ), () => {
 			live.assign( renderCrystalline( sp, s, crackScale, crystalMetric, baseColor1, baseColor2, baseColor3, bulbosity, subsurfaceColor, uQuality ).color );
+		} ).ElseIf( mode.equal( int( 9 ) ), () => {
+			/* Same X flip as planet-bake.tsl.js */
+			live.assign( renderEvaporite( sp.mul( vec3( - 1.0, 1.0, 1.0 ) ), s, slopeness, baseColor1, baseColor2, uQuality, terrainType, footprint ).color );
 		} ).Else( () => {
 			live.assign( renderFungal( sp, s, warpStrength, slopeness, baseColor1, baseColor2, baseColor3, subsurfaceColor, crackScale, uQuality, uTime ).color );
 		} );

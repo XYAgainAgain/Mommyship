@@ -37,6 +37,7 @@ function rollTerrainType(subtype, rng) {
   switch (subtype) {
     case 'rocky':    return r < 0.5 ? 1 : r < 0.75 ? 0 : 2;
     case 'barren':   return r < 0.6 ? 1 : 0;
+    case 'evaporite': return r < 0.55 ? 1 : r < 0.85 ? 0 : 2;
     case 'volcanic':
     case 'ice':      return r < 0.6 ? 1 : r < 0.8 ? 2 : 0;
     default:         return 1;
@@ -117,6 +118,7 @@ const SUBTYPE_HUE_RANGES = {
   volcanic:    [0.0, 0.08],
   crystalline: null,
   fungal:      [0.20, 0.45],
+  evaporite:   [0.04, 0.13],
 };
 
 /* HSL palette generation — subtype-aware hue constraints */
@@ -161,6 +163,10 @@ function generatePalette(rng, temperature, subtype) {
     case 'barren':
       baseSat = 0.15 + rng.next() * 0.2;
       baseLit = 0.35 + rng.next() * 0.25;
+      break;
+    case 'evaporite':
+      baseSat = 0.2 + rng.next() * 0.2;
+      baseLit = 0.42 + rng.next() * 0.18;
       break;
     case 'ocean':
       baseSat = 0.4 + rng.next() * 0.3;
@@ -420,6 +426,17 @@ function getSubtypeDefaults(subtype, rng, temperature) {
         atmosphereTint: '#887766',
         atmosphereIntensity: 0.0,
         roughness: 0.8 + rng.next() * 0.15,
+      };
+
+    /* Shallow displacement: the vertex noise ignores the basins */
+    case 'evaporite':
+      return { ...base,
+        slopeness: 0.8 + rng.next() * 0.5,
+        displacementAmp: 0.01 + rng.next() * 0.015,
+        specular: 0.5 + rng.next() * 0.3,
+        atmosphereTint: '#b09070',
+        atmosphereIntensity: 0.06 + rng.next() * 0.1,
+        roughness: 0.75 + rng.next() * 0.15,
       };
 
     case 'gas': {

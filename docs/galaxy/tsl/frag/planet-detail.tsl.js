@@ -1,6 +1,6 @@
 // Three.js Transpiler r183
 
-import { abs, acos, add, atan, Break, cameraPosition, clamp, Continue, cos, cross, Discard, div, dot, exp, float, floor, Fn, fract, If, int, length, log, Loop, mat3, max, min, mix, mul, normalize, positionWorld, pow, round, screenCoordinate, select, sin, smoothstep, sqrt, step, sub, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, acos, add, atan, Break, cameraPosition, clamp, Continue, cos, cross, Discard, div, dot, exp, float, floor, Fn, fract, fwidth, If, int, length, log, Loop, mat3, max, min, mix, mod, mul, normalize, positionWorld, pow, round, screenCoordinate, select, sin, smoothstep, sqrt, step, sub, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
 
 const vLocalPos = varyingProperty( 'vec3', 'vLocalPos' );
 /* uRotation-aware world normal; avoids stuck terminator from normalWorld. */
@@ -12,7 +12,7 @@ export const uTime = uniform( float( 0 ) );
 /* Per-instance uniforms accepted as parameters for multi-instance pool rendering */
 
 import {
-	uvToSphere, hash33, gnoised, fbmd, fbmdO, fbm, ridgedFbm, terrainHeightMixed, hexColumns,
+	uvToSphere, hash33, gnoised, fbmd, fbmdO, fbm, fbmO, ridgedFbm, terrainHeightMixed, hexColumns,
 	gerstnerWave, blackbodyRGB, craterHash33, craterNoise, craterFbm, voronoi3, distMetric3D,
 	cellNoise3D, cellNoise3DDelta, crystals3D, crystals3DDelta
 } from '../glsl/noise-common.tsl.js';
@@ -414,6 +414,379 @@ export function renderBarren( sp, s, uSlopeness, uBaseColor1, uBaseColor2, uQ, u
 	surfaceColor.mulAssign( add( 0.94, grain.mul( 0.06 ) ) );
 
 	return { color: surfaceColor, derivs };
+
+}
+
+/* Evaporite */
+
+/* Cubic smoothstep → vec2( value, d/dx ) */
+const evapSmoothstepD = /*@__PURE__*/ Fn( ( [ edge0, edge1, x ] ) => {
+
+	const span = max( edge1.sub( edge0 ), 1e-5 );
+	const t = clamp( x.sub( edge0 ).div( span ), 0.0, 1.0 ).toVar();
+
+	return vec2( t.mul( t ).mul( sub( 3.0, t.mul( 2.0 ) ) ), mul( 6.0, t ).mul( sub( 1.0, t ) ).div( span ) );
+
+}, { edge0: 'float', edge1: 'float', x: 'float', return: 'vec2' } );
+
+/* C1 terrace of h at freq steps per unit → vec2( d(terraced)/dh, riser mask 0–1 ) */
+const evapTerrace = /*@__PURE__*/ Fn( ( [ h, freq, sharpness ] ) => {
+
+	const w = mix( 0.76, 0.22, sharpness ).toVar();
+	const t = clamp( fract( h.mul( freq ) ).div( w ), 0.0, 1.0 ).toVar();
+	const stepDeriv = mul( 6.0, t ).mul( sub( 1.0, t ) ).div( w );
+
+	return vec2( mix( 1.0, stepDeriv, sharpness ), mul( 4.0, t ).mul( sub( 1.0, t ) ) );
+
+}, { h: 'float', freq: 'float', sharpness: 'float', return: 'vec2' } );
+
+/* Voronoi border distance → vec4( 0.5·(F2 − F1), gradient in p units pointing away from borders ) */
+const evapVoronoiEdge = /*@__PURE__*/ Fn( ( [ p ] ) => {
+
+	const n = floor( p );
+	const f = fract( p );
+	const d1 = float( 8.0 ).toVar();
+	const d2 = float( 8.0 ).toVar();
+	const v1 = vec3( 0.0 ).toVar();
+	const v2 = vec3( 0.0 ).toVar();
+
+	/* Jitter stays in 0.12–0.88, so the 27-cell search always finds F2 */
+
+	Loop( 3, 3, 3, ( { i, j, k } ) => {
+
+		const g = vec3( float( i ).sub( 1.0 ), float( j ).sub( 1.0 ), float( k ).sub( 1.0 ) );
+		const r = g.add( fract( hash33( n.add( g ) ) ).mul( 0.76 ).add( 0.12 ) ).sub( f ).toVar();
+		const d = dot( r, r ).toVar();
+
+		If( d.lessThan( d1 ), () => {
+
+			d2.assign( d1 );
+			v2.assign( v1 );
+			d1.assign( d );
+			v1.assign( r );
+
+		} ).ElseIf( d.lessThan( d2 ), () => {
+
+			d2.assign( d );
+			v2.assign( r );
+
+		} );
+
+	} );
+
+	const l1 = sqrt( max( d1, 1e-6 ) );
+	const l2 = sqrt( max( d2, 1e-6 ) );
+
+	return vec4( l2.sub( l1 ).mul( 0.5 ), v1.div( l1 ).sub( v2.div( l2 ) ).mul( 0.5 ) );
+
+}, { p: 'vec3', return: 'vec4' } );
+
+/* rad per unit of the wind stream function; ridges run along its contours, parallel to the wind */
+const YARDANG_FREQ = 120.0;
+
+/* Yardang ridges → vec4( height 0–1, gradient ) */
+const evapYardangs = /*@__PURE__*/ Fn( ( [ p, streamVal, streamGrad, seedOff ] ) => {
+
+	const seg = gnoised( p.mul( 8.5 ).add( seedOff ) ).toVar();
+	const segGrad = seg.yzw.mul( 8.5 );
+	const phase1 = streamVal.mul( YARDANG_FREQ ).add( seg.x.mul( 1.9 ) );
+	const phase1Grad = streamGrad.mul( YARDANG_FREQ ).add( segGrad.mul( 1.9 ) );
+	const phase2 = streamVal.mul( YARDANG_FREQ * 2.05 ).sub( seg.x.mul( 2.3 ) );
+	const phase2Grad = streamGrad.mul( YARDANG_FREQ * 2.05 ).sub( segGrad.mul( 2.3 ) );
+	const s1 = sin( phase1 ).mul( 0.5 ).add( 0.5 ).toVar();
+	const s2 = sin( phase2 ).mul( 0.5 ).add( 0.5 ).toVar();
+	const ridge = s1.mul( s1 ).mul( s1 ).mul( 0.74 ).add( s2.mul( s2 ).mul( 0.26 ) ).toVar();
+	const ridgeGrad = phase1Grad.mul( s1.mul( s1 ).mul( cos( phase1 ) ).mul( 1.5 * 0.74 ) )
+		.add( phase2Grad.mul( s2.mul( cos( phase2 ) ).mul( 0.26 ) ) );
+	const env = evapSmoothstepD( - 0.42, 0.42, seg.x ).toVar();
+	const g = ridgeGrad.mul( env.x ).add( segGrad.mul( env.y ).mul( ridge ) );
+
+	return vec4( ridge.mul( env.x ), g );
+
+}, { p: 'vec3', streamVal: 'float', streamGrad: 'vec3', seedOff: 'vec3', return: 'vec4' } );
+
+/* Brine suites as [ shallow, deep, shore edge, salt stain ] */
+const BRINE_SUITES = [
+	[ [ 0.03, 0.29, 0.31 ], [ 0.008, 0.075, 0.13 ], [ 0.62, 0.58, 0.40 ], [ 0.60, 0.72, 0.68 ] ], /* halite teal */
+	[ [ 0.22, 0.41, 0.04 ], [ 0.06, 0.17, 0.025 ], [ 0.66, 0.52, 0.06 ], [ 0.66, 0.70, 0.42 ] ], /* acid green */
+	[ [ 0.80, 0.64, 0.10 ], [ 0.48, 0.22, 0.03 ], [ 0.86, 0.80, 0.52 ], [ 0.82, 0.72, 0.34 ] ], /* sulfur */
+	[ [ 0.30, 0.19, 0.07 ], [ 0.025, 0.018, 0.012 ], [ 0.20, 0.13, 0.07 ], [ 0.48, 0.34, 0.22 ] ], /* hydrocarbon */
+	[ [ 0.76, 0.40, 0.46 ], [ 0.46, 0.08, 0.15 ], [ 0.86, 0.74, 0.72 ], [ 0.82, 0.56, 0.58 ] ], /* halophile pink */
+	[ [ 0.10, 0.46, 0.64 ], [ 0.015, 0.09, 0.30 ], [ 0.70, 0.80, 0.82 ], [ 0.54, 0.68, 0.76 ] ], /* vitriol blue */
+	[ [ 0.60, 0.24, 0.05 ], [ 0.24, 0.05, 0.02 ], [ 0.44, 0.11, 0.025 ], [ 0.76, 0.46, 0.30 ] ], /* rust */
+];
+
+function brineSuite( idx ) {
+
+	const gates = BRINE_SUITES.map( ( _, i ) => i === 0 ? null : idx.greaterThan( i - 0.5 ).toVar() );
+	const pick = ( k ) => BRINE_SUITES.reduce( ( acc, suite, i ) => i === 0 ? vec3( ...suite[ k ] ) : select( gates[ i ], vec3( ...suite[ k ] ), acc ), null );
+	return { shallow: pick( 0 ), deep: pick( 1 ), edge: pick( 2 ), stain: pick( 3 ) };
+
+}
+
+/* footprint is length( fwidth( sp ) ), taken by the caller in uniform control flow:
+   WGSL rejects derivatives inside branches on per-fragment values like the atlas mode */
+
+export function renderEvaporite( sp, s, uSlopeness, uBaseColor1, uBaseColor2, uQ, uTerrainType, footprint ) {
+
+	/* 1 while a pattern of `cycles` per unit spans ≥ 5 px, 0 by 2 px; faded patterns fall back to their mean */
+	const resolve = ( cycles ) => sub( 1.0, smoothstep( 0.2, 0.5, footprint.mul( cycles ) ) );
+
+	const seedA = vec3( sin( s.mul( 1.73 ) ).mul( 17.3 ), cos( s.mul( 2.39 ) ).mul( 19.1 ), sin( s.mul( 3.11 ).add( 1.2 ) ).mul( 15.7 ) ).toVar();
+	const seedB = vec3( cos( s.mul( 2.81 ).add( 0.7 ) ).mul( 23.4 ), sin( s.mul( 1.47 ).add( 2.1 ) ).mul( 21.7 ), cos( s.mul( 3.73 ) ).mul( 18.9 ) ).toVar();
+	const seedC = vec3( sin( s.mul( 4.19 ) ).mul( 11.3 ), cos( s.mul( 5.07 ) ).mul( 13.7 ), sin( s.mul( 2.63 ) ).mul( 16.1 ) ).toVar();
+
+	/* Ridged terrain skews positive, so its basins need a higher sea line */
+
+	const seaLevel = sin( s.mul( 0.91 ) ).mul( 0.055 ).add( 0.02 ).toVar();
+
+	If( uTerrainType.equal( 2 ), () => {
+
+		seaLevel.addAssign( 0.055 );
+
+	} );
+
+	const chemBias = sin( s.mul( 1.37 ) ).mul( 0.24 ).toVar();
+	const strataFreq = cos( s.mul( 0.67 ) ).mul( 3.5 ).add( 15.0 ).toVar();
+	const slopeGain = uSlopeness.mul( 0.5 ).add( 0.5 ).toVar();
+
+	/* Macro topography: fixed octaves, so quality only adds detail on top */
+
+	const warp = fbmdO( sp.mul( 1.75 ).add( seedA ), uSlopeness, 2.0 ).toVar();
+	const macroPos = sp.mul( 1.65 ).add( warp.yzw.mul( 0.13 ) ).add( seedA.mul( 0.25 ) );
+	const macro = terrainHeightMixed( macroPos, uSlopeness, 3.0, uTerrainType ).toVar();
+	const basin = fbmdO( sp.mul( 3.15 ).add( seedB ), uSlopeness, 2.0 ).toVar();
+	const gMacro = macro.yzw.mul( 1.65 * 0.76 ).add( basin.yzw.mul( 3.15 * 0.24 ) ).toVar();
+	const relElev = macro.x.mul( 0.76 ).add( basin.x.mul( 0.24 ) ).sub( seaLevel ).toVar();
+
+	const chemField = fbmO( sp.mul( 3.1 ).add( seedB.mul( 0.83 ) ), 1.0, 2.0 ).toVar();
+	const wind = fbmdO( sp.mul( 2.35 ).add( seedC ), 1.0, 2.0 ).toVar();
+	const streamVal = sp.y.add( wind.x.mul( 0.24 ) ).toVar();
+	const streamGrad = vec3( 0.0, 1.0, 0.0 ).add( wind.yzw.mul( 2.35 * 0.24 ) ).toVar();
+	const flatProv = fbmO( sp.mul( 6.3 ).add( seedC.mul( 0.7 ) ), 1.0, 2.0 ).toVar();
+
+	/* Two brine suites per world, blended regionally so neighboring pools can disagree */
+	const suiteA = floor( fract( s.mul( 0.731 ).add( 0.57 ) ).mul( 7.0 ) ).toVar();
+	const suiteB = mod( suiteA.add( 1.0 ).add( floor( fract( s.mul( 0.529 ) ).mul( 6.0 ) ) ), 7.0 ).toVar();
+	const brineA = brineSuite( suiteA );
+	const brineB = brineSuite( suiteB );
+	const chemMix = smoothstep( - 0.3, 0.3, warp.x.add( sin( s.mul( 2.17 ) ).mul( 0.22 ) ) ).toVar();
+	const stainCol = mix( brineA.stain, brineB.stain, chemMix ).toVar();
+
+	const shelf = evapSmoothstepD( 0.0, 0.16, relElev ).toVar();
+	const derivs = gMacro.mul( shelf.x.mul( 0.78 ).add( 0.22 ).add( max( relElev, 0.0 ).mul( shelf.y ).mul( 0.78 ) ) ).toVar();
+
+	const shoreElev = relElev.add( basin.x.mul( 0.032 ) ).toVar();
+	const shoreGrad = gMacro.add( basin.yzw.mul( 3.15 * 0.032 ) ).toVar();
+	const shoreTerrace = evapTerrace( shoreElev, 26.0, 0.68 ).toVar();
+	const shoreBand = smoothstep( - 0.26, - 0.07, relElev ).mul( sub( 1.0, smoothstep( 0.08, 0.24, relElev ) ) ).toVar();
+	const shoreRes = resolve( length( shoreGrad ).mul( 26.0 ) ).toVar();
+	derivs.addAssign( shoreGrad.mul( shoreTerrace.x.sub( 1.0 ) ).mul( shoreBand.mul( 0.32 ).mul( slopeGain ).mul( shoreRes ) ) );
+
+	const mesaElev = relElev.add( warp.x.mul( 0.038 ) ).toVar();
+	const mesaGrad = gMacro.add( warp.yzw.mul( 1.75 * 0.038 ) ).toVar();
+	const mesaTerrace = evapTerrace( mesaElev, strataFreq, 0.54 ).toVar();
+	const highland = smoothstep( 0.06, 0.22, relElev ).toVar();
+	const mesaRes = resolve( length( mesaGrad ).mul( strataFreq ) ).toVar();
+	derivs.addAssign( mesaGrad.mul( mesaTerrace.x.sub( 1.0 ) ).mul( highland.mul( 0.28 ).mul( slopeGain ).mul( mesaRes ) ) );
+
+	/* Relief before the fine layers, for the albedo slope shading below */
+
+	const relief = length( derivs ).toVar();
+
+	const washZone = smoothstep( - 0.14, - 0.01, relElev ).mul( sub( 1.0, smoothstep( 0.10, 0.30, relElev ) ) ).toVar();
+	const washRes = resolve( 30.0 ).toVar();
+	const washMask = washZone.mul( 0.12 ).toVar();
+
+	If( washZone.greaterThan( 0.0 ).and( washRes.greaterThan( 0.0 ) ), () => {
+
+		const channel = pow( clamp( ridgedFbm( sp.add( seedB.mul( 0.37 ) ), 3.4, 2.05, 3 ), 0.0, 1.0 ), 5.0 );
+		washMask.assign( mix( 0.12, channel, washRes ).mul( washZone ) );
+
+	} );
+
+	const absLat = abs( sp.y );
+	const latBelt = smoothstep( 0.04, 0.22, absLat ).mul( sub( 1.0, smoothstep( 0.66, 0.88, absLat ) ) );
+	const yardangElev = smoothstep( - 0.05, 0.05, relElev ).mul( sub( 1.0, smoothstep( 0.24, 0.42, relElev ) ) );
+	const yardangProvince = smoothstep( - 0.16, 0.24, chemBias.mul( 0.5 ).sub( chemField ) );
+	const yardangMask = latBelt.mul( yardangElev ).mul( yardangProvince ).toVar();
+	const yardangRes = resolve( length( streamGrad ).mul( YARDANG_FREQ / ( 2.0 * Math.PI ) ) ).toVar();
+	const yardangHeight = float( 0.16 ).toVar();
+
+	If( yardangMask.greaterThan( 0.015 ).and( yardangRes.greaterThan( 0.0 ) ), () => {
+
+		const yf = evapYardangs( sp, streamVal, streamGrad, seedB ).toVar();
+		yardangHeight.assign( mix( 0.16, yf.x, yardangRes ) );
+		derivs.addAssign( yf.yzw.mul( yardangMask.mul( 0.006 ).mul( slopeGain ).mul( yardangRes ) ) );
+
+	} );
+
+	const basinSalt = sub( 1.0, smoothstep( - 0.02, 0.05, relElev ) );
+	const playa = sub( 1.0, smoothstep( - 0.36, - 0.22, basin.x ) ).mul( sub( 1.0, smoothstep( 0.04, 0.24, relElev ) ) );
+	const saltMask = max( basinSalt, playa.mul( 0.82 ) ).toVar();
+
+	const poolReach = fract( s.mul( 0.437 ) ).mul( 0.075 );
+	const poolCoord = chemField.mul( 0.105 ).sub( relElev ).sub( sub( 0.185, poolReach ) ).toVar();
+	const poolMask = smoothstep( 0.0, 0.018, poolCoord ).toVar();
+	const poolRim = smoothstep( - 0.052, - 0.007, poolCoord ).mul( sub( 1.0, smoothstep( - 0.003, 0.014, poolCoord ) ) ).toVar();
+	const poolDepth = clamp( poolCoord.mul( 9.5 ), 0.0, 1.0 ).toVar();
+	const land = sub( 1.0, poolMask ).toVar();
+	const solidSalt = saltMask.mul( land ).toVar();
+
+	/* Crust polygons crowd the halite provinces and thin out elsewhere, so pans don't tile uniformly */
+
+	const saltRidge = float( 0.08 ).toVar();
+	const saltInterior = float( 0.55 ).toVar();
+	const saltDerivs = vec3( 0.0 ).toVar();
+
+	/* Ridges are ~0.12 of a cell wide, so polygons fade out below ~12 px cells */
+
+	const polyRes = resolve( 21.0 * 2.5 ).toVar();
+
+	If( saltMask.greaterThan( 0.02 ).and( polyRes.greaterThan( 0.0 ) ).and( land.greaterThan( 0.0 ) ), () => {
+
+		const polyPatch = smoothstep( - 0.2, 0.25, chemField.add( basin.x.mul( 0.6 ) ) ).mul( 0.8 ).add( 0.2 ).toVar();
+		const vor1 = evapVoronoiEdge( sp.mul( 21.0 ).add( warp.yzw.mul( 0.42 ) ).add( seedA.mul( 0.5 ) ) ).toVar();
+		const e1 = evapSmoothstepD( 0.0, 0.115, vor1.x ).toVar();
+		const r1 = sub( 1.0, e1.x ).toVar();
+		const res1 = polyRes.mul( polyPatch ).toVar();
+		saltRidge.assign( mix( 0.08, r1.mul( r1 ).mul( 0.78 ), res1 ) );
+		saltInterior.assign( mix( 0.55, smoothstep( 0.10, 0.32, vor1.x ), res1 ) );
+		saltDerivs.assign( vor1.yzw.mul( r1.mul( e1.y ).mul( - 2.0 * 21.0 * 0.003 ).mul( res1 ) ) );
+
+		const fineRes = smoothstep( 0.15, 0.75, uQ ).mul( resolve( 68.0 * 2.5 ) ).mul( polyPatch ).toVar();
+
+		If( fineRes.greaterThan( 0.0 ), () => {
+
+			const vor2 = evapVoronoiEdge( sp.mul( 68.0 ).add( warp.yzw.mul( 0.85 ) ).add( seedB.mul( 0.7 ) ) ).toVar();
+			const e2 = evapSmoothstepD( 0.0, 0.13, vor2.x ).toVar();
+			const r2 = sub( 1.0, e2.x ).toVar();
+			saltRidge.assign( max( saltRidge, r2.mul( r2 ).mul( fineRes ) ) );
+			saltDerivs.addAssign( vor2.yzw.mul( r2.mul( e2.y ).mul( - 2.0 * 68.0 * 0.00145 ).mul( fineRes ) ) );
+
+		} );
+
+	} );
+
+	derivs.addAssign( saltDerivs.mul( solidSalt.mul( slopeGain ) ) );
+
+	derivs.subAssign( gMacro.mul( poolRim.mul( 0.28 ).mul( slopeGain ) ) );
+
+	const fineMottle = float( 0.0 ).toVar();
+	const microTex = float( 0.0 ).toVar();
+	const grain = float( 0.0 ).toVar();
+	const midQ = smoothstep( 0.10, 0.70, uQ ).mul( resolve( 18.0 ) ).toVar();
+
+	If( midQ.greaterThan( 0.0 ).and( land.greaterThan( 0.0 ) ), () => {
+
+		const fineRock = fbmdO( sp.mul( 18.0 ).add( seedC ), uSlopeness, 3.0 ).toVar();
+		fineMottle.assign( fineRock.x.mul( midQ ) );
+		derivs.addAssign( fineRock.yzw.mul( mix( 0.0022 * 18.0, 0.0068 * 18.0, highland ).mul( midQ ).mul( slopeGain ).mul( land ) ) );
+
+		const hiQ = smoothstep( 0.45, 1.0, uQ ).mul( resolve( 54.0 ) ).toVar();
+
+		If( hiQ.greaterThan( 0.0 ), () => {
+
+			const micro = gnoised( sp.mul( 54.0 ).add( seedA.mul( 1.9 ) ) ).toVar();
+			microTex.assign( micro.x.mul( hiQ ) );
+			derivs.addAssign( micro.yzw.mul( mix( 0.00095 * 54.0, 0.0018 * 54.0, highland ).mul( hiQ ).mul( slopeGain ).mul( land ) ) );
+
+			const grainRes = smoothstep( 0.6, 1.0, uQ ).mul( resolve( 110.0 ) ).toVar();
+
+			If( grainRes.greaterThan( 0.0 ), () => {
+
+				const g = gnoised( sp.mul( 110.0 ).add( seedB.mul( 2.3 ) ) ).toVar();
+				grain.assign( g.x.mul( grainRes ) );
+				derivs.addAssign( g.yzw.mul( mix( 0.0004 * 110.0, 0.0007 * 110.0, highland ).mul( grainRes ).mul( slopeGain ).mul( land ) ) );
+
+			} );
+
+		} );
+
+	} );
+
+	derivs.assign( mix( derivs, derivs.mul( 0.035 ), poolMask ) );
+
+	const rippleRes = resolve( 46.0 ).mul( poolMask ).toVar();
+
+	If( rippleRes.greaterThan( 0.0 ), () => {
+
+		const ripple = gnoised( sp.mul( 46.0 ).add( seedC.mul( 1.3 ) ) ).toVar();
+		derivs.addAssign( ripple.yzw.mul( rippleRes.mul( 0.004 * 46.0 ) ) );
+
+	} );
+
+	const rockBase = mix( uBaseColor1, uBaseColor2, 0.35 ).toVar();
+	const rockLum = dot( rockBase, vec3( 0.2126, 0.7152, 0.0722 ) );
+	const paletteTint = mix( vec3( rockLum ), rockBase, 0.55 ).toVar();
+
+	const dustClayCol = mix( uBaseColor1, vec3( 0.46, 0.35, 0.23 ), 0.28 ).toVar();
+	const ironOxideCol = mix( uBaseColor2, vec3( 0.38, 0.13, 0.055 ), 0.48 ).toVar();
+	const flatHue = mix( mix( vec3( 0.76, 0.56, 0.34 ), vec3( 0.56, 0.64, 0.52 ), smoothstep( - 0.3, 0.3, chemField.sub( flatProv ) ) ), vec3( 0.72, 0.55, 0.56 ), smoothstep( 0.1, 0.45, wind.x.sub( basin.x ) ).mul( 0.7 ) );
+	const gypsumCol = mix( mix( paletteTint.mul( 0.55 ).add( vec3( 0.34, 0.31, 0.26 ) ), vec3( 0.64, 0.56, 0.45 ), 0.42 ), flatHue, 0.42 ).toVar();
+	const darkSiltCol = mix( uBaseColor1, uBaseColor2, 0.6 ).mul( 0.36 ).add( vec3( 0.025, 0.02, 0.018 ) ).toVar();
+
+	const stainAmt = smoothstep( - 0.25, 0.35, flatProv.add( basin.x.mul( 0.5 ) ) ).mul( 0.85 ).toVar();
+	const haliteBrightCol = mix( mix( vec3( 0.76, 0.74, 0.69 ), paletteTint.mul( 0.4 ).add( vec3( 0.56, 0.54, 0.50 ) ), 0.42 ), stainCol, stainAmt.mul( 0.7 ) ).toVar();
+	const haliteDustyCol = mix( mix( haliteBrightCol.mul( 0.84 ), flatHue, 0.4 ), stainCol.mul( 0.86 ), stainAmt.mul( 0.5 ) ).toVar();
+
+	const strataWave = sin( mesaElev.mul( strataFreq.mul( 2.0 * Math.PI ) ).add( chemField.mul( 2.2 ) ) ).mul( 0.5 ).add( 0.5 );
+	const strataBand = mix( 0.5, smoothstep( 0.25, 0.75, strataWave ), mesaRes );
+	const chemWarmth = smoothstep( - 0.30, 0.35, chemField.add( chemBias ) );
+	const highlandCol = mix( dustClayCol, ironOxideCol, strataBand.mul( 0.65 ).add( chemWarmth.mul( 0.25 ) ) ).toVar();
+
+	const accentBand = smoothstep( 0.55, 0.9, sin( mesaElev.mul( strataFreq.mul( Math.PI ) ).add( flatProv.mul( 1.6 ) ).add( 1.7 ) ).mul( 0.5 ).add( 0.5 ) ).mul( mesaRes );
+	highlandCol.assign( mix( highlandCol, mix( gypsumCol, stainCol, 0.45 ).mul( 0.92 ), accentBand.mul( 0.3 ) ) );
+
+	const cliffGypsum = mesaTerrace.y.mul( smoothstep( 0.35, 0.85, sin( mesaElev.mul( 38.0 ) ).mul( 0.5 ).add( 0.5 ) ) ).mul( mesaRes );
+	highlandCol.assign( mix( highlandCol, gypsumCol, cliffGypsum.mul( 0.55 ) ) );
+	highlandCol.assign( mix( highlandCol, darkSiltCol, smoothstep( 0.22, 0.52, relElev ).mul( 0.3 ) ) );
+
+	const yardangCol = mix( darkSiltCol.mul( 1.15 ), mix( dustClayCol, gypsumCol, 0.35 ), yardangHeight );
+	highlandCol.assign( mix( highlandCol, yardangCol, yardangMask.mul( 0.62 ) ) );
+
+	const shoreRing = mix( 0.5, sin( shoreElev.mul( 26.0 * 2.0 * Math.PI ) ).mul( 0.5 ).add( 0.5 ), shoreRes );
+	const basinSurfaceCol = mix( gypsumCol, haliteDustyCol, sub( 1.0, smoothstep( - 0.14, 0.03, relElev ) ) ).toVar();
+	const ringBandCol = mix( ironOxideCol, haliteBrightCol, shoreRing );
+	const shoreRiser = mix( 0.3, shoreTerrace.y, shoreRes );
+	const shorelineCol = mix( basinSurfaceCol, ringBandCol, shoreRiser.mul( 0.48 ).add( 0.18 ) );
+
+	const surfaceColor = mix( basinSurfaceCol, highlandCol, smoothstep( - 0.02, 0.11, relElev ) ).toVar();
+	surfaceColor.assign( mix( surfaceColor, shorelineCol, shoreBand.mul( 0.62 ) ) );
+	surfaceColor.assign( mix( surfaceColor, mix( darkSiltCol, ironOxideCol, 0.4 ), washMask.mul( 0.55 ) ) );
+
+	const plateDust = mix( haliteDustyCol, mix( gypsumCol, dustClayCol, 0.35 ), saltInterior.mul( 0.45 ) );
+	const saltPanCol = mix( plateDust, haliteBrightCol, saltRidge.mul( 0.6 ) ).toVar();
+
+	const damp = max( smoothstep( - 0.13, - 0.03, poolCoord ), smoothstep( 0.18, 0.5, flatProv.negate() ).mul( 0.55 ) ).toVar();
+	saltPanCol.assign( mix( saltPanCol, mix( saltPanCol.mul( 0.58 ), darkSiltCol, 0.3 ), damp.mul( 0.5 ) ) );
+
+	const streakRes = resolve( length( streamGrad ).mul( 56.0 / ( 2.0 * Math.PI ) ) );
+	const streak = sin( streamVal.mul( 56.0 ).add( flatProv.mul( 5.0 ) ) ).mul( smoothstep( - 0.25, 0.3, chemField ) ).mul( streakRes );
+	saltPanCol.mulAssign( add( 1.0, streak.mul( 0.06 ) ) );
+	surfaceColor.assign( mix( surfaceColor, saltPanCol, solidSalt.mul( 0.86 ) ) );
+
+	surfaceColor.mulAssign( add( 1.0, fineMottle.mul( 0.085 ).add( microTex.mul( 0.05 ) ).add( grain.mul( 0.08 ) ).mul( land ) ) );
+
+	surfaceColor.mulAssign( sub( 1.0, smoothstep( 0.28, 0.5, grain ).mul( land ).mul( sub( 1.0, solidSalt ) ).mul( 0.22 ) ) );
+	surfaceColor.addAssign( smoothstep( 0.28, 0.5, grain.negate() ).mul( solidSalt ).mul( 0.07 ) );
+
+	/* Non-directional slope shading, the only relief the bake and the map-scale atlas show */
+
+	surfaceColor.mulAssign( mix( 1.0, 0.7, smoothstep( 0.6, 3.0, relief.mul( uSlopeness ) ) ) );
+
+	const edgeCol = mix( brineA.edge, brineB.edge, chemMix ).toVar();
+	surfaceColor.assign( mix( surfaceColor, mix( edgeCol, haliteBrightCol, 0.25 ), poolRim.mul( 0.88 ) ) );
+
+	const shallowBrineCol = mix( brineA.shallow, brineB.shallow, chemMix );
+	const deepBrineCol = mix( brineA.deep, brineB.deep, chemMix );
+	const brineCol = mix( mix( edgeCol, shallowBrineCol, smoothstep( 0.0, 0.26, poolDepth ) ), deepBrineCol, smoothstep( 0.24, 0.92, poolDepth ) );
+	surfaceColor.assign( mix( surfaceColor, brineCol, poolMask ) );
+
+	const color = clamp( surfaceColor, vec3( 0.015 ), vec3( 0.92 ) ).toVar();
+	const tangentDerivs = derivs.sub( sp.mul( dot( derivs, sp ) ) ).toVar();
+
+	return { color, derivs: tangentDerivs, oceanMask: poolMask };
 
 }
 
@@ -972,6 +1345,10 @@ export const main = /*@__PURE__*/ Fn( ( [
 	uCloudCover, uCloudColor, uStorminess, uQuality, uTerrainType, uCrackPattern
 ] ) => {
 
+	/* Before the discard: Firefox keeps WGSL's derivative uniformity check, and a discard breaks uniformity */
+
+	const footprint = length( fwidth( normalize( vLocalPos ) ) ).toVar();
+
 	/* IGN discard complementary to planet-atlas.tsl.js — atlas keeps ign >= fade,
 	   detail keeps ign < fade. Early exit skips the whole procedural pipeline. */
 	const ign = fract( float( 52.9829189 ).mul(
@@ -1077,6 +1454,13 @@ export const main = /*@__PURE__*/ Fn( ( [
 		fungalVeinMask.assign( r.fungalVeinMask );
 		fungalGlowMask.assign( r.fungalGlowMask );
 
+	} ).ElseIf( uPlanetMode.equal( 9 ), () => {
+
+		const r = renderEvaporite( sp, s, uSlopeness, uBaseColor1, uBaseColor2, uQuality, uTerrainType, footprint );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
+		oceanMask.assign( r.oceanMask );
+
 	} ).Else( () => {
 
 		surfaceColor.assign( vec3( 0.5 ) );
@@ -1085,7 +1469,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 
 	/* High-freq detail — expensive, only at close range */
 
-	If( lodMedium, () => {
+	If( lodMedium.and( uPlanetMode.notEqual( 9 ).or( oceanMask.lessThan( 1.0 ) ) ), () => {
 
 		const hp = sp.mul( 18.0 ).add( vec3( s.mul( 0.73 ) ) );
 		const fn1 = gnoised( hp );
@@ -1099,17 +1483,19 @@ export const main = /*@__PURE__*/ Fn( ( [
 
 		const fineDetail = fn1.x.mul( 0.5 ).add( fine2.mul( 0.25 ) );
 
+		const fineLand = select( uPlanetMode.equal( 9 ), sub( 1.0, oceanMask ), 1.0 );
+
 		If( isFluid, () => {
 
 			surfaceColor.addAssign( uBaseColor2.sub( uBaseColor1 ).mul( fineDetail ).mul( 0.06 ).mul( oceanMask ) );
 
 		} ).Else( () => {
 
-			surfaceColor.mulAssign( add( 1.0, fineDetail.mul( 0.12 ) ) );
+			surfaceColor.mulAssign( add( 1.0, fineDetail.mul( 0.12 ).mul( fineLand ) ) );
 
 		} );
 
-		detailDerivs.addAssign( fn1.yzw.mul( 0.3 ) );
+		detailDerivs.addAssign( fn1.yzw.mul( fineLand.mul( 0.3 ) ) );
 
 	} );
 
@@ -1145,7 +1531,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 
 	} );
 
-	If( uPlanetMode.equal( 0 ).or( uPlanetMode.equal( 3 ) ), () => {
+	If( uPlanetMode.equal( 0 ).or( uPlanetMode.equal( 3 ) ).or( uPlanetMode.equal( 9 ) ), () => {
 
 		effectiveRoughness.assign( mix( effectiveRoughness, 0.04, oceanMask ) );
 
@@ -1211,6 +1597,16 @@ export const main = /*@__PURE__*/ Fn( ( [
 	/* Ambient floor — uses albedo so dark side stays readable */
 
 	surfaceColor.addAssign( kD.mul( unlitAlbedo ).mul( 0.12 ) );
+
+	/* Broad lobe: the 0.04-roughness pool glint is subpixel at planet scale */
+
+	If( uPlanetMode.equal( 9 ).and( oceanMask.greaterThan( 0.0 ) ), () => {
+
+		const sheen = DistributionGGX( NdotH, float( 0.22 ) ).mul( G ).mul( F ).div( max( mul( 4.0, NdotV ).mul( NdotL ), 0.001 ) ).mul( 0.3 );
+		const skyGlance = pow( sub( 1.0, NdotV ), 4.0 ).mul( smoothstep( - 0.1, 0.35, NdotL_raw ) ).mul( atmoF ).mul( 0.3 );
+		surfaceColor.addAssign( sheen.mul( NdotL ).add( uAtmoTint.mul( skyGlance ) ).mul( oceanMask ) );
+
+	} );
 
 	/* Crystalline — boosted ambient (gems scatter light internally) + edge glow */
 

@@ -2415,7 +2415,7 @@
     },
     "ivutlis-planet-1": {
       "type": "planet",
-      "subtype": "barren",
+      "subtype": "evaporite",
       "name": "Ivutlis I",
       "description": "",
       "notes": "",
@@ -3105,7 +3105,7 @@
     },
     "los-kuaran-planet-3": {
       "type": "planet",
-      "subtype": "barren",
+      "subtype": "evaporite",
       "name": "Los Kuaran III",
       "description": "",
       "notes": "",
@@ -3745,7 +3745,7 @@
     },
     "neotyp-5": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "evaporite",
       "name": "Neotyp 5",
       "description": "",
       "notes": "",
@@ -5177,7 +5177,7 @@
     },
     "gantropic-planet-1": {
       "type": "planet",
-      "subtype": "barren",
+      "subtype": "evaporite",
       "name": "Gantropic I",
       "description": "",
       "notes": "",
@@ -5514,7 +5514,7 @@
     },
     "comoda-planet-3": {
       "type": "planet",
-      "subtype": "barren",
+      "subtype": "evaporite",
       "name": "Comoda III",
       "description": "",
       "notes": "",

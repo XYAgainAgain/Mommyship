@@ -1,4 +1,5 @@
-/* Mode indices 0–7 must match the hard-coded uPlanetMode branches in the planet TSL shaders.
+/* Modes must match the hard-coded uPlanetMode branches in the planet TSL shaders; 8 is reserved
+   for the shape-field successor to rocky. Modes above 7 are never auto-rolled.
    Crystalline facets carry sub-1 alpha outside the LOD dither, so depth writes wait for full fade. */
 export const PLANET_SUBTYPES = [
   { name: 'rocky',       mode: 0, atmoBase: 1.02, atmoCoeff: 0.015, deferDepthWrite: false },
@@ -9,4 +10,5 @@ export const PLANET_SUBTYPES = [
   { name: 'volcanic',    mode: 5, atmoBase: 1.02, atmoCoeff: 0.015, deferDepthWrite: false },
   { name: 'crystalline', mode: 6, atmoBase: 1.02, atmoCoeff: 0,     deferDepthWrite: true  },
   { name: 'fungal',      mode: 7, atmoBase: 1.02, atmoCoeff: 0.01,  deferDepthWrite: false },
+  { name: 'evaporite',   mode: 9, atmoBase: 1.02, atmoCoeff: 0,     deferDepthWrite: false },
 ];

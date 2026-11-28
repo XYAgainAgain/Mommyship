@@ -1,11 +1,11 @@
 // Three.js Transpiler r183
 
-import { abs, float, Fn, fract, If, int, max, pow, select, sin, smoothstep, sub, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
+import { abs, float, Fn, fract, fwidth, If, int, length, max, pow, select, sin, smoothstep, sub, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
 
 import { uvToSphere } from '../glsl/noise-common.tsl.js';
 import {
 	renderRocky, renderBarren, renderGas, renderOcean,
-	renderIce, renderVolcanic, renderCrystalline, renderFungal,
+	renderIce, renderVolcanic, renderCrystalline, renderFungal, renderEvaporite,
 } from './planet-detail.tsl.js';
 
 const vUv = varyingProperty( 'vec2', 'vUv' );
@@ -57,6 +57,7 @@ export const uBakeQuality = uniform( float( 1 ) );
 export const main = /*@__PURE__*/ Fn( () => {
 
 	const sp = uvToSphere( vUv );
+	const footprint = length( fwidth( sp ) ).toVar();
 	const s = fract( uSeed.mul( 0.00000013 ) ).mul( 100.0 );
 	const result = vec4( 0.0 ).toVar();
 
@@ -103,6 +104,14 @@ export const main = /*@__PURE__*/ Fn( () => {
 
 		const r = renderFungal( sp, s, uWarpStrength, uSlopeness, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uCrackScale, uBakeQuality, uBakeTime );
 		result.assign( vec4( r.color, r.fungalVeinMask.mul( uEmissiveIntensity ) ) );
+
+	} ).ElseIf( uPlanetMode.equal( 9 ), () => {
+
+		/* uvToSphere is X-mirrored against SphereGeometry; the flip matches the detail mesh.
+		   Drop it when the global mirror fix lands. */
+
+		const r = renderEvaporite( sp.mul( vec3( - 1.0, 1.0, 1.0 ) ), s, uSlopeness, uBaseColor1, uBaseColor2, uBakeQuality, uTerrainType, footprint );
+		result.assign( vec4( r.color, uSpecular.mul( r.oceanMask ) ) );
 
 	} ).Else( () => {
 
