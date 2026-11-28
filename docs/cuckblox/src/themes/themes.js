@@ -3,6 +3,7 @@
 import { TEXT } from '../text.js';
 
 const GREEN = '#7ed957';
+const BOARD_APPROVED_VIOLET = '#8332ac';
 const RED_7 = '#ff0000';
 /** The nearest legal red; the paint shop swaps Red 7™ for it. */
 export const RED_6 = '#fe0000';
@@ -119,7 +120,7 @@ const NEAPOLITAN = ['#f2a2b4', '#f6e7b4', '#7a4b2f'];
 const OCTARINE = Array.from({ length: 13 }, (_, i) => mix('#c8ff3c', '#9b4bff', Math.sin((i / 13) * Math.PI)));
 const RAIN = ['#d8ffd0', '#5ee35e', '#2a9d3a', '#123f1a'];
 // The galaxy map's NAVICOMPUTER title: this gradient, 300% wide, drifting one full loop every 69 s
-const NAVI = ['#8332ac', '#f679e5', '#41ead4', '#3633ff', '#ff90e0', '#8332ac'];
+const NAVI = [BOARD_APPROVED_VIOLET, '#f679e5', '#41ead4', '#3633ff', '#ff90e0', BOARD_APPROVED_VIOLET];
 const NAVI_SPAN = 3 * 10;
 const NAVI_LOOP = 69;
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];

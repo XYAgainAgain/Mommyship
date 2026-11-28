@@ -200,6 +200,7 @@ body:has(.osminok-ocean) .md-footer-meta::before {
 
 /* Color overrides: turquoise/cerulean light, purple/pink dark */
 :root {
+  --board-approved-violet: #8332ac;
   --md-primary-fg-color: #41ead4;
   --md-primary-bg-color: #fff;
   --md-accent-fg-color: #0075a2;
@@ -224,11 +225,11 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   --md-default-fg-color--light: rgba(255, 250, 255, 0.35);
   --md-default-fg-color--lighter: rgba(255, 250, 255, 0.32);
   --md-default-fg-color--lightest: rgba(255, 250, 255, 0.12);
-  --md-primary-fg-color: #8332ac;
+  --md-primary-fg-color: var(--board-approved-violet);
   --md-primary-bg-color: #fffaff;
   --md-accent-fg-color: #F679E5;
   --md-code-bg-color: #1a1a2e;
-  --md-typeset-a-color: #8332ac;
+  --md-typeset-a-color: var(--board-approved-violet);
 }
 
 .md-typeset a:hover {
@@ -294,7 +295,7 @@ body,
 }
 
 [data-md-color-scheme="slate"] .md-header {
-  background-color: #8332ac;
+  background-color: var(--board-approved-violet);
 }
 
 .text-size-rocker {
@@ -709,7 +710,7 @@ body:has(.section-landing) {
 }
 
 [data-md-color-scheme="slate"] .homepage-hero a {
-  color: #8332ac;
+  color: var(--board-approved-violet);
 }
 
 [data-md-color-scheme="slate"] .homepage-hero a:hover {

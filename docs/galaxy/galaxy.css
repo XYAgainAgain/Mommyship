@@ -19,7 +19,8 @@
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
 :root {
-  --gx-primary: #8332ac;
+  --board-approved-violet: #8332ac;
+  --gx-primary: var(--board-approved-violet);
   --gx-accent: #F679E5;
   --gx-text: #fffaff;
   --gx-bg: #0d0d1a;
@@ -914,7 +915,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 /* Shared nebula gradient text style for panel headers */
 .gx-nebula-text {
-  background: linear-gradient(90deg, #8332ac, #F679E5, #41ead4, #3633ff, #FF90E0, #8332ac);
+  background: linear-gradient(90deg, var(--board-approved-violet), #F679E5, #41ead4, #3633ff, #FF90E0, var(--board-approved-violet));
   background-size: 300% 100%;
   -webkit-background-clip: text;
   background-clip: text;

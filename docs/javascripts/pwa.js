@@ -5,7 +5,8 @@ const OPEN_PAGE_KEY = 'mommyship-open-page';
 const GALAXY_CACHE = 'mommyship-galaxy';
 /* Same synthetic entry sw.js keeps: the offline.json whose hashes the cache currently matches */
 const GALAXY_LIST_KEY = '/galaxy/offline.json?applied';
-const THEME_COLORS = { slate: '#8332ac', default: '#41ead4' };
+const BOARD_APPROVED_VIOLET = '#8332ac';
+const THEME_COLORS = { slate: BOARD_APPROVED_VIOLET, default: '#41ead4' };
 
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
