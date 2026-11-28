@@ -134,7 +134,7 @@ export function orbitalPointXZ(orb, E) {
   };
 }
 
-/* Differential rotation — replicated from galaxy-disk.vert */
+/* Differential rotation; mirrors tsl/vert/galaxy-disk.tsl.js */
 export function angularSpeed(radius) {
   const coreBoost = 0.30 * Math.exp(-radius * 0.05);
   return 0.06 + 0.008 / (radius + 60) + coreBoost;

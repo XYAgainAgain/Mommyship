@@ -87,6 +87,8 @@ const isGalaxyStatic = (path) => (path.startsWith('/galaxy/') && !isAudio(path))
 const isGalaxyCode = (path) => path.startsWith('/galaxy/') && /\.(js|css|json)$/.test(path);
 /* The site's own scripts and styles aren't hashed; serving them stale would pair new pages with old code */
 const isSiteCode = (path) => path.startsWith('/javascripts/') || path.startsWith('/stylesheets/') || path.startsWith('/cuckblox/');
+/* Copy as Markdown and llms.txt must match the live pages */
+const isPageText = (path) => /\.(md|txt)$/.test(path);
 const isImmutable = (path) => path.startsWith('/assets/javascripts/') || path.startsWith('/assets/stylesheets/')
   || path.startsWith('/assets/fonts/') || path.startsWith('/assets/icons/');
 
@@ -103,7 +105,7 @@ self.addEventListener('fetch', (event) => {
   if (isHTML(req, path)) { event.respondWith(networkFirst(event, SHELL_CACHE, true)); return; }
   if (isGalaxyCode(path)) { event.respondWith(networkFirst(event, GALAXY_CACHE, false)); return; }
   if (isGalaxyStatic(path)) { event.respondWith(cacheFirst(event, GALAXY_CACHE)); return; }
-  if (isSiteCode(path)) { event.respondWith(networkFirst(event, SHELL_CACHE, false)); return; }
+  if (isSiteCode(path) || isPageText(path)) { event.respondWith(networkFirst(event, SHELL_CACHE, false)); return; }
   if (isImmutable(path)) { event.respondWith(cacheFirst(event, SHELL_CACHE)); return; }
   event.respondWith(staleWhileRevalidate(event, RUNTIME_CACHE));
 });

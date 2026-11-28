@@ -63,6 +63,9 @@ def shell_files(site: Path):
                 continue
         if rel.name == 'index.html' or rel.suffix == '.html':
             out.append(url_for(site, p))
+        # Copy as Markdown reads each page's index.md, so precache them for offline use
+        elif rel.name == 'index.md':
+            out.append(url_for(site, p))
         elif rel.parts[0] == 'assets' and 'images' in rel.parts:
             if p.suffix in SHELL_IMAGE_SUFFIXES or p.suffix == '.svg':
                 out.append(url_for(site, p))

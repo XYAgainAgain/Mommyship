@@ -45,6 +45,7 @@ features = [
   "search.highlight",
   "search.share",
   "content.tooltips",
+  "content.action.copy",
 ]
 
 [project.theme.icon]
@@ -95,4 +96,34 @@ targets.include = [
   "players-survival-guide/*",
   "shipbreakers-toolkit/*",
   "dave-pilot-manual.md",
+]
+
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+
+[project.plugins.llmstxt.sections]
+"Mommyship" = ["index.md"]
+"Player's Survival Guide" = [
+  "players-survival-guide/index.md",
+  "players-survival-guide/making-your-character.md",
+  "players-survival-guide/how-to-play.md",
+  "players-survival-guide/civilization.md",
+  "players-survival-guide/gear.md",
+  "players-survival-guide/quick-guide.md",
+]
+"Shipbreaker's Toolkit" = [
+  "shipbreakers-toolkit/index.md",
+  "shipbreakers-toolkit/ships-and-space-travel.md",
+  "shipbreakers-toolkit/space-travel.md",
+  "shipbreakers-toolkit/operating-costs.md",
+  "shipbreakers-toolkit/ship-quick-guide.md",
+]
+"D.A.V.E. Pilot Manual" = ["dave-pilot-manual.md"]
+"Osminok" = [
+  "osminok/index.md",
+  "osminok/osminok-system.md",
+  "osminok/osminoki.md",
+  "osminok/ecology.md",
+  "osminok/teuthidan-faith.md",
+  "osminok/dive.md",
 ]

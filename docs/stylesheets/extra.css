@@ -593,7 +593,8 @@ body:has(.homepage-hero) .md-content__inner {
   display: contents;
 }
 
-body:has(.homepage-hero) .md-footer {
+body:has(.homepage-hero) .md-footer,
+body:has(.homepage-hero) .md-content__button {
   display: none;
 }
 

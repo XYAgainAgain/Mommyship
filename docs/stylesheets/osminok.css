@@ -79,6 +79,10 @@ body:has(.osminok-ocean) .md-footer-nav {
   background: transparent !important;
 }
 
+body:has(.osminok-dive, .osminok-landing) .md-content__button {
+  display: none;
+}
+
 body:has(.osminok-ocean) .md-header__topic .md-ellipsis {
   font-family: "Gabriela", "Capriola", serif;
   -webkit-text-stroke: 0;
