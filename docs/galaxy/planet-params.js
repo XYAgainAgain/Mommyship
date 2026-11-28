@@ -2,9 +2,10 @@
    Shared by planet-bake.js and planet-detail.js for visual consistency.
    Every returned field maps 1:1 to a shader uniform and is overridable via body.visual. */
 
-import { createRng } from './rng.js';
+import { createRng, hashString } from './rng.js';
+import { PLANET_SUBTYPES } from './planet-subtypes.js';
 
-const MODE_MAP = { rocky: 0, barren: 1, gas: 2, ocean: 3, ice: 4, volcanic: 5, crystalline: 6, fungal: 7 };
+const MODE_MAP = Object.fromEntries(PLANET_SUBTYPES.map(s => [s.name, s.mode]));
 
 const SIZE_SCALE = {
   XXXS: 0.3, XXS: 0.5, XS: 0.7, S: 0.85, M: 1.0, L: 1.3, XL: 1.6, XXL: 2.0, XXXL: 3.0,
@@ -17,13 +18,7 @@ const ZONE_WEIGHTS = {
   outer:     [0.05, 0.15, 0.35, 0.05, 0.25, 0.05, 0.05, 0.05],
 };
 const MOON_WEIGHTS =   [0.10, 0.40, 0.00, 0.05, 0.30, 0.05, 0.05, 0.05];
-const SUBTYPE_NAMES = ['rocky', 'barren', 'gas', 'ocean', 'ice', 'volcanic', 'crystalline', 'fungal'];
-
-function hashString(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-  return h;
-}
+const SUBTYPE_NAMES = PLANET_SUBTYPES.map(s => s.name);
 
 /* Walk parentId chain to the ancestor star */
 function findParentStar(bodyId, bodies) {

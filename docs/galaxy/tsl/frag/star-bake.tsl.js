@@ -1,6 +1,6 @@
 // Three.js Transpiler r183
 
-import { abs, add, clamp, float, Fn, fract, length, mix, mul, smoothstep, sub, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
+import { add, float, Fn, fract, mix, smoothstep, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
 
 const vUv = varyingProperty( 'vec2', 'vUv' );
 
@@ -14,9 +14,9 @@ export const uSize = uniform( float( 0 ) );
 export const uSlopeness = uniform( float( 0 ) );
 export const uEmissive = uniform( float( 0 ) );
 
-import { uvToSphere, fbm, fbmd, fbmO, blackbodyRGB } from '../glsl/noise-common.tsl.js';
+import { uvToSphere, fbm, fbmd, blackbodyRGB } from '../glsl/noise-common.tsl.js';
 /* Shared knobs so bake constants can never drift from detail (bake samples them at load) */
-import { uSupergranuleScale, uFilamentStrength, uLaneStrength } from './star-detail.tsl.js';
+import { uSupergranuleScale, uFilamentStrength, uLaneStrength, starSurfaceFactors } from './star-detail.tsl.js';
 
 export const main = /*@__PURE__*/ Fn( () => {
 
@@ -40,25 +40,12 @@ export const main = /*@__PURE__*/ Fn( () => {
 	const r = vec3( rx.toVar(), ry, rz );
 	const f = fbmd( pFine.add( r.mul( 0.6 ) ).add( vec3( s.mul( 0.41 ).add( 2.3 ) ) ), uSlopeness ).x;
 
-	/* tempFactor block MUST stay term-for-term identical to star-detail.tsl.js
-	   (this is its time-0, gate-0 twin) or the LOD crossfade pops */
-	const superg = fbmO( pCell.add( vec3( s.mul( 1.61 ).add( 11.8 ), s.mul( 0.47 ).add( 3.9 ), s.mul( 2.23 ).add( 7.2 ) ) ), uSlopeness, float( 3.0 ) );
-	const ridge = sub( 1.0, abs( fbm( pFine.mul( 0.55 ).add( vec3( s.mul( 0.93 ).add( 9.4 ), s.mul( 1.29 ).add( 5.6 ), s.mul( 0.71 ).add( 3.3 ) ) ), uSlopeness ).mul( 2.0 ) ) );
-	const filament = smoothstep( 0.78, 0.97, ridge ).mul( uFilamentStrength );
-	const cellEdge = length( q ).mul( uSpotAmp );
-	const lane = smoothstep( 0.85, 1.5, cellEdge ).mul( uLaneStrength );
-	const spotN = fbmO( spherePos.mul( 1.4 ).add( vec3( s.mul( 2.77 ).add( 1.9 ), s.mul( 1.03 ).add( 8.5 ), s.mul( 0.31 ).add( 4.4 ) ) ), uSlopeness, float( 3.0 ) );
-	const spotThresh = sub( 0.52, uSpotAmp.mul( 0.05 ) );
-	const umbra = smoothstep( spotThresh, spotThresh.add( 0.05 ), spotN );
-	const penumbra = smoothstep( spotThresh.sub( 0.08 ), spotThresh.add( 0.03 ), spotN );
-	const spotMask = umbra.mul( 0.65 ).add( penumbra.mul( 0.35 ) );
-
-	const base = clamp( f.mul( 1.2 ).add( 0.5 ), 0.0, 1.0 );
-	const brightPatch = clamp( r.x.mul( 0.6 ).add( 0.5 ), 0.0, 1.0 );
-	const tempFactor = clamp( base.sub( cellEdge.mul( 0.8 ) ).add( brightPatch.mul( 0.4 ) ).sub( 0.15 )
-		.add( superg.mul( 0.55 ) ).add( lane ).sub( filament ).sub( spotMask.mul( 0.5 ) ), 0.0, 1.0 ).toVar();
-	tempFactor.assign( tempFactor.mul( tempFactor ).mul( sub( 3.0, mul( 2.0, tempFactor ) ) ) );
-	const darken = sub( 1.0, filament.mul( 0.75 ) ).mul( sub( 1.0, spotMask.mul( 0.9 ) ) );
+	const factors = starSurfaceFactors(
+		spherePos, pFine, pCell, vec3( 0.0 ), s, q, r.x, f,
+		uSlopeness, uSpotAmp, uFilamentStrength, uLaneStrength
+	).toVar();
+	const tempFactor = factors.x;
+	const darken = factors.y;
 
 	const kelvin = mix( uLowTemp, uHighTemp, tempFactor );
 	const surfaceColor = blackbodyRGB( kelvin ).toVar();

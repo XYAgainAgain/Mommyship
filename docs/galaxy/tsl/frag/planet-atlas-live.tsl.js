@@ -6,7 +6,7 @@ import { uvToSphere } from '../glsl/noise-common.tsl.js';
 import { uAtlas } from './planet-atlas.tsl.js';
 import {
 	renderRocky, renderBarren, renderGas, renderOcean,
-	renderIce, renderVolcanic, renderCrystalline, renderFungal,
+	renderIce, renderVolcanic, renderCrystalline, renderFungal, uTime,
 } from './planet-detail.tsl.js';
 
 /* Live atlas: evaluates the SAME render functions as the detail mesh, per-fragment,
@@ -40,63 +40,63 @@ export const main = /*@__PURE__*/ Fn( () => {
 	const baked = uAtlas.sample( vUv ).depth( int( vLayer.add( 0.5 ) ) ).rgb;
 	const surfaceColor = baked.toVar();
 
-	/* Layout must mirror buildParamTexture() in planet-bake.js */
-	const layerI = int( vLayer.add( 0.5 ) );
-	const t0 = uParamTex.sample( ivec2( int( 0 ), layerI ) );
-	const t1 = uParamTex.sample( ivec2( int( 1 ), layerI ) );
-	const t2 = uParamTex.sample( ivec2( int( 2 ), layerI ) );
-	const t3 = uParamTex.sample( ivec2( int( 3 ), layerI ) );
-	const t4 = uParamTex.sample( ivec2( int( 4 ), layerI ) );
-	const t5 = uParamTex.sample( ivec2( int( 5 ), layerI ) );
-	const t6 = uParamTex.sample( ivec2( int( 6 ), layerI ) );
-	const t7 = uParamTex.sample( ivec2( int( 7 ), layerI ) );
-
-	const seed = t0.x;
-	const mode = int( round( t0.y ) );
-	const slopeness = t0.z;
-	const oceanLevel = t0.w;
-	const temperature = t1.x;
-	const craterDensity = t1.y;
-	const moistureOffset = t1.z;
-	const biomeCount = t1.w;
-	const baseColor1 = t2.xyz;
-	const warpStrength = t2.w;
-	const baseColor2 = t3.xyz;
-	const stormSize = t3.w;
-	const baseColor3 = t4.xyz;
-	const bandCount = t4.w;
-	const subsurfaceColor = t5.xyz;
-	const crackScale = t5.w;
-	const emissiveColor = t6.xyz;
-	const emissiveIntensity = t6.w;
-	const bulbosity = t7.x;
-	const crystalMetric = int( round( t7.y ) );
-	const terrainType = int( round( t7.z ) );
-	const crackPattern = int( round( t7.w ) );
-
 	/* Live eval only inside the fade band — same sphere domain as the bake (geometry
 	   UVs, seam-free), dissolving from the baked look into the detail-matching one */
 	If( vDetailFade.greaterThan( 0.001 ), () => {
+		/* Layout must mirror buildParamTexture() in planet-bake.js */
+		const layerI = int( vLayer.add( 0.5 ) );
+		const t0 = uParamTex.sample( ivec2( int( 0 ), layerI ) );
+		const t1 = uParamTex.sample( ivec2( int( 1 ), layerI ) );
+		const t2 = uParamTex.sample( ivec2( int( 2 ), layerI ) );
+		const t3 = uParamTex.sample( ivec2( int( 3 ), layerI ) );
+		const t4 = uParamTex.sample( ivec2( int( 4 ), layerI ) );
+		const t5 = uParamTex.sample( ivec2( int( 5 ), layerI ) );
+		const t6 = uParamTex.sample( ivec2( int( 6 ), layerI ) );
+		const t7 = uParamTex.sample( ivec2( int( 7 ), layerI ) );
+
+		const seed = t0.x;
+		const mode = int( round( t0.y ) );
+		const slopeness = t0.z;
+		const oceanLevel = t0.w;
+		const temperature = t1.x;
+		const craterDensity = t1.y;
+		const moistureOffset = t1.z;
+		const biomeCount = t1.w;
+		const baseColor1 = t2.xyz;
+		const warpStrength = t2.w;
+		const baseColor2 = t3.xyz;
+		const stormSize = t3.w;
+		const baseColor3 = t4.xyz;
+		const bandCount = t4.w;
+		const subsurfaceColor = t5.xyz;
+		const crackScale = t5.w;
+		const emissiveColor = t6.xyz;
+		const emissiveIntensity = t6.w;
+		const bulbosity = t7.x;
+		const crystalMetric = int( round( t7.y ) );
+		const terrainType = int( round( t7.z ) );
+		const crackPattern = int( round( t7.w ) );
+
 		const sp = uvToSphere( vUv );
 		const s = fract( seed.mul( 0.00000013 ) ).mul( 100.0 );
 		const live = vec3( 0.5 ).toVar();
 
 		If( mode.equal( int( 0 ) ), () => {
-			live.assign( renderRocky( sp, s, slopeness, temperature, moistureOffset, biomeCount, baseColor1, baseColor2, baseColor3, subsurfaceColor, oceanLevel, warpStrength, uQuality, terrainType ).xyz );
+			live.assign( renderRocky( sp, s, slopeness, temperature, moistureOffset, biomeCount, baseColor1, baseColor2, baseColor3, subsurfaceColor, oceanLevel, warpStrength, uQuality, terrainType, uTime ).color );
 		} ).ElseIf( mode.equal( int( 1 ) ), () => {
-			live.assign( renderBarren( sp, s, slopeness, baseColor1, baseColor2, uQuality, terrainType ).xyz );
+			live.assign( renderBarren( sp, s, slopeness, baseColor1, baseColor2, uQuality, terrainType ).color );
 		} ).ElseIf( mode.equal( int( 2 ) ), () => {
-			live.assign( renderGas( sp, s, warpStrength, stormSize, bandCount, baseColor1, baseColor2, baseColor3, uQuality ).xyz );
+			live.assign( renderGas( sp, s, warpStrength, stormSize, bandCount, baseColor1, baseColor2, baseColor3, uQuality ).color );
 		} ).ElseIf( mode.equal( int( 3 ) ), () => {
-			live.assign( renderOcean( sp, s, slopeness, oceanLevel, warpStrength, baseColor1, baseColor2, baseColor3, temperature, uQuality ).xyz );
+			live.assign( renderOcean( sp, s, slopeness, oceanLevel, warpStrength, baseColor1, baseColor2, baseColor3, temperature, uQuality, uTime ).color );
 		} ).ElseIf( mode.equal( int( 4 ) ), () => {
-			live.assign( renderIce( sp, s, crackScale, baseColor1, baseColor2, baseColor3, slopeness, subsurfaceColor, uQuality, terrainType ).xyz );
+			live.assign( renderIce( sp, s, crackScale, baseColor1, baseColor2, baseColor3, slopeness, subsurfaceColor, uQuality, terrainType ).color );
 		} ).ElseIf( mode.equal( int( 5 ) ), () => {
-			live.assign( renderVolcanic( sp, s, crackScale, craterDensity, baseColor1, baseColor2, baseColor3, temperature, slopeness, emissiveColor, emissiveIntensity, uQuality, terrainType, crackPattern ).xyz );
+			live.assign( renderVolcanic( sp, s, crackScale, craterDensity, baseColor1, baseColor2, baseColor3, temperature, slopeness, emissiveColor, emissiveIntensity, uQuality, terrainType, crackPattern, uTime ).color );
 		} ).ElseIf( mode.equal( int( 6 ) ), () => {
-			live.assign( renderCrystalline( sp, s, crackScale, crystalMetric, baseColor1, baseColor2, baseColor3, bulbosity, subsurfaceColor, uQuality ).xyz );
+			live.assign( renderCrystalline( sp, s, crackScale, crystalMetric, baseColor1, baseColor2, baseColor3, bulbosity, subsurfaceColor, uQuality ).color );
 		} ).Else( () => {
-			live.assign( renderFungal( sp, s, warpStrength, slopeness, baseColor1, baseColor2, baseColor3, subsurfaceColor, crackScale, uQuality ).xyz );
+			live.assign( renderFungal( sp, s, warpStrength, slopeness, baseColor1, baseColor2, baseColor3, subsurfaceColor, crackScale, uQuality, uTime ).color );
 		} );
 
 		surfaceColor.assign( mix( baked, live, smoothstep( 0.0, 0.35, vDetailFade ) ) );

@@ -1,6 +1,7 @@
 // Three.js Transpiler r183
 
-import { abs, add, cos, dot, float, floor, Fn, fract, Loop, max, mix, mul, negate, pow, sin, smoothstep, sub, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, add, cos, float, floor, Fn, fract, Loop, max, mix, mul, negate, pow, sin, smoothstep, sub, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
+import { gnoise } from '../glsl/noise-common.tsl.js';
 
 const vUv = varyingProperty( 'vec2', 'vUv' );
 
@@ -8,25 +9,6 @@ const vUv = varyingProperty( 'vec2', 'vUv' );
 export const uTime = uniform( float( 0 ) );
 
 /* Per-instance uniforms accepted as parameters */
-
-export const hash33 = /*@__PURE__*/ Fn( ( [ p_immutable ] ) => {
-
-	const p = p_immutable.toVar();
-	p.assign( vec3( dot( p, vec3( 127.1, 311.7, 74.7 ) ), dot( p, vec3( 269.5, 183.3, 246.1 ) ), dot( p, vec3( 113.5, 271.9, 124.6 ) ) ) );
-
-	return fract( sin( p ).mul( 43758.5453 ) ).mul( 2.0 ).sub( 1.0 );
-
-} );
-
-export const gnoise = /*@__PURE__*/ Fn( ( [ p ] ) => {
-
-	const i = floor( p );
-	const f = fract( p );
-	const u = f.mul( f ).mul( sub( 3.0, mul( 2.0, f ) ) );
-
-	return mix( mix( mix( dot( hash33( i ), f ), dot( hash33( i.add( vec3( 1, 0, 0 ) ) ), f.sub( vec3( 1, 0, 0 ) ) ), u.x ), mix( dot( hash33( i.add( vec3( 0, 1, 0 ) ) ), f.sub( vec3( 0, 1, 0 ) ) ), dot( hash33( i.add( vec3( 1, 1, 0 ) ) ), f.sub( vec3( 1, 1, 0 ) ) ), u.x ), u.y ), mix( mix( dot( hash33( i.add( vec3( 0, 0, 1 ) ) ), f.sub( vec3( 0, 0, 1 ) ) ), dot( hash33( i.add( vec3( 1, 0, 1 ) ) ), f.sub( vec3( 1, 0, 1 ) ) ), u.x ), mix( dot( hash33( i.add( vec3( 0, 1, 1 ) ) ), f.sub( vec3( 0, 1, 1 ) ) ), dot( hash33( i.add( vec3( 1, 1, 1 ) ) ), f.sub( vec3( 1, 1, 1 ) ) ), u.x ), u.y ), u.z );
-
-} );
 
 export const fbm3 = /*@__PURE__*/ Fn( ( [ p_immutable ] ) => {
 
@@ -43,7 +25,7 @@ export const fbm3 = /*@__PURE__*/ Fn( ( [ p_immutable ] ) => {
 
 	return v;
 
-} );
+}, { p: 'vec3', return: 'float' } );
 
 export const main = /*@__PURE__*/ Fn( ( [ uSeed, uColor, uIntensity ] ) => {
 

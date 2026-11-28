@@ -17,30 +17,6 @@ import {
 	cellNoise3D, cellNoise3DDelta, crystals3D, crystals3DDelta
 } from '../glsl/noise-common.tsl.js';
 
-/* Inline noise-common copies removed — now imported from ../glsl/noise-common.tsl.js */
-
-/* Captured by render functions for normal perturbation */
-
-const gDetailDerivs = vec3( 0.0 ).toVar();
-
-/* Gas: 0 = belt (dark, descending air), 1 = zone (bright, rising air with clouds) */
-
-const gGasBandValue = float( 0.5 ).toVar();
-
-/* Set by ocean-bearing render functions for specular masking in main() */
-
-const gOceanMask = float( 0.0 ).toVar();
-const gWaveHeight = float( 0.0 ).toVar();
-const gIceCrackMask = float( 0.0 ).toVar();
-const gVolcanicCrackMask = float( 0.0 ).toVar();
-const gFungalVeinMask = float( 0.0 ).toVar();
-const gFungalGlowMask = float( 0.0 ).toVar();
-const gCrystalEdgeMask = float( 0.0 ).toVar();
-const gCrystalGlowMask = float( 0.0 ).toVar();
-const gBiomeRoughness = float( - 1.0 ).toVar();
-
-/* -1 = not set, use uRoughness */
-
 export const flowWarp = /*@__PURE__*/ Fn( ( [ p, s, strength ] ) => {
 
 	const n1 = fbm( p.mul( 1.5 ).add( vec3( s.mul( 0.37 ), s.mul( 1.13 ), s.mul( 0.61 ) ) ), 0.3 );
@@ -51,12 +27,12 @@ export const flowWarp = /*@__PURE__*/ Fn( ( [ p, s, strength ] ) => {
 
 	return p.add( offset.mul( strength ) );
 
-} );
+}, { p: 'vec3', s: 'float', strength: 'float', return: 'vec3' } );
 
-/* 6 Gerstner waves — mirrors bake version but with uTime-animated phase.
+/* 6 Gerstner waves — mirrors bake version but with a time-animated phase.
    Dispersion-correct: big waves scroll slowly, small waves fast (speed ~ sqrt(freq)). */
 
-export const gerstnerField = /*@__PURE__*/ Fn( ( [ sp, s, roughness ] ) => {
+export const gerstnerField = /*@__PURE__*/ Fn( ( [ sp, s, roughness, time ] ) => {
 
 	const warpOffset = gnoised( sp.mul( 4.0 ).add( vec3( s.mul( 0.7 ) ) ) ).yzw;
 	const warpedSp = normalize( sp.add( warpOffset.mul( 0.07 ).mul( roughness ) ) );
@@ -74,7 +50,7 @@ export const gerstnerField = /*@__PURE__*/ Fn( ( [ sp, s, roughness ] ) => {
 		const amp = roughness.mul( ampMod ).mul( 0.35 ).div( add( 1.0, fi.mul( 0.6 ) ) );
 		const steep = add( 0.3, fract( s.mul( add( 0.619, fi.mul( 0.043 ) ) ) ).mul( 0.5 ) );
 		const phaseNoise = gnoised( sp.mul( add( 6.0, fi.mul( 4.0 ) ) ).add( vec3( s.mul( add( 0.5, fi.mul( 0.2 ) ) ) ) ) ).x.mul( 5.5 );
-		const phase = fract( s.mul( add( 0.773, fi.mul( 0.089 ) ) ) ).mul( 6.2832 ).add( phaseNoise ).add( uTime.mul( sqrt( freq ) ).mul( 0.4 ) );
+		const phase = fract( s.mul( add( 0.773, fi.mul( 0.089 ) ) ) ).mul( 6.2832 ).add( phaseNoise ).add( time.mul( sqrt( freq ) ).mul( 0.4 ) );
 		const w = gerstnerWave( warpedSp, dir, freq, amp, steep, phase );
 		totalH.addAssign( w.x );
 		totalD.addAssign( w.yzw );
@@ -83,16 +59,12 @@ export const gerstnerField = /*@__PURE__*/ Fn( ( [ sp, s, roughness ] ) => {
 
 	return vec4( totalH, totalD.x, totalD.y, totalD.z );
 
-} );
+}, { sp: 'vec3', s: 'float', roughness: 'float', time: 'float', return: 'vec4' } );
 
-/* Shared ocean surface — Gerstner analytic derivatives, sets gDetailDerivs + gWaveHeight */
+export function oceanSurface( sp, s, depth, roughness, uBaseColor1, time ) {
 
-export const oceanSurface = /*@__PURE__*/ Fn( ( [ sp, s, depth, roughness, uBaseColor1 ] ) => {
-
-	const gw = gerstnerField( sp, s, roughness );
+	const gw = gerstnerField( sp, s, roughness, time );
 	const waves = gw.x;
-	gWaveHeight.assign( waves );
-	gDetailDerivs.assign( gw.yzw );
 	const shallow = uBaseColor1.mul( 1.1 ).add( vec3( 0.02, 0.04, 0.03 ) );
 	const mid = uBaseColor1.mul( 0.65 );
 	const deep = uBaseColor1.mul( 0.3 );
@@ -107,20 +79,24 @@ export const oceanSurface = /*@__PURE__*/ Fn( ( [ sp, s, depth, roughness, uBase
 	const polarTint = mix( uBaseColor1, vec3( 0.5, 0.6, 0.7 ), 0.4 );
 	surfaceColor.assign( mix( surfaceColor, polarTint, smoothstep( 0.0, 0.7, lat ).mul( 0.25 ) ) );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs: gw.yzw };
 
-} );
+}
 
-export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature, uMoistureOffset, uBiomeCount, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uOceanLevel, uWarpStrength, uQ, uTerrainType ] ) => {
+/* render* outputs are .toVar()s at their write position: a bare expression is emitted at first use and would read later reassignments */
+
+export function renderRocky( sp, s, uSlopeness, uTemperature, uMoistureOffset, uBiomeCount, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uOceanLevel, uWarpStrength, uQ, uTerrainType, time ) {
 
 	const octD = mix( 2.0, 4.0, uQ );
+	const octLo = int( round( mix( 2.0, 3.0, uQ ) ) );
+	const octHi = int( round( mix( 2.0, 4.0, uQ ) ) );
 	const lat = abs( sp.y );
 
 	/* Continent shapes — drives height for ocean/biome selection only.
 	     Derivatives kept low so per-biome normals dominate surface texture. */
 
 	const hd = terrainHeightMixed( sp.mul( 3.5 ).add( vec3( s ) ), uSlopeness, octD, uTerrainType );
-	gDetailDerivs.assign( hd.yzw.mul( 0.15 ) );
+	const derivs = hd.yzw.mul( 0.15 ).toVar();
 	const height = hd.x.mul( 0.5 ).add( 0.5 );
 	const t = float( 0.02 );
 
@@ -223,7 +199,7 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 	If( iceW.greaterThan( 0.01 ), () => {
 
-		const crack = ridgedFbm( sp.mul( 8.0 ).add( vec3( s.mul( 2.3 ) ) ), 3.5, 2.1, int( round( mix( 2.0, 3.0, uQ ) ) ) );
+		const crack = ridgedFbm( sp.mul( 8.0 ).add( vec3( s.mul( 2.3 ) ) ), 3.5, 2.1, octLo );
 		const iceHd = fbmdO( sp.mul( 4.0 ).add( vec3( s.mul( 2.3 ) ) ), 0.4, octD );
 		const iceBase = mix( vec3( 0.92, 0.94, 0.98 ), uSubsurfaceColor, 0.10 );
 		biomeColor.addAssign( iceW.mul( mix( iceBase, uSubsurfaceColor.mul( 0.4 ).add( vec3( 0.15 ) ), smoothstep( 0.5, 0.8, crack ) ) ) );
@@ -248,7 +224,7 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 	If( borealW.greaterThan( 0.01 ), () => {
 
-		const trees = ridgedFbm( sp.mul( 5.0 ).add( vec3( s.mul( 1.1 ) ) ), 2.5, 2.0, int( round( mix( 2.0, 3.0, uQ ) ) ) );
+		const trees = ridgedFbm( sp.mul( 5.0 ).add( vec3( s.mul( 1.1 ) ) ), 2.5, 2.0, octLo );
 		const borHd = fbmdO( sp.mul( 5.0 ).add( vec3( s.mul( 1.1 ) ) ), 0.8, octD );
 		const canopy = smoothstep( 0.35, 0.65, trees );
 		const dark = col2.mul( 0.20 );
@@ -292,7 +268,7 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 		const duneP = sp.mul( vec3( 3.0, 12.0, 3.0 ) ).add( vec3( s.mul( 0.9 ) ) );
 		const duneWarp = gnoised( duneP.mul( 0.4 ).add( vec3( s.mul( 0.3 ) ) ) ).yzw.mul( 0.6 );
-		const dunes = ridgedFbm( duneP.add( duneWarp ), 3.0, 2.0, int( round( mix( 2.0, 3.0, uQ ) ) ) );
+		const dunes = ridgedFbm( duneP.add( duneWarp ), 3.0, 2.0, octLo );
 		const duneHd = fbmdO( duneP.mul( 0.7 ), 0.6, octD );
 		const ridge = colWarm.mul( 1.3 ).add( vec3( 0.12, 0.08, 0.0 ) );
 		const trough = colWarm.mul( 0.65 ).add( vec3( 0.02 ) );
@@ -307,7 +283,7 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 		const mesaP = sp.mul( 4.0 ).add( vec3( s.mul( 1.5 ) ) );
 		const mesaWarp = gnoised( mesaP.mul( 0.4 ).add( vec3( s.mul( 0.3 ) ) ) ).yzw.mul( 0.6 );
-		const mesa = ridgedFbm( mesaP.add( mesaWarp ), 3.5, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).toVar();
+		const mesa = ridgedFbm( mesaP.add( mesaWarp ), 3.5, 2.2, octHi ).toVar();
 		mesa.assign( pow( max( 0.0, sub( 1.0, abs( mesa.sub( 0.5 ) ).mul( 2.0 ) ) ), 5.0 ) );
 		const mesaHd = fbmdO( sp.mul( 5.0 ).add( vec3( s.mul( 1.5 ) ) ), 1.2, octD );
 		const plateau = colGrey.mul( 0.9 ).add( colWarm.mul( 0.2 ) );
@@ -323,7 +299,7 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 		const junP = sp.mul( 7.0 ).add( vec3( s.mul( 2.1 ) ) );
 		const junWarp = gnoised( junP.mul( 0.3 ).add( vec3( s.mul( 0.8 ) ) ) ).yzw.mul( 0.8 );
-		const canopy = ridgedFbm( junP.add( junWarp ), 3.0, 2.1, int( round( mix( 2.0, 3.0, uQ ) ) ) );
+		const canopy = ridgedFbm( junP.add( junWarp ), 3.0, 2.1, octLo );
 		const junHd = fbmdO( junP.add( junWarp ), 0.9, octD );
 		const deep = col2.mul( 0.15 );
 		const top = col2.mul( 0.45 ).add( col1.mul( 0.06 ) );
@@ -336,7 +312,7 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 	If( mountainW.greaterThan( 0.01 ), () => {
 
-		const mtRidge = ridgedFbm( sp.mul( 6.0 ).add( vec3( s.mul( 0.7 ) ) ), 4.5, 2.1, int( round( mix( 2.0, 4.0, uQ ) ) ) );
+		const mtRidge = ridgedFbm( sp.mul( 6.0 ).add( vec3( s.mul( 0.7 ) ) ), 4.5, 2.1, octHi );
 		const mtHd = fbmdO( sp.mul( 6.0 ).add( vec3( s.mul( 0.7 ) ) ), uSlopeness.mul( 1.5 ), octD );
 		const rock = colGrey.mul( 0.55 ).add( col3.mul( 0.08 ) );
 		const peak = vec3( 0.55, 0.52, 0.48 );
@@ -348,29 +324,34 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 	} );
 
-	gDetailDerivs.addAssign( biomeDerivs );
+	derivs.addAssign( biomeDerivs );
 
 	/* Per-biome roughness */
 
-	gBiomeRoughness.assign( iceW.mul( 0.15 ).add( tundraW.mul( 0.75 ) ).add( borealW.mul( 0.65 ) ).add( tempForestW.mul( 0.55 ) ).add( grassW.mul( 0.70 ) ).add( sandDesertW.mul( 0.85 ) ).add( rockyDesertW.mul( 0.90 ) ).add( tropicalW.mul( 0.50 ) ).add( mountainW.mul( 0.80 ) ) );
+	const roughness = iceW.mul( 0.15 ).add( tundraW.mul( 0.75 ) ).add( borealW.mul( 0.65 ) ).add( tempForestW.mul( 0.55 ) ).add( grassW.mul( 0.70 ) ).add( sandDesertW.mul( 0.85 ) ).add( rockyDesertW.mul( 0.90 ) ).add( tropicalW.mul( 0.50 ) ).add( mountainW.mul( 0.80 ) ).toVar();
 	const surfaceColor = biomeColor.toVar();
 
 	/* Ocean handling — below ocean level */
 
 	const oceanMask = sub( 1.0, smoothstep( uOceanLevel.sub( t ), uOceanLevel.add( t ), height ) );
-	gOceanMask.assign( oceanMask );
+
+	/* Ice thins waterMask; the branch tests and the blend below read the un-iced oceanMask */
+
+	const waterMask = oceanMask.toVar();
 
 	If( oceanMask.greaterThan( 0.01 ), () => {
 
 		const depth = max( 0.0, uOceanLevel.sub( height ) );
 
-		/* Snapshot: oceanSurface() overwrites gDetailDerivs, so an alias would lose these */
+		/* Snapshot: derivs is overwritten with the wave derivatives next, so an alias would lose these */
 
-		const terrainDerivs = gDetailDerivs.toVar();
+		const terrainDerivs = derivs.toVar();
 
 		/* Dampen waves for rocky planets — land constrains fetch */
 
-		const oceanColor = oceanSurface( sp, s, depth, uWarpStrength.mul( 0.4 ), uBaseColor1 ).toVar();
+		const ocean = oceanSurface( sp, s, depth, uWarpStrength.mul( 0.4 ), uBaseColor1, time );
+		const oceanColor = ocean.color.toVar();
+		derivs.assign( ocean.derivs );
 
 		/* Polar ice over ocean */
 
@@ -381,9 +362,8 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 			const ic = iceBase.mul( add( 0.9, iceGrain.mul( 0.1 ) ) );
 			const iceOpacity = smoothstep( 0.3, 0.7, iceW );
 			oceanColor.assign( mix( oceanColor, ic, iceOpacity ) );
-			gOceanMask.mulAssign( sub( 1.0, iceOpacity ) );
-			gDetailDerivs.mulAssign( sub( 1.0, iceOpacity ) );
-			gWaveHeight.mulAssign( sub( 1.0, iceOpacity ) );
+			waterMask.mulAssign( sub( 1.0, iceOpacity ) );
+			derivs.mulAssign( sub( 1.0, iceOpacity ) );
 
 		} );
 
@@ -393,7 +373,7 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 		} ).Else( () => {
 
-			gDetailDerivs.assign( mix( terrainDerivs, gDetailDerivs, oceanMask ) );
+			derivs.assign( mix( terrainDerivs, derivs, oceanMask ) );
 			surfaceColor.assign( mix( surfaceColor, oceanColor, oceanMask ) );
 
 		} );
@@ -407,11 +387,11 @@ export const renderRocky = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uTemperature
 
 	} );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs, oceanMask: waterMask, unicedOceanMask: oceanMask, roughness };
 
-} );
+}
 
-export const renderBarren = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uBaseColor1, uBaseColor2, uQ, uTerrainType ] ) => {
+export function renderBarren( sp, s, uSlopeness, uBaseColor1, uBaseColor2, uQ, uTerrainType ) {
 
 	const octD = mix( 2.0, 4.0, uQ );
 	const cp = sp.add( vec3( s.mul( 0.13 ), s.mul( 0.37 ), s.mul( 0.71 ) ) );
@@ -420,24 +400,24 @@ export const renderBarren = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uBaseColor1
 	const hx = craterFbm( cp.add( vec3( eps, 0.0, 0.0 ) ) );
 	const hy = craterFbm( cp.add( vec3( 0.0, eps, 0.0 ) ) );
 	const hz = craterFbm( cp.add( vec3( 0.0, 0.0, eps ) ) );
-	gDetailDerivs.assign( vec3( hx, hy, hz ).sub( height ).div( eps ) );
+	const derivs = vec3( hx, hy, hz ).sub( height ).div( eps ).toVar();
 	const macro = terrainHeightMixed( sp.mul( 1.5 ).add( vec3( s ) ), float( 0.3 ), octD, uTerrainType ).x.mul( 0.3 );
 	height.assign( height.mul( 0.85 ).add( macro ).add( 0.08 ) );
 	const brightness = mix( 0.35, 1.0, height );
 	const surfaceColor = uBaseColor1.mul( brightness ).toVar();
 	surfaceColor.assign( mix( surfaceColor, uBaseColor2.mul( brightness ), smoothstep( 0.3, 0.7, height ).mul( 0.35 ) ) );
-	const slope = length( gDetailDerivs );
+	const slope = length( derivs );
 	surfaceColor.mulAssign( mix( 1.0, 0.5, smoothstep( 1.0, 8.0, slope.mul( uSlopeness ) ) ) );
 	const pitting = gnoised( sp.mul( 30.0 ).add( vec3( s.mul( 2.3 ) ) ) ).x;
 	surfaceColor.mulAssign( add( 0.91, pitting.mul( 0.09 ) ) );
 	const grain = gnoised( sp.mul( 80.0 ).add( vec3( s.mul( 4.1 ) ) ) ).x;
 	surfaceColor.mulAssign( add( 0.94, grain.mul( 0.06 ) ) );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs };
 
-} );
+}
 
-export const renderGas = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uStormSize, uBandCount, uBaseColor1, uBaseColor2, uBaseColor3, uQ ] ) => {
+export function renderGas( sp, s, uWarpStrength, uStormSize, uBandCount, uBaseColor1, uBaseColor2, uBaseColor3, uQ ) {
 
 	const lat = sp.y;
 	const lon = atan( sp.z, sp.x );
@@ -534,7 +514,6 @@ export const renderGas = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uStormSize,
 	const band2 = sin( warpedLat.mul( uBandCount ).mul( f2 ).mul( 3.14159265359 ).add( 1.7 ) ).mul( 0.3 );
 	const band3 = sin( warpedLat.mul( uBandCount ).mul( f3 ).mul( 3.14159265359 ).add( 3.1 ) ).mul( 0.1 );
 	const bands = band1.add( band2 ).add( band3 ).mul( 0.5 ).add( 0.5 ).toVar();
-	gGasBandValue.assign( bands );
 	const turb = fbm( vec3( sp.x.mul( 6.0 ), sp.y.mul( 0.4 ), sp.z.mul( 6.0 ) ).add( vec3( s.mul( 1.7 ) ) ), 0.3 );
 	bands.addAssign( turb.mul( add( 0.04, edgeProximity.mul( 0.12 ) ) ) );
 	const surfaceColor = mix( uBaseColor1, uBaseColor2, smoothstep( 0.2, 0.5, bands ) ).toVar();
@@ -549,7 +528,7 @@ export const renderGas = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uStormSize,
 	surfaceColor.assign( mix( surfaceColor, uBaseColor2.mul( 0.85 ), edgeProximity.mul( 0.08 ) ) );
 	const bandEdge = abs( cos( warpedLat.mul( uBandCount ).mul( 3.14159265359 ) ) );
 	surfaceColor.mulAssign( add( 0.82, bandEdge.mul( 0.18 ) ) );
-	gDetailDerivs.assign( curlN.yzw );
+	const derivs = curlN.yzw.toVar();
 	const slope = length( curlN.yzw );
 	surfaceColor.mulAssign( mix( 1.0, 0.7, smoothstep( 0.3, 1.2, slope.mul( uWarpStrength ) ) ) );
 
@@ -567,11 +546,11 @@ export const renderGas = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uStormSize,
 
 	} );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs };
 
-} );
+}
 
-export const renderOcean = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uOceanLevel, uWarpStrength, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uQ ] ) => {
+export function renderOcean( sp, s, uSlopeness, uOceanLevel, uWarpStrength, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uQ, time ) {
 
 	const octD = mix( 2.0, 4.0, uQ );
 	const p = flowWarp( sp.mul( 3.5 ), s, 0.25 );
@@ -580,8 +559,10 @@ export const renderOcean = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uOceanLevel,
 	const t = float( 0.02 );
 	const depth = max( 0.0, uOceanLevel.sub( height ) );
 	const isOcean = sub( 1.0, smoothstep( uOceanLevel.sub( t ), uOceanLevel.add( t ), height ) );
-	gOceanMask.assign( isOcean );
-	const surfaceColor = oceanSurface( sp, s, depth, uWarpStrength, uBaseColor1 ).toVar();
+	const waterMask = isOcean.toVar();
+	const ocean = oceanSurface( sp, s, depth, uWarpStrength, uBaseColor1, time );
+	const surfaceColor = ocean.color.toVar();
+	const derivs = ocean.derivs.toVar();
 
 	If( isOcean.lessThan( 0.99 ), () => {
 
@@ -590,7 +571,7 @@ export const renderOcean = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uOceanLevel,
 		const slope = length( hd.yzw );
 		landColor.mulAssign( mix( 1.0, 0.55, smoothstep( 0.25, 1.5, slope.mul( uSlopeness ) ) ) );
 		surfaceColor.assign( mix( surfaceColor, landColor, sub( 1.0, isOcean ) ) );
-		gDetailDerivs.assign( mix( gDetailDerivs, hd.yzw, sub( 1.0, isOcean ) ) );
+		derivs.assign( mix( derivs, hd.yzw, sub( 1.0, isOcean ) ) );
 
 	} );
 
@@ -609,22 +590,22 @@ export const renderOcean = /*@__PURE__*/ Fn( ( [ sp, s, uSlopeness, uOceanLevel,
 		iceColor.mulAssign( add( 0.9, iceGrain.mul( 0.1 ) ) );
 		const iceOpacity = smoothstep( 0.0, 0.3, polarIce );
 		surfaceColor.assign( mix( surfaceColor, iceColor, iceOpacity ) );
-		gOceanMask.mulAssign( sub( 1.0, iceOpacity ) );
+		waterMask.mulAssign( sub( 1.0, iceOpacity ) );
 
 		/* Kill wave derivatives under ice so bump normals don't ripple */
 
-		gDetailDerivs.mulAssign( sub( 1.0, iceOpacity ) );
-		gWaveHeight.mulAssign( sub( 1.0, iceOpacity ) );
+		derivs.mulAssign( sub( 1.0, iceOpacity ) );
 
 	} );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs, oceanMask: waterMask };
 
-} );
+}
 
-export const renderIce = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uBaseColor1, uBaseColor2, uBaseColor3, uSlopeness, uSubsurfaceColor, uQ, uTerrainType ] ) => {
+export function renderIce( sp, s, uCrackScale, uBaseColor1, uBaseColor2, uBaseColor3, uSlopeness, uSubsurfaceColor, uQ, uTerrainType ) {
 
-	const octD = mix( 2.0, 4.0, uQ );
+	const octLo = int( round( mix( 2.0, 3.0, uQ ) ) );
+	const octHi = int( round( mix( 2.0, 4.0, uQ ) ) );
 	const off = vec3( s.mul( 0.13 ), s.mul( 0.37 ), s.mul( 0.71 ) );
 
 	/* Per-seed +-30% jitter on the three lineae scales so no two ice worlds crack alike */
@@ -632,13 +613,13 @@ export const renderIce = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uBaseColor1, 
 	const fBig = add( 1.5, fract( s.mul( 0.31 ) ).sub( 0.5 ).mul( 0.9 ) );
 	const fMed = add( 3.5, fract( s.mul( 0.47 ) ).sub( 0.5 ).mul( 2.1 ) );
 	const fFine = add( 8.0, fract( s.mul( 0.67 ) ).sub( 0.5 ).mul( 4.8 ) );
-	const bigCracks = ridgedFbm( sp.mul( fBig ).add( off ), uCrackScale.mul( 0.4 ), 2.1, int( round( mix( 2.0, 3.0, uQ ) ) ) );
-	const medCracks = ridgedFbm( sp.mul( fMed ).add( off.mul( 1.7 ) ), uCrackScale.mul( 0.8 ), 2.3, int( round( mix( 2.0, 4.0, uQ ) ) ) );
-	const fineCracks = ridgedFbm( sp.mul( fFine ).add( off.mul( 2.3 ) ), uCrackScale.mul( 1.2 ), 2.0, int( round( mix( 2.0, 3.0, uQ ) ) ) );
+	const bigCracks = ridgedFbm( sp.mul( fBig ).add( off ), uCrackScale.mul( 0.4 ), 2.1, octLo );
+	const medCracks = ridgedFbm( sp.mul( fMed ).add( off.mul( 1.7 ) ), uCrackScale.mul( 0.8 ), 2.3, octHi );
+	const fineCracks = ridgedFbm( sp.mul( fFine ).add( off.mul( 2.3 ) ), uCrackScale.mul( 1.2 ), 2.0, octLo );
 	const threshVar = fbm( sp.mul( 2.0 ).add( vec3( s ) ), 0.3 ).mul( 0.08 );
 	const cracks = smoothstep( add( 0.55, threshVar ), 0.80, bigCracks ).mul( 0.6 ).add( smoothstep( 0.60, 0.82, medCracks ).mul( 0.3 ) ).add( smoothstep( 0.65, 0.85, fineCracks ).mul( 0.15 ) ).toVar();
 	cracks.assign( clamp( cracks, 0.0, 1.0 ) );
-	const height = ridgedFbm( sp.mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.35 ).add( fbm( sp.mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) ).toVar();
+	const height = ridgedFbm( sp.mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, octHi ).mul( 0.35 ).add( fbm( sp.mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) ).toVar();
 
 	/* Terrain-type knob on base height — no-op at fractal(1) */
 
@@ -647,35 +628,35 @@ export const renderIce = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uBaseColor1, 
 	height.assign( height.sub( 0.5 ).mul( hGain ).add( 0.5 ) );
 
 	const eps = float( 0.015 );
-	const hx = ridgedFbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.35 ).add( fbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) );
-	const hy = ridgedFbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.35 ).add( fbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) );
-	const hz = ridgedFbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.35 ).add( fbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) );
+	const hx = ridgedFbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, octHi ).mul( 0.35 ).add( fbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) );
+	const hy = ridgedFbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, octHi ).mul( 0.35 ).add( fbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) );
+	const hz = ridgedFbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.0, 2.2, octHi ).mul( 0.35 ).add( fbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.65 ) );
 
 	/* Offsets ride the same hGain transform as the center or the diff skews by a constant */
 
-	gDetailDerivs.assign( vec3( hx, hy, hz ).sub( 0.5 ).mul( hGain ).add( 0.5 ).sub( height ).div( eps ) );
+	const derivs = vec3( hx, hy, hz ).sub( 0.5 ).mul( hGain ).add( 0.5 ).sub( height ).div( eps ).toVar();
 	const plateVar = fbm( sp.mul( 3.0 ).add( vec3( s.mul( 3.7 ) ) ), 0.3 );
 	const surfaceColor = mix( uBaseColor1, uBaseColor2, plateVar.mul( 0.45 ).add( 0.28 ) ).toVar();
 	surfaceColor.assign( mix( surfaceColor, uBaseColor3, smoothstep( 0.4, 0.7, height ).mul( 0.25 ) ) );
 	surfaceColor.mulAssign( add( 0.85, clamp( height, 0.0, 1.0 ).mul( 0.25 ) ) );
-	const slope = length( gDetailDerivs );
+	const slope = length( derivs );
 	surfaceColor.mulAssign( mix( 1.0, 0.75, smoothstep( 0.15, 1.0, slope.mul( uSlopeness ) ) ) );
 	const crackColor = uSubsurfaceColor.mul( 0.7 );
 	surfaceColor.assign( mix( surfaceColor, crackColor, cracks ) );
-	gIceCrackMask.assign( cracks );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs, iceCrackMask: cracks };
 
-} );
+}
 
-export const renderVolcanic = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uCraterDensity, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uSlopeness, uEmissiveColor, uEmissiveIntensity, uQ, uTerrainType, uCrackPattern ] ) => {
+export function renderVolcanic( sp, s, uCrackScale, uCraterDensity, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uSlopeness, uEmissiveColor, uEmissiveIntensity, uQ, uTerrainType, uCrackPattern, time ) {
 
-	const octD = mix( 2.0, 4.0, uQ );
+	const octLo = int( round( mix( 2.0, 3.0, uQ ) ) );
+	const octHi = int( round( mix( 2.0, 4.0, uQ ) ) );
 	const off = vec3( s.mul( 0.17 ), s.mul( 0.41 ), s.mul( 0.63 ) );
 
 	/* Lava churn — warp crack coordinates so fissures ooze and shift */
 
-	const churnT = uTime.mul( 0.15 );
+	const churnT = time.mul( 0.15 );
 	const churnOff = vec3( fbm( sp.mul( 1.5 ).add( vec3( churnT, 0.0, s ) ), 0.3 ).mul( 0.12 ), 0.0, fbm( sp.mul( 1.5 ).add( vec3( s, churnT.mul( 0.7 ), 0.0 ) ), 0.3 ).mul( 0.12 ) );
 
 	/* Per-seed fissure frequency/lacunarity jitter + tectonic shear so no two hot
@@ -724,13 +705,13 @@ export const renderVolcanic = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uCraterD
 
 	} ).Else( () => {
 
-		bigFissures.assign( ridgedFbm( sheared.add( off ).add( churnOff ), freqBig, lacBig, int( round( mix( 2.0, 3.0, uQ ) ) ) ) );
-		medFissures.assign( ridgedFbm( sheared.add( off.mul( 1.5 ) ).add( churnOff ), freqMed, 2.3, int( round( mix( 2.0, 4.0, uQ ) ) ) ) );
-		fineFissures.assign( ridgedFbm( sheared.add( off.mul( 2.1 ) ), freqFine, 2.0, int( round( mix( 2.0, 3.0, uQ ) ) ) ) );
+		bigFissures.assign( ridgedFbm( sheared.add( off ).add( churnOff ), freqBig, lacBig, octLo ) );
+		medFissures.assign( ridgedFbm( sheared.add( off.mul( 1.5 ) ).add( churnOff ), freqMed, 2.3, octHi ) );
+		fineFissures.assign( ridgedFbm( sheared.add( off.mul( 2.1 ) ), freqFine, 2.0, octLo ) );
 
 	} );
 
-	const height = ridgedFbm( sp.mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.55 ).add( fbm( sp.mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) ).toVar();
+	const height = ridgedFbm( sp.mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, octHi ).mul( 0.55 ).add( fbm( sp.mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) ).toVar();
 
 	/* Terrain-type knob on base height — smooth flattens, ridged exaggerates; no-op at fractal(1) */
 
@@ -743,27 +724,37 @@ export const renderVolcanic = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uCraterD
 	const threshVar = fbm( sp.mul( 2.0 ).add( vec3( s.mul( 0.7 ) ) ), 0.3 ).mul( 0.06 );
 	const cracks = smoothstep( add( 0.68, threshVar ), 0.88, bigFissures ).mul( 0.55 ).add( smoothstep( 0.71, 0.89, medFissures ).mul( 0.30 ) ).add( smoothstep( 0.75, 0.90, fineFissures ).mul( 0.15 ) ).add( caldera ).toVar();
 	cracks.assign( clamp( cracks, 0.0, 1.0 ) );
-	const craters = craterFbm( sp.mul( 1.2 ).add( off.mul( 0.3 ) ) );
-	const craterBlend = uCraterDensity.mul( 0.3 );
-	height.assign( mix( height, craters, craterBlend ) );
+
+	/* The finite-diff below skips craters, so it must difference against the crater-free height */
+	const bumpHeight = height.toVar();
+
+	/* mix( h, c, 0 ) is exactly h for finite c, so skipping at zero density changes nothing */
+
+	If( uCraterDensity.notEqual( 0.0 ), () => {
+
+		const craters = craterFbm( sp.mul( 1.2 ).add( off.mul( 0.3 ) ) );
+		const craterBlend = uCraterDensity.mul( 0.3 );
+		height.assign( mix( height, craters, craterBlend ) );
+
+	} );
 
 	/* Skip craterFbm in finite-diff — too expensive per-frame (375 loops × 3 axes) */
 
 	const eps = float( 0.015 );
-	const hx = ridgedFbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.55 ).add( fbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) );
-	const hy = ridgedFbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.55 ).add( fbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) );
-	const hz = ridgedFbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, int( round( mix( 2.0, 4.0, uQ ) ) ) ).mul( 0.55 ).add( fbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) );
+	const hx = ridgedFbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, octHi ).mul( 0.55 ).add( fbm( sp.add( vec3( eps, 0.0, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) );
+	const hy = ridgedFbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, octHi ).mul( 0.55 ).add( fbm( sp.add( vec3( 0.0, eps, 0.0 ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) );
+	const hz = ridgedFbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 2.5 ).add( off.mul( 0.5 ) ), 3.5, 2.2, octHi ).mul( 0.55 ).add( fbm( sp.add( vec3( 0.0, 0.0, eps ) ).mul( 1.5 ).add( vec3( s.mul( 2.0 ) ) ), 0.3 ).mul( 0.45 ) );
 
 	/* Offsets ride the same hGain transform as the center or the diff skews by a constant */
 
-	gDetailDerivs.assign( vec3( hx, hy, hz ).sub( 0.5 ).mul( hGain ).add( 0.5 ).sub( height ).div( eps ) );
+	const derivs = vec3( hx, hy, hz ).sub( 0.5 ).mul( hGain ).add( 0.5 ).sub( bumpHeight ).div( eps ).toVar();
 	const plateVar = fbm( sp.mul( 3.0 ).add( vec3( s.mul( 2.9 ) ) ), 0.3 );
 	const rock = mix( uBaseColor1, uBaseColor2, plateVar.mul( 0.3 ).add( 0.35 ) ).toVar();
 	rock.assign( mix( rock, uBaseColor3, smoothstep( 0.5, 0.8, height ).mul( 0.2 ) ) );
 	const darkening = select( uTemperature.greaterThan( 0.5 ), 0.25, 0.85 );
 	const heightRange = select( uTemperature.greaterThan( 0.5 ), 0.35, 0.15 );
 	rock.mulAssign( darkening.add( clamp( height, 0.0, 1.0 ).mul( heightRange ) ) );
-	const slope = length( gDetailDerivs );
+	const slope = length( derivs );
 	const slopeDark = select( uTemperature.greaterThan( 0.5 ), 0.5, 0.82 );
 	rock.mulAssign( mix( 1.0, slopeDark, smoothstep( 0.15, 1.0, slope.mul( uSlopeness ) ) ) );
 	const pitting = gnoised( sp.mul( 25.0 ).add( vec3( s.mul( 2.3 ) ) ) ).x;
@@ -784,20 +775,19 @@ export const renderVolcanic = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uCraterD
 	lavaColor.assign( mix( lavaColor, lavaCore, smoothstep( 0.5, 0.9, hotEdge ) ) );
 	lavaColor.addAssign( edgeTint.mul( streaks ).mul( 0.15 ).mul( cracks ) );
 	const surfaceColor = mix( rock, lavaColor, cracks );
-	gVolcanicCrackMask.assign( cracks );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs, volcanicCrackMask: cracks };
 
-} );
+}
 
-export const renderCrystalline = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uCrystalMetric, uBaseColor1, uBaseColor2, uBaseColor3, uBulbosity, uSubsurfaceColor, uQ ] ) => {
+export function renderCrystalline( sp, s, uCrackScale, uCrystalMetric, uBaseColor1, uBaseColor2, uBaseColor3, uBulbosity, uSubsurfaceColor, uQ ) {
 
 	const p = sp.mul( uCrackScale ).add( vec3( s ) );
 
 	/* Primary crystal layer — dual-cell intersection creates cleavage planes */
 
 	const crystalDelta = vec3( 0.0 ).toVar();
-	const cr = crystals3D( p, 0.85, uCrystalMetric, s, crystalDelta );
+	const cr = crystals3D( p, 0.85, uCrystalMetric, s );
 	const crystalVal = cr.x;
 	const f1 = cr.y;
 	const cellId = cr.z;
@@ -843,8 +833,8 @@ export const renderCrystalline = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uCrys
 	const surfaceColor = mix( edgeColor, cellColor, combinedEdge ).toVar();
 	const glowMask = sub( 1.0, primaryEdge ).add( sub( 1.0, secondaryEdge ).mul( 0.3 ) ).toVar();
 	glowMask.assign( clamp( glowMask, 0.0, 1.0 ) );
-	gCrystalEdgeMask.assign( sub( 1.0, combinedEdge ) );
-	gCrystalGlowMask.assign( glowMask );
+	const crystalEdgeMask = sub( 1.0, combinedEdge ).toVar();
+	const crystalGlowMask = glowMask.toVar();
 
 	/* Crystal interior — secondary pattern modulates brightness */
 
@@ -853,13 +843,13 @@ export const renderCrystalline = /*@__PURE__*/ Fn( ( [ sp, s, uCrackScale, uCrys
 
 	/* Derivatives from primary cell for normal perturbation */
 
-	gDetailDerivs.assign( crystalDelta.mul( 2.5 ) );
+	const derivs = crystalDelta.mul( 2.5 ).toVar();
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs, crystalEdgeMask, crystalGlowMask };
 
-} );
+}
 
-export const renderFungal = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uSlopeness, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uCrackScale, uQ ] ) => {
+export function renderFungal( sp, s, uWarpStrength, uSlopeness, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uCrackScale, uQ, time ) {
 
 	const octD = mix( 2.0, 4.0, uQ );
 
@@ -870,7 +860,7 @@ export const renderFungal = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uSlopene
 	const hd1 = fbmdO( wp1.add( vec3( s.mul( 0.31 ) ) ), uSlopeness, octD );
 	const terrain1 = clamp( hd1.x.mul( 0.5 ).add( 0.5 ).sub( 0.5 ).mul( 2.0 ).add( 0.5 ), 0.0, 1.0 );
 	const terrain2 = fbm( wp2.add( vec3( s.mul( 1.73 ) ) ), 0.3 ).mul( 0.5 ).add( 0.5 );
-	gDetailDerivs.assign( hd1.yzw );
+	const derivs = hd1.yzw.toVar();
 	const height = terrain1.mul( 0.65 ).add( terrain2.mul( 0.35 ) );
 
 	/* Dual-noise color mapping — wide hue rotation between colors creates
@@ -898,12 +888,12 @@ export const renderFungal = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uSlopene
 
 	} );
 
-	gOceanMask.assign( poolMask );
+	const oceanMask = poolMask.toVar();
 
 	/* Mycelium network — domain-warped ridgedFbm for organic branching */
 
 	const veinOff = vec3( s.mul( 0.17 ), s.mul( 0.41 ), s.mul( 0.63 ) );
-	const churnT = uTime.mul( 0.04 );
+	const churnT = time.mul( 0.04 );
 	const animOff = vec3( fbm( sp.mul( 0.8 ).add( vec3( churnT, 0.0, s ) ), 0.3 ).mul( 0.06 ), 0.0, fbm( sp.mul( 0.8 ).add( vec3( s, churnT.mul( 0.6 ), 0.0 ) ), 0.3 ).mul( 0.06 ) );
 
 	/* Route veins through terrain via fbm domain warp */
@@ -921,10 +911,10 @@ export const renderFungal = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uSlopene
 
 	const pulseFreq = add( 8.0, fract( s.mul( 0.37 ) ).mul( 12.0 ) );
 	const pulseSpeed = add( 0.8, fract( s.mul( 0.71 ) ).mul( 1.2 ) );
-	const pulse = sin( primaryVeins.mul( pulseFreq ).sub( uTime.mul( pulseSpeed ) ) ).mul( 0.5 ).add( 0.5 ).toVar();
+	const pulse = sin( primaryVeins.mul( pulseFreq ).sub( time.mul( pulseSpeed ) ) ).mul( 0.5 ).add( 0.5 ).toVar();
 	pulse.assign( smoothstep( 0.4, 0.9, pulse ).mul( veins ) );
-	gFungalVeinMask.assign( veins );
-	gFungalGlowMask.assign( pulse );
+	const fungalVeinMask = veins.toVar();
+	const fungalGlowMask = pulse.toVar();
 
 	/* Dark substrate between veins */
 
@@ -932,12 +922,12 @@ export const renderFungal = /*@__PURE__*/ Fn( ( [ sp, s, uWarpStrength, uSlopene
 
 	/* Slope darkening from terrain derivatives */
 
-	const slope = length( gDetailDerivs );
+	const slope = length( derivs );
 	surfaceColor.mulAssign( mix( 1.0, 0.6, smoothstep( 0.15, 1.0, slope.mul( uSlopeness ) ) ) );
 
-	return surfaceColor;
+	return { color: surfaceColor, derivs, oceanMask, fungalVeinMask, fungalGlowMask };
 
-} );
+}
 
 /* Cook-Torrance GGX BRDF — replaces old wrap+Blinn-Phong */
 
@@ -1004,60 +994,88 @@ export const main = /*@__PURE__*/ Fn( ( [
 	/* Animated churn for gas/ocean — skip at far LOD */
 
 	const sp = rotated.toVar();
+	const isFluid = uPlanetMode.equal( 2 ).or( uPlanetMode.equal( 3 ) );
 
-	If( lodMedium, () => {
+	If( lodMedium.and( isFluid ), () => {
 
 		const churnT = uTime.mul( 0.25 );
 		const churnN = gnoised( sp.mul( 3.0 ).add( vec3( churnT.mul( 0.7 ), churnT.mul( 0.3 ), churnT.negate().mul( 0.5 ) ) ) );
-		const churnAmt = float( uPlanetMode.equal( 2 ).or( uPlanetMode.equal( 3 ) ) ).mul( 0.07 );
-		sp.x.addAssign( churnN.y.mul( churnAmt ) );
-		sp.z.addAssign( churnN.z.mul( churnAmt ) );
+		sp.x.addAssign( churnN.y.mul( 0.07 ) );
+		sp.z.addAssign( churnN.z.mul( 0.07 ) );
 
 	} );
 
-	gDetailDerivs.assign( vec3( 0.0 ) );
-	gOceanMask.assign( 0.0 );
-	gWaveHeight.assign( 0.0 );
-	gIceCrackMask.assign( 0.0 );
-	gVolcanicCrackMask.assign( 0.0 );
-	gFungalVeinMask.assign( 0.0 );
-	gFungalGlowMask.assign( 0.0 );
-	gCrystalEdgeMask.assign( 0.0 );
-	gCrystalGlowMask.assign( 0.0 );
-	gBiomeRoughness.assign( - 1.0 );
+	const detailDerivs = vec3( 0.0 ).toVar();
+	const oceanMask = float( 0.0 ).toVar();
+	const iceCrackMask = float( 0.0 ).toVar();
+	const volcanicCrackMask = float( 0.0 ).toVar();
+	const fungalVeinMask = float( 0.0 ).toVar();
+	const fungalGlowMask = float( 0.0 ).toVar();
+	const crystalEdgeMask = float( 0.0 ).toVar();
+	const crystalGlowMask = float( 0.0 ).toVar();
+
+	/* -1 = unset, use uRoughness */
+
+	const biomeRoughness = float( - 1.0 ).toVar();
 	const surfaceColor = vec3( 0.0 ).toVar();
 
 	If( uPlanetMode.equal( 0 ), () => {
 
-		surfaceColor.assign( renderRocky( sp, s, uSlopeness, uTemperature, uMoistureOffset, uBiomeCount, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uOceanLevel, uWarpStrength, uQuality, uTerrainType ) );
+		const r = renderRocky( sp, s, uSlopeness, uTemperature, uMoistureOffset, uBiomeCount, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uOceanLevel, uWarpStrength, uQuality, uTerrainType, uTime );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
+		oceanMask.assign( r.oceanMask );
+		biomeRoughness.assign( r.roughness );
 
 	} ).ElseIf( uPlanetMode.equal( 1 ), () => {
 
-		surfaceColor.assign( renderBarren( sp, s, uSlopeness, uBaseColor1, uBaseColor2, uQuality, uTerrainType ) );
+		const r = renderBarren( sp, s, uSlopeness, uBaseColor1, uBaseColor2, uQuality, uTerrainType );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
 
 	} ).ElseIf( uPlanetMode.equal( 2 ), () => {
 
-		surfaceColor.assign( renderGas( sp, s, uWarpStrength, uStormSize, uBandCount, uBaseColor1, uBaseColor2, uBaseColor3, uQuality ) );
+		const r = renderGas( sp, s, uWarpStrength, uStormSize, uBandCount, uBaseColor1, uBaseColor2, uBaseColor3, uQuality );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
 
 	} ).ElseIf( uPlanetMode.equal( 3 ), () => {
 
-		surfaceColor.assign( renderOcean( sp, s, uSlopeness, uOceanLevel, uWarpStrength, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uQuality ) );
+		const r = renderOcean( sp, s, uSlopeness, uOceanLevel, uWarpStrength, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uQuality, uTime );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
+		oceanMask.assign( r.oceanMask );
 
 	} ).ElseIf( uPlanetMode.equal( 4 ), () => {
 
-		surfaceColor.assign( renderIce( sp, s, uCrackScale, uBaseColor1, uBaseColor2, uBaseColor3, uSlopeness, uSubsurfaceColor, uQuality, uTerrainType ) );
+		const r = renderIce( sp, s, uCrackScale, uBaseColor1, uBaseColor2, uBaseColor3, uSlopeness, uSubsurfaceColor, uQuality, uTerrainType );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
+		iceCrackMask.assign( r.iceCrackMask );
 
 	} ).ElseIf( uPlanetMode.equal( 5 ), () => {
 
-		surfaceColor.assign( renderVolcanic( sp, s, uCrackScale, uCraterDensity, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uSlopeness, uEmissiveColor, uEmissiveIntensity, uQuality, uTerrainType, uCrackPattern ) );
+		const r = renderVolcanic( sp, s, uCrackScale, uCraterDensity, uBaseColor1, uBaseColor2, uBaseColor3, uTemperature, uSlopeness, uEmissiveColor, uEmissiveIntensity, uQuality, uTerrainType, uCrackPattern, uTime );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
+		volcanicCrackMask.assign( r.volcanicCrackMask );
 
 	} ).ElseIf( uPlanetMode.equal( 6 ), () => {
 
-		surfaceColor.assign( renderCrystalline( sp, s, uCrackScale, uCrystalMetric, uBaseColor1, uBaseColor2, uBaseColor3, uBulbosity, uSubsurfaceColor, uQuality ) );
+		const r = renderCrystalline( sp, s, uCrackScale, uCrystalMetric, uBaseColor1, uBaseColor2, uBaseColor3, uBulbosity, uSubsurfaceColor, uQuality );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
+		crystalEdgeMask.assign( r.crystalEdgeMask );
+		crystalGlowMask.assign( r.crystalGlowMask );
 
 	} ).ElseIf( uPlanetMode.equal( 7 ), () => {
 
-		surfaceColor.assign( renderFungal( sp, s, uWarpStrength, uSlopeness, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uCrackScale, uQuality ) );
+		const r = renderFungal( sp, s, uWarpStrength, uSlopeness, uBaseColor1, uBaseColor2, uBaseColor3, uSubsurfaceColor, uCrackScale, uQuality, uTime );
+		surfaceColor.assign( r.color );
+		detailDerivs.assign( r.derivs );
+		oceanMask.assign( r.oceanMask );
+		fungalVeinMask.assign( r.fungalVeinMask );
+		fungalGlowMask.assign( r.fungalGlowMask );
 
 	} ).Else( () => {
 
@@ -1066,8 +1084,6 @@ export const main = /*@__PURE__*/ Fn( ( [
 	} );
 
 	/* High-freq detail — expensive, only at close range */
-
-	const isFluid = uPlanetMode.equal( 2 ).or( uPlanetMode.equal( 3 ) );
 
 	If( lodMedium, () => {
 
@@ -1085,7 +1101,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 
 		If( isFluid, () => {
 
-			surfaceColor.addAssign( uBaseColor2.sub( uBaseColor1 ).mul( fineDetail ).mul( 0.06 ).mul( gOceanMask ) );
+			surfaceColor.addAssign( uBaseColor2.sub( uBaseColor1 ).mul( fineDetail ).mul( 0.06 ).mul( oceanMask ) );
 
 		} ).Else( () => {
 
@@ -1093,7 +1109,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 
 		} );
 
-		gDetailDerivs.addAssign( fn1.yzw.mul( 0.3 ) );
+		detailDerivs.addAssign( fn1.yzw.mul( 0.3 ) );
 
 	} );
 
@@ -1106,7 +1122,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 	const tLen = length( T );
 	T.assign( select( tLen.greaterThan( 0.001 ), T.div( tLen ), vec3( 1.0, 0.0, 0.0 ) ) );
 	const B = cross( N, T );
-	const derivLen = length( gDetailDerivs );
+	const derivLen = length( detailDerivs );
 
 	/* Bump fades out at far LOD so it matches the flat atlas shading */
 	/* Rocky/crystalline/fungal get stronger bump for terrain character */
@@ -1114,7 +1130,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 	const bumpCap = select( uPlanetMode.equal( 0 ).or( uPlanetMode.equal( 6 ) ).or( uPlanetMode.equal( 7 ) ), 1.0, 0.35 );
 	const bumpMul = select( uPlanetMode.equal( 0 ).or( uPlanetMode.equal( 6 ) ).or( uPlanetMode.equal( 7 ) ), 0.7, 0.25 );
 	const bumpStrength = min( bumpCap, derivLen.mul( bumpMul ) ).mul( sub( 1.0, lod ) ).mul( uFadeIn );
-	const perturbedN = normalize( N.sub( bumpStrength.mul( gDetailDerivs.x.mul( T ).add( gDetailDerivs.y.mul( B ) ) ) ) );
+	const perturbedN = normalize( N.sub( bumpStrength.mul( detailDerivs.x.mul( T ).add( detailDerivs.y.mul( B ) ) ) ) );
 	const L = normalize( uLightDir );
 
 	/* Per-subtype roughness — masks modulate base uRoughness per-fragment */
@@ -1123,40 +1139,40 @@ export const main = /*@__PURE__*/ Fn( ( [
 
 	/* Rocky biome-driven roughness overrides base when set */
 
-	If( gBiomeRoughness.greaterThanEqual( 0.0 ), () => {
+	If( biomeRoughness.greaterThanEqual( 0.0 ), () => {
 
-		effectiveRoughness.assign( gBiomeRoughness );
+		effectiveRoughness.assign( biomeRoughness );
 
 	} );
 
 	If( uPlanetMode.equal( 0 ).or( uPlanetMode.equal( 3 ) ), () => {
 
-		effectiveRoughness.assign( mix( effectiveRoughness, 0.04, gOceanMask ) );
+		effectiveRoughness.assign( mix( effectiveRoughness, 0.04, oceanMask ) );
 
 	} );
 
 	If( uPlanetMode.equal( 4 ), () => {
 
-		effectiveRoughness.assign( mix( uRoughness, 0.9, gIceCrackMask ) );
+		effectiveRoughness.assign( mix( uRoughness, 0.9, iceCrackMask ) );
 
 	} );
 
 	If( uPlanetMode.equal( 5 ), () => {
 
-		effectiveRoughness.assign( mix( uRoughness, 0.04, gVolcanicCrackMask.mul( 0.5 ) ) );
+		effectiveRoughness.assign( mix( uRoughness, 0.04, volcanicCrackMask.mul( 0.5 ) ) );
 
 	} );
 
 	If( uPlanetMode.equal( 6 ), () => {
 
-		effectiveRoughness.assign( mix( uRoughness, 0.5, gCrystalEdgeMask ) );
+		effectiveRoughness.assign( mix( uRoughness, 0.5, crystalEdgeMask ) );
 
 	} );
 
 	If( uPlanetMode.equal( 7 ), () => {
 
-		effectiveRoughness.assign( mix( uRoughness, 0.15, gFungalVeinMask.mul( 0.6 ) ) );
-		effectiveRoughness.assign( mix( effectiveRoughness, 0.04, gOceanMask ) );
+		effectiveRoughness.assign( mix( uRoughness, 0.15, fungalVeinMask.mul( 0.6 ) ) );
+		effectiveRoughness.assign( mix( effectiveRoughness, 0.04, oceanMask ) );
 
 	} );
 
@@ -1201,7 +1217,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 	If( uPlanetMode.equal( 6 ), () => {
 
 		surfaceColor.addAssign( albedo.mul( 0.15 ) );
-		surfaceColor.addAssign( uSubsurfaceColor.mul( gCrystalGlowMask ).mul( uEmissiveIntensity ).mul( 0.5 ) );
+		surfaceColor.addAssign( uSubsurfaceColor.mul( crystalGlowMask ).mul( uEmissiveIntensity ).mul( 0.5 ) );
 
 	} );
 
@@ -1213,15 +1229,15 @@ export const main = /*@__PURE__*/ Fn( ( [
 		   visible on the dark side, just dimmer */
 
 		const nightDim = mix( 0.35, 1.0, smoothstep( - 0.2, 0.4, NdotL_raw ) );
-		const lavaGlow = uEmissiveColor.mul( gVolcanicCrackMask ).mul( uEmissiveIntensity ).mul( 0.6 ).mul( nightDim );
+		const lavaGlow = uEmissiveColor.mul( volcanicCrackMask ).mul( uEmissiveIntensity ).mul( 0.6 ).mul( nightDim );
 		surfaceColor.addAssign( lavaGlow );
 
 	} );
 
 	If( uPlanetMode.equal( 7 ), () => {
 
-		surfaceColor.addAssign( uEmissiveColor.mul( gFungalVeinMask ).mul( uEmissiveIntensity ).mul( 0.4 ) );
-		surfaceColor.addAssign( uEmissiveColor.mul( 1.8 ).mul( gFungalGlowMask ).mul( uEmissiveIntensity ) );
+		surfaceColor.addAssign( uEmissiveColor.mul( fungalVeinMask ).mul( uEmissiveIntensity ).mul( 0.4 ) );
+		surfaceColor.addAssign( uEmissiveColor.mul( 1.8 ).mul( fungalGlowMask ).mul( uEmissiveIntensity ) );
 
 	} );
 
@@ -1237,7 +1253,7 @@ export const main = /*@__PURE__*/ Fn( ( [
 
 		const bodyTransp = fract( s.mul( 0.137 ) ).toVar();
 		bodyTransp.mulAssign( bodyTransp );
-		alpha.mulAssign( mix( sub( 1.0, bodyTransp.mul( 0.03 ) ), sub( 1.0, bodyTransp.mul( 0.10 ) ), gCrystalEdgeMask ) );
+		alpha.mulAssign( mix( sub( 1.0, bodyTransp.mul( 0.03 ) ), sub( 1.0, bodyTransp.mul( 0.10 ) ), crystalEdgeMask ) );
 
 	} );
 

@@ -482,6 +482,7 @@
   }
   </script>
   <script type="module" src="javascripts/pwa.js"></script>
-  <script type="module" src="galaxy/galaxy.js"></script>
+  <!-- Module fetch failures fire on the script element, not window -->
+  <script type="module" src="galaxy/galaxy.js" onerror="window.gxBoot && window.gxBoot.fail('A galaxy file failed to load.')"></script>
 </body>
 </html>

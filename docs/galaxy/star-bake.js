@@ -6,14 +6,9 @@ import {
   uGranScale, uCellScale, uSpotAmp, uSize, uSlopeness, uEmissive,
 } from './tsl/frag/star-bake.tsl.js';
 import { parseMK } from './star-params.js';
+import { hashString } from './rng.js';
 
 const ATLAS_SIZE = 256;
-
-function hashString(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-  return h;
-}
 
 /**
  * Bake procedural star surfaces into a DataArrayTexture atlas.

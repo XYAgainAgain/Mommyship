@@ -2,6 +2,7 @@
    (skybox.tsl.js math + preset) and the same 24 distant spirals as background.js.
    Prerendered once to offscreen canvases, composited with parallax in map2d. */
 import { createRng } from './rng.js';
+import { FIRMAMENT_GAL_SEED, GAL, GAL_HUE_FAMILIES } from './firmament-config.js';
 import { perlin3d, buildPermutationTable } from './volume-bake.js';
 
 const NEB_RES = 512;
@@ -15,14 +16,7 @@ const NEB = {
   colA: [13, 13, 26], colB: [70, 22, 169], colC: [217, 67, 140], colD: [31, 89, 128]
 };
 
-/* background.js GAL config + seed — same RNG stream, so these ARE the 3D galaxies */
-const GAL_SEED = 1778;
-const GAL = {
-  count: 24, particles: 420, baseSize: 24, sizeVar: 1.5, distMin: 555, distMax: 645,
-  maxArms: 6, turnsMin: 0.7, turnsMax: 2.0, flatten: 0.15, hueVar: 1.0, coreBoost: 0.8,
-  bright: 0.85
-};
-const GAL_HUE_FAMILIES = [0.62, 0.72, 0.85, 0.48, 0.08, 0.55, 0.95, 0.13];
+const GAL_BRIGHT = 0.85;
 
 /* Twinkly boiz — weighted like the 3D STAR_PALETTE, drawn live so they can twinkle */
 const STAR_SEED = 6969;
@@ -80,7 +74,7 @@ function renderGalaxies() {
   canvas.width = canvas.height = GAL_RES;
   const ctx = canvas.getContext('2d');
   ctx.globalCompositeOperation = 'lighter';
-  const rng = createRng(GAL_SEED * 7 + 3);
+  const rng = createRng(FIRMAMENT_GAL_SEED * 7 + 3);
   const TAU = Math.PI * 2;
   const pxPerWorld = GAL_RES / 2;
 
@@ -117,7 +111,7 @@ function renderGalaxies() {
       const lx = Math.cos(angle) * radius, ly = Math.sin(angle) * radius * flatten;
       const px = gx + lx * co - ly * so;
       const py = gy + lx * so + ly * co;
-      const alpha = (0.45 + rng.next() * 0.55) * (0.6 + core * 0.8) * GAL.bright * 0.55;
+      const alpha = (0.45 + rng.next() * 0.55) * (0.6 + core * 0.8) * GAL_BRIGHT * 0.55;
       const wh = core * GAL.coreBoost;
       const r = Math.round(clamp01(lerp(lerp(innerCol[0], outerCol[0], t), 1, wh)) * 255);
       const g = Math.round(clamp01(lerp(lerp(innerCol[1], outerCol[1], t), 1, wh)) * 255);

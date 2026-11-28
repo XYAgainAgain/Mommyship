@@ -9,7 +9,7 @@ import {
 import { main as promFrag } from './tsl/frag/star-prominence.tsl.js';
 import { main as torusVert, uTime as torusVertUTime } from './tsl/vert/pulsar-torus.tsl.js';
 import { main as torusFrag, uTime as torusFragUTime } from './tsl/frag/pulsar-torus.tsl.js';
-import { createRng } from './rng.js';
+import { createRng, hashString } from './rng.js';
 import { parseMK } from './star-params.js';
 
 const DETAIL_SEGMENTS = 64;
@@ -25,12 +25,6 @@ const SIZE_FULL = 0.064;
 /* Pulsars rank by their field-torus span (world ~8u, counter-scaled), not the tiny
    sphere — otherwise the torus decorations pop in far too late */
 const PULSAR_VISUAL_RADIUS = 8.0;
-
-function hashString(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-  return h;
-}
 
 /* Bake shared sprite textures once — all pool entries reuse them */
 function bakeGradientTexture(stops) {
@@ -335,7 +329,7 @@ export async function createStarDetail(renderer) {
    * Per-frame update — activates detail for all stars in the nearest system.
    * @returns {Set<string>} active body IDs (caller hides their instanced versions)
    */
-  function update(trackedId, cameraPos, bodyWorldPos, galaxyData, rotationTime, bodyMeta, cinemaMode) {
+  function update(trackedId, cameraPos, bodyWorldPos, galaxyData, rotationTime, bodyMeta, cinemaMode, starFamily) {
     /* Set shared uTime across all materials */
     vertUTime.value = rotationTime;
     fragUTime.value = rotationTime;
@@ -369,7 +363,7 @@ export async function createStarDetail(renderer) {
     const desired = new Set();
     /* Tracked star's whole BFS family rides along so binary companions stay lit */
     if (trackedId && bodies[trackedId]?.type === 'star') {
-      for (const id of getSystemStars(trackedId, bodies)) {
+      for (const id of starFamily ?? getSystemStars(trackedId, bodies)) {
         if (desired.size < POOL_SIZE) desired.add(id);
       }
     }
@@ -483,5 +477,12 @@ export async function createStarDetail(renderer) {
     invalidateCaches();
   }
 
-  return { update, container, dispose, invalidateCaches, invalidateBody, fades };
+  function reset() {
+    for (const entry of pool) deactivate(entry);
+    activeIds.clear();
+    fades.clear();
+    invalidateCaches();
+  }
+
+  return { update, container, dispose, invalidateCaches, invalidateBody, reset, fades };
 }

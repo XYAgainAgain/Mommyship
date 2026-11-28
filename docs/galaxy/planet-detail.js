@@ -7,6 +7,7 @@ import { main as atmoVert } from './tsl/vert/planet-atmo.tsl.js';
 import { main as atmoFrag, uTime as atmoUTime } from './tsl/frag/planet-atmo.tsl.js';
 import { createRng } from './rng.js';
 import { parsePlanetType, findParentStar, hashString } from './planet-params.js';
+import { PLANET_SUBTYPES } from './planet-subtypes.js';
 
 const DETAIL_SEGMENTS = 48;
 const DETAIL_ROWS = 32;
@@ -26,18 +27,15 @@ export const SIZE_RELEASE = 0.0178;
    scaling by it keeps that planet identical while every other size gets the same on-screen LOD */
 export const LOD_REF_RADIUS = 0.6;
 
+const ATMO_BY_SUBTYPE = new Map(PLANET_SUBTYPES.map(s => [s.name, s]));
+const DEFER_DEPTH_MODES = new Set(PLANET_SUBTYPES.filter(s => s.deferDepthWrite).map(s => s.mode));
+
 /* Per-subtype atmosphere scale — thick for gas, thin for rocky, skip for airless */
 function computeAtmoDensity(params) {
   if (params.atmosphereIntensity < 0.1) return 1.0;
-  const sub = params.subtype || '';
-  switch (sub) {
-    case 'gas':      return 1.03 + params.atmosphereIntensity * 0.03;
-    case 'ocean':    return 1.02 + params.atmosphereIntensity * 0.02;
-    case 'rocky':    return 1.02 + params.atmosphereIntensity * 0.015;
-    case 'volcanic': return 1.02 + params.atmosphereIntensity * 0.015;
-    case 'fungal':   return 1.02 + params.atmosphereIntensity * 0.01;
-    default:         return 1.02;
-  }
+  const sub = ATMO_BY_SUBTYPE.get(params.subtype);
+  if (!sub || !sub.atmoCoeff) return sub ? sub.atmoBase : 1.02;
+  return sub.atmoBase + params.atmosphereIntensity * sub.atmoCoeff;
 }
 
 /* Uniform, not a literal: an inlined 1.0 makes mix(2,4,q) all-literal, and Firefox's
@@ -195,6 +193,7 @@ export async function createPlanetDetail(renderer) {
     const glowMesh = new THREE.Mesh(glowPlane, glowMat);
     glowMesh.renderOrder = 4;
     glowMesh.visible = false;
+    glowMesh.userData.parked = true;
     glowMesh.raycast = () => {};
 
     const group = new THREE.Group();
@@ -312,7 +311,7 @@ export async function createPlanetDetail(renderer) {
     /* Outer glow — disabled pending WebGPU depth fix (shows through planet) */
     entry.glowMesh.visible = false;
 
-    entry.isCrystalline = params.mode === 6;
+    entry.isCrystalline = DEFER_DEPTH_MODES.has(params.mode);
 
     /* Cache parent star ID for per-frame light direction lookups */
     let sid = bodies[bodyId]?.parentId, sidGuard = 0;

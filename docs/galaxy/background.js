@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { createRng } from './rng.js';
+import { FIRMAMENT_GAL_SEED, GAL, GAL_HUE_FAMILIES } from './firmament-config.js';
 
 import { main as skyboxFrag, uTime as skyboxUTime } from './tsl/frag/skybox.tsl.js';
 import { main as skyboxVert } from './tsl/vert/skybox.tsl.js';
@@ -12,14 +13,6 @@ import { main as galaxyVert, uTime as galaxyUTime } from './tsl/vert/firmament-g
 const SKYBOX_RADIUS = 650;
 const PARTICLE_COUNT = 18000;
 const STAR_SEED = 69;
-
-/* Firmament seeds LOCKED IN! Don't change these! */
-const FIRMAMENT_GAL_SEED = 1778;
-const GAL = {
-  count: 24, particles: 420, baseSize: 24, sizeVar: 1.5, distMin: 555, distMax: 645,
-  maxArms: 6, turnsMin: 0.7, turnsMax: 2.0, flatten: 0.15, hueVar: 1.0, coreBoost: 0.8
-};
-const GAL_HUE_FAMILIES = [0.62, 0.72, 0.85, 0.48, 0.08, 0.55, 0.95, 0.13];
 
 const STAR_PALETTE = [
   { r: 1.0,   g: 1.0,   b: 1.0,   w: 5   },

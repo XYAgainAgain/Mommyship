@@ -639,6 +639,8 @@ function dwellFor(isGng, magDraw, gngDraw) {
 /* Walk parentId chain to a body's depth-0 root (star or landmark). Shared by system
    population, isolated-body search, and shuttle/trader system resolution. */
 function rootOf(bodies, id) {
+  const meta = sysApi.getBodyMeta(id, bodies);
+  if (meta) return meta.rootId;
   let cur = id, guard = 0;
   while (bodies[cur] && bodies[cur].parentId && guard++ < 16) cur = bodies[cur].parentId;
   return cur;
@@ -839,6 +841,11 @@ function packOffLaneSlot(slot, classPool, rng) {
    on purpose: ships dock at planets, moons, and stations, never suns or dead worlds. */
 function getSystemBodyIds(rootId) {
   const bodies = sysApi.getData().bodies;
+  const members = sysApi.getSystemMembers(rootId);
+  // A truncated parent walk can nominate a root that still has parents.
+  if (members && rootOf(bodies, rootId) === rootId) {
+    return members.filter(id => bodies[id].type !== 'star' && !bodies[id].tags?.includes('destroyed'));
+  }
   const ids = [];
   for (const id in bodies) {
     if (bodies[id].type === 'star' || bodies[id].tags?.includes('destroyed')) continue;

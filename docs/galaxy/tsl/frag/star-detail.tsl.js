@@ -1,6 +1,6 @@
 // Three.js Transpiler r183
 
-import { abs, add, Break, clamp, cos, cross, Discard, dot, float, Fn, fract, fwidth, If, length, Loop, max, mix, mod, mul, normalize, pow, screenCoordinate, select, sin, smoothstep, sqrt, sub, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
+import { abs, add, Break, clamp, cos, cross, Discard, dot, float, Fn, fract, fwidth, If, length, Loop, max, mix, mod, mul, normalize, pow, screenCoordinate, select, sin, smoothstep, sqrt, sub, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
 
 const vLocalPos = varyingProperty( 'vec3', 'vLocalPos' );
 const vNormal = varyingProperty( 'vec3', 'vNormal' );
@@ -30,12 +30,12 @@ export const uDetailBoost = uniform( float( 1.8 ) );
 
 /* Per-instance uniforms accepted as parameters for multi-instance pool rendering */
 
-import { hash33, gnoised, blackbodyRGB } from '../glsl/noise-common.tsl.js';
+import { gnoised, fbm as fbmCommon, fbmO, blackbodyRGB } from '../glsl/noise-common.tsl.js';
 
 /* Differential advection FBM: alternating per-octave rotation, speed rises with octave.
    Break() skips octaves past the gate, so time 0/gate 0 matches noise-common fbm exactly (bake parity). */
 
-export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate ] ) => {
+export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate, detailBoost ] ) => {
 
 	const p = p_immutable.toVar();
 	const v = float( 0.0 ).toVar(), a = float( 0.5 ).toVar(), slopeAccum = float( 0.0 ).toVar();
@@ -49,7 +49,7 @@ export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate ] ) 
 		const sa = sin( angle ), ca = cos( angle );
 		const rp = vec3( p.x.mul( ca ).sub( p.z.mul( sa ) ), p.y, p.x.mul( sa ).add( p.z.mul( ca ) ) );
 		const g = clamp( sub( add( gate.mul( 2.0 ), 4.0 ), fi ), 0.0, 1.0 );
-		const boost = mix( 1.0, uDetailBoost, clamp( fi.sub( 3.0 ), 0.0, 1.0 ) );
+		const boost = mix( 1.0, detailBoost, clamp( fi.sub( 3.0 ), 0.0, 1.0 ) );
 		const n = gnoised( rp );
 		const nx = n.x.div( add( 1.0, slopeness.mul( slopeAccum ) ) );
 		v.addAssign( a.mul( nx ).mul( g ).mul( boost ) );
@@ -61,11 +61,11 @@ export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate ] ) 
 
 	return v;
 
-} );
+}, { p: 'vec3', slopeness: 'float', time: 'float', gate: 'float', detailBoost: 'float', return: 'float' } );
 
 /* Full FBM with derivative output — only needed for the final call (normal perturbation) */
 
-export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate ] ) => {
+export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate, detailBoost ] ) => {
 
 	const p = p_immutable.toVar();
 	const v = float( 0.0 ).toVar(), a = float( 0.5 ).toVar();
@@ -81,7 +81,7 @@ export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate ] )
 		const sa = sin( angle ), ca = cos( angle );
 		const rp = vec3( p.x.mul( ca ).sub( p.z.mul( sa ) ), p.y, p.x.mul( sa ).add( p.z.mul( ca ) ) );
 		const g = clamp( sub( add( gate.mul( 2.0 ), 4.0 ), fi ), 0.0, 1.0 );
-		const boost = mix( 1.0, uDetailBoost, clamp( fi.sub( 3.0 ), 0.0, 1.0 ) );
+		const boost = mix( 1.0, detailBoost, clamp( fi.sub( 3.0 ), 0.0, 1.0 ) );
 		const n = gnoised( rp );
 		const nx = n.x.div( add( 1.0, slopeness.mul( dot( derivative, derivative ) ) ) );
 		v.addAssign( a.mul( nx ).mul( g ).mul( boost ) );
@@ -94,6 +94,48 @@ export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate ] )
 
 	return vec4( v, derivative.x, derivative.y, derivative.z );
 
+}, { p: 'vec3', slopeness: 'float', time: 'float', gate: 'float', detailBoost: 'float', return: 'vec4' } );
+
+/* Shared tempFactor and darken math so bake (sway 0) and detail stay identical across the LOD crossfade. */
+
+export const starSurfaceFactors = /*@__PURE__*/ Fn( ( [ dir, pFine, pCell, sway, s, q, rx, f, slopeness, spotAmp, filamentStrength, laneStrength ] ) => {
+
+	const superg = fbmO( pCell.add( sway.mul( 0.5 ) ).add( vec3( s.mul( 1.61 ).add( 11.8 ), s.mul( 0.47 ).add( 3.9 ), s.mul( 2.23 ).add( 7.2 ) ) ), slopeness, float( 3.0 ) );
+	const ridge = sub( 1.0, abs( fbmCommon( pFine.mul( 0.55 ).add( sway ).add( vec3( s.mul( 0.93 ).add( 9.4 ), s.mul( 1.29 ).add( 5.6 ), s.mul( 0.71 ).add( 3.3 ) ) ), slopeness ).mul( 2.0 ) ) );
+	const filament = smoothstep( 0.78, 0.97, ridge ).mul( filamentStrength );
+	const cellEdge = length( q ).mul( spotAmp );
+	const lane = smoothstep( 0.85, 1.5, cellEdge ).mul( laneStrength );
+	const spotN = fbmO( dir.mul( 1.4 ).add( sway.mul( 0.3 ) ).add( vec3( s.mul( 2.77 ).add( 1.9 ), s.mul( 1.03 ).add( 8.5 ), s.mul( 0.31 ).add( 4.4 ) ) ), slopeness, float( 3.0 ) );
+	const spotThresh = sub( 0.52, spotAmp.mul( 0.05 ) );
+	const umbra = smoothstep( spotThresh, spotThresh.add( 0.05 ), spotN );
+	const penumbra = smoothstep( spotThresh.sub( 0.08 ), spotThresh.add( 0.03 ), spotN );
+	const spotMask = umbra.mul( 0.65 ).add( penumbra.mul( 0.35 ) );
+
+	const base = clamp( f.mul( 1.2 ).add( 0.5 ), 0.0, 1.0 );
+	const brightPatch = clamp( rx.mul( 0.6 ).add( 0.5 ), 0.0, 1.0 );
+	const tempFactor = clamp( base.sub( cellEdge.mul( 0.8 ) ).add( brightPatch.mul( 0.4 ) ).sub( 0.15 )
+		.add( superg.mul( 0.55 ) ).add( lane ).sub( filament ).sub( spotMask.mul( 0.5 ) ), 0.0, 1.0 ).toVar();
+	tempFactor.assign( tempFactor.mul( tempFactor ).mul( sub( 3.0, mul( 2.0, tempFactor ) ) ) );
+
+	/* Filaments and umbrae go near-black on top of the temp drop; penumbra uses the wider band */
+	const darken = sub( 1.0, filament.mul( 0.75 ) ).mul( sub( 1.0, spotMask.mul( 0.9 ) ) );
+
+	return vec2( tempFactor, darken );
+
+}, {
+	dir: 'vec3',
+	pFine: 'vec3',
+	pCell: 'vec3',
+	sway: 'vec3',
+	s: 'float',
+	q: 'vec3',
+	rx: 'float',
+	f: 'float',
+	slopeness: 'float',
+	spotAmp: 'float',
+	filamentStrength: 'float',
+	laneStrength: 'float',
+	return: 'vec2'
 } );
 
 export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale, uCellScale, uSpotAmp, uSize, uSlopeness, uEmissive, uRotation, uAtmosphereColor, uAtmosphereIntensity, uFade, uGate ] ) => {
@@ -133,44 +175,27 @@ export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale
 	/* Domain warping gives each layer its own time scale for organic morphing. q stays
 	   4-octave (extra octaves die after 2 warps); r/final take half gate — that's where stipple shows. */
 
-	const qx = fbm( pFine.add( vec3( s, s.mul( 1.37 ), s.mul( 0.71 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ) );
-	const qy = fbm( pFine.add( vec3( s.mul( 2.31 ), s.mul( 0.53 ), s.mul( 1.91 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ) );
-	const qz = fbm( pFine.add( vec3( s.mul( 3.17 ), s.mul( 0.89 ), s.mul( 2.43 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ) );
+	const qx = fbm( pFine.add( vec3( s, s.mul( 1.37 ), s.mul( 0.71 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ), uDetailBoost );
+	const qy = fbm( pFine.add( vec3( s.mul( 2.31 ), s.mul( 0.53 ), s.mul( 1.91 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ), uDetailBoost );
+	const qz = fbm( pFine.add( vec3( s.mul( 3.17 ), s.mul( 0.89 ), s.mul( 2.43 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ), uDetailBoost );
 	const q = vec3( qx, qy, qz );
 	const halfGate = gate.mul( 0.5 );
-	const rx = fbm( pFine.add( q.mul( 0.8 ) ).add( vec3( s.mul( 0.17 ).add( 1.7 ), s.mul( 1.13 ).add( 3.2 ), s.mul( 0.61 ).add( 4.5 ) ) ), uSlopeness, tt.mul( 0.7 ), halfGate );
-	const ry = fbm( pFine.add( q.mul( 0.8 ) ).add( vec3( s.mul( 0.83 ).add( 5.1 ), s.mul( 0.29 ).add( 7.8 ), s.mul( 1.47 ).add( 2.1 ) ) ), uSlopeness, tt.mul( 0.7 ), halfGate );
-	const rz = fbm( pFine.add( q.mul( 0.8 ) ).add( vec3( s.mul( 0.39 ).add( 8.3 ), s.mul( 1.71 ).add( 1.4 ), s.mul( 0.57 ).add( 6.7 ) ) ), uSlopeness, tt.mul( 0.7 ), halfGate );
+	const rx = fbm( pFine.add( q.mul( 0.8 ) ).add( vec3( s.mul( 0.17 ).add( 1.7 ), s.mul( 1.13 ).add( 3.2 ), s.mul( 0.61 ).add( 4.5 ) ) ), uSlopeness, tt.mul( 0.7 ), halfGate, uDetailBoost );
+	const ry = fbm( pFine.add( q.mul( 0.8 ) ).add( vec3( s.mul( 0.83 ).add( 5.1 ), s.mul( 0.29 ).add( 7.8 ), s.mul( 1.47 ).add( 2.1 ) ) ), uSlopeness, tt.mul( 0.7 ), halfGate, uDetailBoost );
+	const rz = fbm( pFine.add( q.mul( 0.8 ) ).add( vec3( s.mul( 0.39 ).add( 8.3 ), s.mul( 1.71 ).add( 1.4 ), s.mul( 0.57 ).add( 6.7 ) ) ), uSlopeness, tt.mul( 0.7 ), halfGate, uDetailBoost );
 	const r = vec3( rx.toVar(), ry, rz );
-	const finalNoise = fbmd( pFine.add( r.mul( 0.6 ) ).add( vec3( s.mul( 0.41 ).add( 2.3 ) ) ), uSlopeness, tt.mul( 0.5 ), halfGate );
+	const finalNoise = fbmd( pFine.add( r.mul( 0.6 ) ).add( vec3( s.mul( 0.41 ).add( 2.3 ) ) ), uSlopeness, tt.mul( 0.5 ), halfGate, uDetailBoost );
 	const f = finalNoise.x;
 	const noiseDeriv = finalNoise.yzw;
 
-	/* tempFactor MUST match star-bake.tsl.js term-for-term. Layer times are hard 0 — don't
-	   "restore" them: advected low-freq layers would drift off the static atlas and double-expose
-	   at the crossfade after minutes. Motion instead comes from sway, zeroed by uGate in the fade band. */
+	/* Low-freq layers stay time-frozen so they never drift off the static atlas; sway is zeroed by uGate in the fade band. */
 	const sway = vec3( sin( tt.mul( 0.11 ) ), sin( tt.mul( 0.07 ).add( 2.1 ) ), cos( tt.mul( 0.09 ) ) ).mul( uGate.mul( 0.22 ) );
-	/* gate −0.5 caps these low-freq layers at 3 octaves, twin of the bake's fbmO(3) */
-	const superg = fbm( pCell.add( sway.mul( 0.5 ) ).add( vec3( s.mul( 1.61 ).add( 11.8 ), s.mul( 0.47 ).add( 3.9 ), s.mul( 2.23 ).add( 7.2 ) ) ), uSlopeness, float( 0.0 ), float( -0.5 ) );
-	const ridge = sub( 1.0, abs( fbm( pFine.mul( 0.55 ).add( sway ).add( vec3( s.mul( 0.93 ).add( 9.4 ), s.mul( 1.29 ).add( 5.6 ), s.mul( 0.71 ).add( 3.3 ) ) ), uSlopeness, float( 0.0 ), float( 0.0 ) ).mul( 2.0 ) ) );
-	const filament = smoothstep( 0.78, 0.97, ridge ).mul( uFilamentStrength );
-	const cellEdge = length( q ).mul( uSpotAmp );
-	const lane = smoothstep( 0.85, 1.5, cellEdge ).mul( uLaneStrength );
-	const spotN = fbm( rotated.mul( 1.4 ).add( sway.mul( 0.3 ) ).add( vec3( s.mul( 2.77 ).add( 1.9 ), s.mul( 1.03 ).add( 8.5 ), s.mul( 0.31 ).add( 4.4 ) ) ), uSlopeness, float( 0.0 ), float( -0.5 ) );
-	const spotThresh = sub( 0.52, uSpotAmp.mul( 0.05 ) );
-	const umbra = smoothstep( spotThresh, spotThresh.add( 0.05 ), spotN );
-	const penumbra = smoothstep( spotThresh.sub( 0.08 ), spotThresh.add( 0.03 ), spotN );
-	const spotMask = umbra.mul( 0.65 ).add( penumbra.mul( 0.35 ) );
-
-	const base = clamp( f.mul( 1.2 ).add( 0.5 ), 0.0, 1.0 );
-	const brightPatch = clamp( r.x.mul( 0.6 ).add( 0.5 ), 0.0, 1.0 );
-	const tempFactor = clamp( base.sub( cellEdge.mul( 0.8 ) ).add( brightPatch.mul( 0.4 ) ).sub( 0.15 )
-		.add( superg.mul( 0.55 ) ).add( lane ).sub( filament ).sub( spotMask.mul( 0.5 ) ), 0.0, 1.0 ).toVar();
-	tempFactor.assign( tempFactor.mul( tempFactor ).mul( sub( 3.0, mul( 2.0, tempFactor ) ) ) );
-
-	/* Filaments and umbrae go near-black, not just cooler — brightness kill on top
-	   of the temp drop; penumbra rides the wider smoothstep band as gray fringe */
-	const darken = sub( 1.0, filament.mul( 0.75 ) ).mul( sub( 1.0, spotMask.mul( 0.9 ) ) );
+	const factors = starSurfaceFactors(
+		rotated, pFine, pCell, sway, s, q, r.x, f,
+		uSlopeness, uSpotAmp, uFilamentStrength, uLaneStrength
+	).toVar();
+	const tempFactor = factors.x;
+	const darken = factors.y;
 
 	/* Limb cooling: disc-edge sightlines exit through cooler, shallower gas —
 	   the redder rim sells "glowing volume" over "lit ball" */

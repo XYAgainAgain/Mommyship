@@ -4,7 +4,7 @@ import { Break, clamp, float, Fn, If, Loop, mix, mx_noise_float, pow, sin, vec3 
 
 export const cloudCD = /*@__PURE__*/ Fn(([p, seed]) => {
   return sin(mx_noise_float(p.add(seed)).mul(7.0)).mul(0.5).add(0.5);
-});
+}, { p: 'vec3', seed: 'float', return: 'float' });
 
 /* Fixed 8-iteration stack; fractional `octaves` fades the tail. Constant loop bounds
    on purpose — dynamic uniform bounds risk Firefox/Naga rejection. */
@@ -18,7 +18,7 @@ export const cloudNoiseCD = /*@__PURE__*/ Fn(([pos, frq, seed, octaves]) => {
     gain.mulAssign(2.0);
   });
   return n;
-});
+}, { pos: 'vec3', frq: 'float', seed: 'float', octaves: 'float', return: 'float' });
 
 /* Full generator: c1 domain-warps c2, then c3/c1 index a bilinear 4-corner color ramp
    (replaces the original's nebulaeMap texture). `u` is an object of nodes:

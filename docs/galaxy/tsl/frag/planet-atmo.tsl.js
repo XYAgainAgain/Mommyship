@@ -20,15 +20,13 @@ import {
 	cellNoise3D, cellNoise3DDelta, crystals3D, crystals3DDelta
 } from '../glsl/noise-common.tsl.js';
 
-/* Inline noise-common copies removed — now imported from ../glsl/noise-common.tsl.js */
-
-export const cloudLayer = /*@__PURE__*/ Fn( ( [ sp, s, cover, storminess, planetMode ] ) => {
+export const cloudLayer = /*@__PURE__*/ Fn( ( [ sp, s, cover, storminess, planetMode, time ] ) => {
 
 	const result = float( 0 ).toVar();
 
 	If( cover.greaterThanEqual( 0.01 ), () => {
 
-	const t = uTime.mul( add( 0.04, storminess.mul( 0.08 ) ) );
+	const t = time.mul( add( 0.04, storminess.mul( 0.08 ) ) );
 	const isGas = planetMode.equal( 2 );
 
 	/* Gas giants: stretched horizontally for latitude-band streaks.
@@ -58,7 +56,7 @@ export const cloudLayer = /*@__PURE__*/ Fn( ( [ sp, s, cover, storminess, planet
 
 	return result;
 
-} );
+}, { sp: 'vec3', s: 'float', cover: 'float', storminess: 'float', planetMode: 'int', time: 'float', return: 'float' } );
 
 export const flashTint = /*@__PURE__*/ Fn( ( [ h, atmoTint ] ) => {
 
@@ -68,11 +66,11 @@ export const flashTint = /*@__PURE__*/ Fn( ( [ h, atmoTint ] ) => {
 
 	return mix( base, atmoTint.mul( 2.5 ), 0.2 );
 
-} );
+}, { h: 'float', atmoTint: 'vec3', return: 'vec3' } );
 
 /* Returns vec4(flashIntensity, flashColorR, flashColorG, flashColorB) —
    TSL Fn() can only return a single node, no out-params */
-export const lightningFlash = /*@__PURE__*/ Fn( ( [ sp, s, storminess, atmoTint ] ) => {
+export const lightningFlash = /*@__PURE__*/ Fn( ( [ sp, s, storminess, atmoTint, time ] ) => {
 
 	const result = vec4( 0 ).toVar();
 
@@ -86,7 +84,7 @@ export const lightningFlash = /*@__PURE__*/ Fn( ( [ sp, s, storminess, atmoTint 
 
 		const fk = float( k );
 		const period = add( 1.7, fk.mul( 0.85 ) );
-		const cellTime = uTime.div( period );
+		const cellTime = time.div( period );
 		const quantStep = floor( cellTime.mul( stepsPerSec ) ).div( stepsPerSec );
 		const cellSeed = s.add( fk.mul( 37.13 ) ).add( quantStep );
 		const h1 = fract( sin( cellSeed.mul( 127.1 ).add( 311.7 ) ).mul( 43758.5 ) );
@@ -123,7 +121,7 @@ export const lightningFlash = /*@__PURE__*/ Fn( ( [ sp, s, storminess, atmoTint 
 
 	return result;
 
-} );
+}, { sp: 'vec3', s: 'float', storminess: 'float', atmoTint: 'vec3', time: 'float', return: 'vec4' } );
 
 export const main = /*@__PURE__*/ Fn( ( [ uAtmoTint, uAtmoIntensity, uLightDir, uFadeIn, uCloudCover, uCloudColor, uStorminess, uSeed, uPlanetMode, uBandCount ] ) => {
 
@@ -153,7 +151,7 @@ export const main = /*@__PURE__*/ Fn( ( [ uAtmoTint, uAtmoIntensity, uLightDir, 
 		/* FRONT FACE — cloud layer (premultiplied alpha → occluding via blend factors) */
 		const s = fract( uSeed.mul( 0.00000013 ) ).mul( 100.0 );
 		const sp = vLocalPos;
-		const cloudAlpha = cloudLayer( sp, s, uCloudCover, uStorminess, uPlanetMode ).toVar();
+		const cloudAlpha = cloudLayer( sp, s, uCloudCover, uStorminess, uPlanetMode, uTime ).toVar();
 
 		If( uPlanetMode.equal( 2 ).and( cloudAlpha.greaterThan( 0.0 ) ), () => {
 
@@ -170,7 +168,7 @@ export const main = /*@__PURE__*/ Fn( ( [ uAtmoTint, uAtmoIntensity, uLightDir, 
 		/* Lightning flashes — skip for fungal (spore haze, not storms) */
 		If( uStorminess.greaterThan( 0.05 ).and( cloudAlpha.greaterThan( 0.1 ) ).and( uPlanetMode.notEqual( 7 ) ), () => {
 
-			const flashResult = lightningFlash( sp, s, uStorminess, uAtmoTint );
+			const flashResult = lightningFlash( sp, s, uStorminess, uAtmoTint, uTime );
 			litCloud.addAssign( flashResult.yzw.mul( flashResult.x ) );
 
 		} );

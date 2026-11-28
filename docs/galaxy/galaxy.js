@@ -240,7 +240,8 @@ async function init() {
   const systems = await createSystems(scene, cam.camera, renderer);
   /* markerScene pipelines (incl. the big live-atlas module) compile on driver
      threads while asteroids.init does its CPU-side setup */
-  const markerWarm = systems.warmUpShaders(renderer, cam.camera);
+  const warmRT = compositor.makeWarmTarget();
+  const markerWarm = systems.warmUpShaders(renderer, cam.camera, warmRT);
   progress();
   await asteroids.init(scene, systems.getData(), lightmap);
   if (window.gxBoot) window.gxBoot.ping();
@@ -250,6 +251,7 @@ async function init() {
   if (window.gxBoot) window.gxBoot.ping();
   await warmStep();
   await markerWarm;
+  warmRT.dispose();
   progress();
 
   /* Volume — controls drone gain when Muse is off, Muse volume when on */

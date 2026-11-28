@@ -6,7 +6,7 @@
 import {
 	sub, sin, cos, vec3, Fn, dot, fract, floor, mul, vec4, float, add,
 	Loop, If, Break, abs, clamp, pow, select, log, int, exp,
-	max, min, round, normalize, cross, sqrt, length
+	max, min, mix, round, normalize, cross, sqrt, length
 } from 'three/tsl';
 
 export const uvToSphere = /*@__PURE__*/ Fn( ( [ uv ] ) => {
@@ -17,7 +17,7 @@ export const uvToSphere = /*@__PURE__*/ Fn( ( [ uv ] ) => {
 
 	return vec3( sp.mul( cos( theta ) ), cos( phi ), sp.mul( sin( theta ) ) );
 
-} );
+}, { uv: 'vec2', return: 'vec3' } );
 
 export const hash33 = /*@__PURE__*/ Fn( ( [ p_immutable ] ) => {
 
@@ -26,7 +26,19 @@ export const hash33 = /*@__PURE__*/ Fn( ( [ p_immutable ] ) => {
 
 	return fract( sin( p ).mul( 43758.5453 ) ).mul( 2.0 ).sub( 1.0 );
 
-} );
+}, { p: 'vec3', return: 'vec3' } );
+
+/* Value-only gradient noise for vertex displacement; not gnoised(p).x, which uses different arithmetic */
+
+export const gnoise = /*@__PURE__*/ Fn( ( [ p ] ) => {
+
+	const i = floor( p );
+	const f = fract( p );
+	const u = f.mul( f ).mul( sub( 3.0, mul( 2.0, f ) ) );
+
+	return mix( mix( mix( dot( hash33( i ), f ), dot( hash33( i.add( vec3( 1, 0, 0 ) ) ), f.sub( vec3( 1, 0, 0 ) ) ), u.x ), mix( dot( hash33( i.add( vec3( 0, 1, 0 ) ) ), f.sub( vec3( 0, 1, 0 ) ) ), dot( hash33( i.add( vec3( 1, 1, 0 ) ) ), f.sub( vec3( 1, 1, 0 ) ) ), u.x ), u.y ), mix( mix( dot( hash33( i.add( vec3( 0, 0, 1 ) ) ), f.sub( vec3( 0, 0, 1 ) ) ), dot( hash33( i.add( vec3( 1, 0, 1 ) ) ), f.sub( vec3( 1, 0, 1 ) ) ), u.x ), mix( dot( hash33( i.add( vec3( 0, 1, 1 ) ) ), f.sub( vec3( 0, 1, 1 ) ) ), dot( hash33( i.add( vec3( 1, 1, 1 ) ) ), f.sub( vec3( 1, 1, 1 ) ) ), u.x ), u.y ), u.z );
+
+}, { p: 'vec3', return: 'float' } );
 
 /* 3D gradient noise with analytical derivatives — returns vec4(value, dx, dy, dz) */
 
@@ -57,7 +69,7 @@ export const gnoised = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
 	return vec4( value, deriv.x, deriv.y, deriv.z );
 
-} );
+}, { p: 'vec3', return: 'vec4' } );
 
 /* FBM with analytical derivatives — slopeness suppresses amplitude at steep slopes */
 
@@ -83,7 +95,7 @@ export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness ] ) => {
 
 	return vec4( v, derivative.x, derivative.y, derivative.z );
 
-} );
+}, { p: 'vec3', slopeness: 'float', return: 'vec4' } );
 
 /* fbmd with a runtime octave cap (uQuality LOD) — octaves 4 is bit-identical to fbmd.
    Fixed loop bound + Break for WGSL portability, same pattern as ridgedFbm. */
@@ -116,7 +128,7 @@ export const fbmdO = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, octaves ] ) =
 
 	return vec4( v, derivative.x, derivative.y, derivative.z );
 
-} );
+}, { p: 'vec3', slopeness: 'float', octaves: 'float', return: 'vec4' } );
 
 /* Value-only FBM — cheaper, no derivative tracking */
 
@@ -140,7 +152,7 @@ export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness ] ) => {
 
 	return v;
 
-} );
+}, { p: 'vec3', slopeness: 'float', return: 'float' } );
 
 /* fbm with a runtime octave cap — octaves 4 is bit-identical to fbm */
 
@@ -170,7 +182,7 @@ export const fbmO = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, octaves ] ) =>
 
 	return v;
 
-} );
+}, { p: 'vec3', slopeness: 'float', octaves: 'float', return: 'float' } );
 
 /* Ridged FBM — sharp crests via folded noise, weight feedback so small
    waves ride on large ones. Returns 0–~1.2 (can overshoot slightly).
@@ -203,7 +215,7 @@ export const ridgedFbm = /*@__PURE__*/ Fn( ( [ p, freq_immutable, lacunarity, oc
 
 	return sum;
 
-} );
+}, { p: 'vec3', freq: 'float', lacunarity: 'float', octaves: 'int', return: 'float' } );
 
 /* Terrain height dispatch over fbmdO/ridgedFbm — 0 smooth / 1 fractal (default) / 2 ridged.
    octaves is the caller's octave BUDGET (~2–4), not a 0–1 blend, so it is capped/clamped
@@ -235,7 +247,7 @@ export const terrainHeightMixed = /*@__PURE__*/ Fn( ( [ p, slopeness, octaves, t
 
 	return result;
 
-} );
+}, { p: 'vec3', slopeness: 'float', octaves: 'float', terrainType: 'int', return: 'vec4' } );
 
 /* Hexagonal columnar jointing (Giant's Causeway basalt) — three 60°-spaced plane
    waves in a seeded plane make a honeycomb; value peaks along the cell walls so
@@ -254,7 +266,7 @@ export const hexColumns = /*@__PURE__*/ Fn( ( [ p, freq, seed ] ) => {
 
 	return sub( 1.0, abs( h ) );
 
-} );
+}, { p: 'vec3', freq: 'float', seed: 'float', return: 'float' } );
 
 /* Single Gerstner wave on a unit sphere */
 
@@ -268,7 +280,7 @@ export const gerstnerWave = /*@__PURE__*/ Fn( ( [ sp, dir, freq, amp, steep, pha
 
 	return vec4( height, deriv.x, deriv.y, deriv.z );
 
-} );
+}, { sp: 'vec3', dir: 'vec3', freq: 'float', amp: 'float', steep: 'float', phase: 'float', return: 'vec4' } );
 
 /* Kelvin temperature → RGB — Tanner Helland algorithm, HDR uncapped to 5.0 */
 
@@ -282,7 +294,7 @@ export const blackbodyRGB = /*@__PURE__*/ Fn( ( [ kelvin ] ) => {
 
 	return clamp( c, 0.0, 5.0 );
 
-} );
+}, { kelvin: 'float', return: 'vec3' } );
 
 /* Crater hash — distinct from gradient noise hash33 so crater
    placement doesn't correlate with terrain features */
@@ -295,7 +307,7 @@ export const craterHash33 = /*@__PURE__*/ Fn( ( [ p3_immutable ] ) => {
 
 	return fract( p3.xxy.add( p3.yxx ).mul( p3.zyx ) );
 
-} );
+}, { p: 'vec3', return: 'vec3' } );
 
 /* Weighted sinusoidal crater field — sin(2*PI*sqrt(d)) naturally produces
    bowl + raised rim + decay in one expression. 5×5×5 neighbor search.
@@ -326,7 +338,7 @@ export const craterNoise = /*@__PURE__*/ Fn( ( [ x ] ) => {
 
 	return abs( va.div( wt ) );
 
-} );
+}, { x: 'vec3', return: 'float' } );
 
 /* Multi-scale crater field with exponential compression for contrast */
 
@@ -336,7 +348,7 @@ export const craterFbm = /*@__PURE__*/ Fn( ( [ x ] ) => {
 
 	return exp( c.negate().add( 0.05 ) );
 
-} );
+}, { x: 'vec3', return: 'float' } );
 
 /* 3D Voronoi — returns vec3(F1, F2, cellId).
    Transpiler destroyed the triple-nested loop — manually rewritten. */
@@ -374,7 +386,7 @@ export const voronoi3 = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
 	return vec3( sqrt( F1 ), sqrt( F2 ), id );
 
-} );
+}, { p: 'vec3', return: 'vec3' } );
 
 /* 3D distance metric — 0: euclidean (squared), 1: manhattan,
    2: chebyshev, 3: triangular (hex XY + Z).
@@ -401,7 +413,7 @@ export const distMetric3D = /*@__PURE__*/ Fn( ( [ r, metric ] ) => {
 
 	return result;
 
-} );
+}, { r: 'vec3', metric: 'int', return: 'float' } );
 
 /* Metric-aware 3D cellular noise — returns vec4(F1, F2, cellId, 0).
    GLSL out-param removed; delta is available via cellNoise3DDelta().
@@ -443,7 +455,7 @@ export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => 
 
 	return vec4( sqrtF1, sqrtF2, id, 0.0 );
 
-} );
+}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec4' } );
 
 /* Nearest-cell delta for normal perturbation — companion to cellNoise3D.
    Separate function because TSL Fn can only return one node. */
@@ -475,7 +487,7 @@ export const cellNoise3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] 
 
 	return delta;
 
-} );
+}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec3' } );
 
 /* Dual-layer crystal pattern — overlays two cellular noise fields at
    different seeds. Returns vec4(crystalVal, F1, cellId, edgeWidth).
@@ -492,7 +504,7 @@ export const crystals3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 
 	return vec4( crystalVal, pri.x, pri.z, pri.y.sub( pri.x ) );
 
-} );
+}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec4' } );
 
 /* Crystal delta — nearest-cell offset of the primary (closer) layer */
 
@@ -505,4 +517,4 @@ export const crystals3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] )
 
 	return select( c1.x.lessThan( c0.x ), d1, d0 );
 
-} );
+}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec3' } );

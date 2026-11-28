@@ -45,20 +45,22 @@ export async function createCompositor(renderer) {
   quad.frustumCulled = false;
   composeScene.add(quad);
 
-  function ensureRTs() {
-    if (rtsReady) return;
-    const w = renderer.domElement.width;
-    const h = renderer.domElement.height;
-
+  function makeSpaceRT(w, h) {
     /* Match the canvas path's MSAA (antialias: true → 4) so crossing the LOD threshold
        into the compositor doesn't silently drop antialiasing. */
-    spaceRT = new THREE.RenderTarget(w, h, {
+    const rt = new THREE.RenderTarget(w, h, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       samples: 4
     });
     /* Depth readable by the compose pass for the lensing gate; setSize resizes it */
-    spaceRT.depthTexture = new THREE.DepthTexture(w, h);
+    rt.depthTexture = new THREE.DepthTexture(w, h);
+    return rt;
+  }
+
+  function ensureRTs() {
+    if (rtsReady) return;
+    spaceRT = makeSpaceRT(renderer.domElement.width, renderer.domElement.height);
     uSceneDepth.value = spaceRT.depthTexture;
 
     uSpaceTexture.value = spaceRT.texture;
@@ -119,5 +121,9 @@ export async function createCompositor(renderer) {
     renderer.autoClear = false;
   }
 
-  return { render, resize, composeMat, setMuseWarp: (v) => { uMuseWarp.value = v; } };
+  return {
+    render, resize, composeMat, setMuseWarp: (v) => { uMuseWarp.value = v; },
+    /* 1×1 twin of spaceRT for shader warm-up; pipelines key on formats and samples, not size */
+    makeWarmTarget: () => makeSpaceRT(1, 1)
+  };
 }

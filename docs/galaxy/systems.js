@@ -15,7 +15,12 @@ import { main as planetAtlasFragFn, uAtlas as planetUAtlas, uTime as planetAtlas
 import { main as planetAtlasLiveFragFn, uParamTex as planetParamTex, uQuality as planetAtlasQuality } from './tsl/frag/planet-atlas-live.tsl.js';
 import { main as torusVertFn, uTime as torusVertUTime } from './tsl/vert/pulsar-torus.tsl.js';
 import { main as torusFragFn, uTime as torusFragUTime } from './tsl/frag/pulsar-torus.tsl.js';
-import { createRng } from './rng.js';
+import { createRng, hashString } from './rng.js';
+import {
+  TWO_PI, ORBIT_RADIUS, nudgeToResonance, generateOrbitalDefaults, solveKepler, orbitMatrix,
+  pointSegDist, lineHitsSphere, orbitalOffsetInto, orbitalPointXZ, angularSpeed,
+  canonicalToRotatedInto, canonicalToRotated, rotatedToCanonical,
+} from './orbital.js';
 import { bakeStarAtlas } from './star-bake.js';
 import { createStarDetail } from './star-detail.js';
 import { parseMK } from './star-params.js';
@@ -55,18 +60,6 @@ function isGasNGripe(id, body) {
   return id.startsWith('gas-n-gripe') && body?.type === 'station';
 }
 
-/* Orbital scatter — Keplerian ellipses for child body animation */
-const TWO_PI = Math.PI * 2;
-const ORBIT_RADIUS = [null, [5, 10], [2, 4], [1, 2]];
-const ECC_SIGMA    = [0, 0.08, 0.015, 0.015];
-const ECC_MAX      = [0, 0.5,  0.06,  0.06];
-/* Planets: Gaussian centered at 30° σ10°; moons: half-Gaussian σ5° with ±15° cap */
-const INCL_SIGMA   = [0, 10,   5,     5];
-const INCL_CENTER  = [0, 30,   0,     0];
-const INCL_MIN     = [0, 5,    0,     0];
-const INCL_MAX     = [0, 60,   15,    15];
-const ORBIT_PERIOD = [null, [30, 90], [15, 45], [8, 25]];
-
 /* Marker scale per depth: stars 80%, planets 30% of star, moons 25% of planet */
 const DEPTH_SCALE = [0.8, 0.24, 0.06, 0.015];
 
@@ -79,171 +72,9 @@ function getBodyRadius(body) {
   return 1.0;
 }
 
-function hashString(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-  return h;
-}
-
-function rayleighSample(rng, sigma) {
-  return sigma * Math.sqrt(-2 * Math.log(1 - rng.next()));
-}
-
-const RESONANCES = [
-  { ratio: 2,     weight: 0.35 },
-  { ratio: 3/2,   weight: 0.30 },
-  { ratio: 5/3,   weight: 0.15 },
-  { ratio: 4,     weight: 0.10 },
-  { ratio: 5/2,   weight: 0.10 }
-];
-
-/* Probabilistically lock a period ratio toward a simple integer resonance */
-function nudgeToResonance(ratio, rng, strength) {
-  let best = null, bestDist = Infinity;
-  for (const r of RESONANCES) {
-    const dist = Math.abs(ratio - r.ratio);
-    if (dist < bestDist) { bestDist = dist; best = r; }
-  }
-  if (rng.next() > best.weight) return ratio;
-  return ratio + (best.ratio - ratio) * (strength || 0.6);
-}
-
-function generateOrbitalDefaults(bodyId, depth) {
-  const d = Math.min(depth, 3);
-  const rng = createRng(hashString(bodyId));
-  const [rMin, rMax] = ORBIT_RADIUS[d];
-  const [pMin, pMax] = ORBIT_PERIOD[d];
-
-  /* Planets: Gaussian centered at 30°; moons: half-Gaussian clustered near zero */
-  const rawIncl = d >= 2
-    ? Math.abs(rng.gauss()) * INCL_SIGMA[d]
-    : INCL_CENTER[d] + rng.gauss() * INCL_SIGMA[d];
-  const incl = Math.max(INCL_MIN[d], Math.min(rawIncl, INCL_MAX[d])) * (Math.PI / 180);
-
-  return {
-    a: rMin + (rMax - rMin) * rng.next(),
-    e: Math.min(rayleighSample(rng, ECC_SIGMA[d]), ECC_MAX[d]),
-    incl,
-    omega: rng.next() * TWO_PI,
-    Omega: rng.next() * TWO_PI,
-    M0: rng.next() * TWO_PI,
-    period: pMin + (pMax - pMin) * rng.next()
-  };
-}
-
-function solveKepler(M, e) {
-  let E = M + e * Math.sin(M);
-  for (let j = 0; j < 8; j++) {
-    const dE = (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
-    E -= dE;
-    if (Math.abs(dE) < 1e-6) break;
-  }
-  return E;
-}
-
-/* Perifocal → ecliptic rotation as a flat column-major mat3 for the orbit shader.
-   Column-major because Three.js Matrix3.set() is row-major but .elements is column-major,
-   and ShaderMaterial passes .elements directly to GLSL mat3. */
-function orbitMatrix(omega, Omega, incl) {
-  const cw = Math.cos(omega), sw = Math.sin(omega);
-  const cO = Math.cos(Omega), sO = Math.sin(Omega);
-  const cI = Math.cos(incl),  sI = Math.sin(incl);
-  const m = new THREE.Matrix3();
-  /* Row 0: x coefficients for px, py, (unused pz=0) */
-  /* Row 1: y coefficients */
-  /* Row 2: z coefficients */
-  m.set(
-    cO*cw - sO*sw*cI,  -cO*sw - sO*cw*cI,  0,
-    sw*sI,              cw*sI,               0,
-    sO*cw + cO*sw*cI,   -sO*sw + cO*cw*cI,  0
-  );
-  return m;
-}
-
-/* Line segment vs sphere — returns true if the segment passes through the sphere */
-function pointSegDist(p, a, b) {
-  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
-  const t = Math.max(0, Math.min(1,
-    ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / (abx * abx + aby * aby + abz * abz || 1)));
-  return Math.hypot(a.x + abx * t - p.x, a.y + aby * t - p.y, a.z + abz * t - p.z);
-}
-
-function lineHitsSphere(from, to, center, radius) {
-  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-  const fx = from.x - center.x, fy = from.y - center.y, fz = from.z - center.z;
-  const a = dx * dx + dy * dy + dz * dz;
-  const b = 2 * (fx * dx + fy * dy + fz * dz);
-  const c = fx * fx + fy * fy + fz * fz - radius * radius;
-  const disc = b * b - 4 * a * c;
-  if (disc < 0) return false;
-  const sq = Math.sqrt(disc);
-  const t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
-  /* Exclude endpoint neighborhoods so the line's own terminals don't self-block */
-  return (t1 > 0.05 && t1 < 0.95) || (t2 > 0.05 && t2 < 0.95) || (t1 < 0.05 && t2 > 0.95);
-}
-
-/* 3D offset from parent via Keplerian orbital elements (Y-up), written into `out` */
-function orbitalOffsetInto(orb, time, out) {
-  const M = orb.M0 + (TWO_PI / orb.period) * time;
-  const E = solveKepler(M, orb.e);
-  const px = orb.a * (Math.cos(E) - orb.e);
-  const py = orb.a * Math.sqrt(1 - orb.e * orb.e) * Math.sin(E);
-  const cw = Math.cos(orb.omega), sw = Math.sin(orb.omega);
-  const ci = Math.cos(orb.incl),  si = Math.sin(orb.incl);
-  const cO = Math.cos(orb.Omega), sO = Math.sin(orb.Omega);
-  out.x = (cO * cw - sO * sw * ci) * px + (-cO * sw - sO * cw * ci) * py;
-  out.y = sw * si * px + cw * si * py;
-  out.z = (sO * cw + cO * sw * ci) * px + (-sO * sw + cO * cw * ci) * py;
-  return out;
-}
-
-function orbitalOffset(orb, time) {
-  return orbitalOffsetInto(orb, time, { x: 0, y: 0, z: 0 });
-}
-
+const _worldRot = { x: 0, z: 0 };
+const _worldOff = { x: 0, y: 0, z: 0 };
 const _flatOff = { x: 0, y: 0, z: 0 };
-
-/* XZ ellipse point at eccentric anomaly E — same rotation chain as orbitalOffset */
-function orbitalPointXZ(orb, E) {
-  const px = orb.a * (Math.cos(E) - orb.e);
-  const py = orb.a * Math.sqrt(1 - orb.e * orb.e) * Math.sin(E);
-  const cw = Math.cos(orb.omega), sw = Math.sin(orb.omega);
-  const ci = Math.cos(orb.incl);
-  const cO = Math.cos(orb.Omega), sO = Math.sin(orb.Omega);
-  return {
-    x: (cO * cw - sO * sw * ci) * px + (-cO * sw - sO * cw * ci) * py,
-    z: (sO * cw + cO * sw * ci) * px + (-sO * sw + cO * cw * ci) * py
-  };
-}
-
-/* Differential rotation — replicated from galaxy-disk.vert */
-function angularSpeed(radius) {
-  const coreBoost = 0.30 * Math.exp(-radius * 0.05);
-  return 0.06 + 0.008 / (radius + 60) + coreBoost;
-}
-
-/* Out-param variant for per-frame callers (ships) — avoids per-frame object churn. */
-function canonicalToRotatedInto(out, cx, cz, rotationTime) {
-  const r = Math.sqrt(cx * cx + cz * cz);
-  if (r < 0.001) { out.x = cx; out.z = cz; return out; }
-  const angle = angularSpeed(r) * rotationTime;
-  const cos = Math.cos(angle), sin = Math.sin(angle);
-  out.x = cx * cos - cz * sin;
-  out.z = cx * sin + cz * cos;
-  return out;
-}
-
-function canonicalToRotated(cx, cz, rotationTime) {
-  return canonicalToRotatedInto({ x: 0, z: 0 }, cx, cz, rotationTime);
-}
-
-function rotatedToCanonical(rx, rz, rotationTime) {
-  const r = Math.sqrt(rx * rx + rz * rz);
-  if (r < 0.001) return { x: rx, z: rz };
-  const angle = -(angularSpeed(r) * rotationTime);
-  const cos = Math.cos(angle), sin = Math.sin(angle);
-  return { x: rx * cos - rz * sin, z: rx * sin + rz * cos };
-}
 
 function smoothstep(lo, hi, x) {
   const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
@@ -398,7 +229,6 @@ export async function createSystems(scene, camera, renderer) {
   let planetPackedAttr = null;
   let planetLightDirAttr = null;
   let planetIds = [];
-  let planetToStarId = new Map();
   let planetSpins = [];
   let starDetail = null;
   let planetDetail = null;
@@ -414,6 +244,8 @@ export async function createSystems(scene, camera, renderer) {
 
   /* Hierarchy state for depth-ordered orbital computation */
   const bodyMeta = new Map();
+  const systemMembers = new Map();
+  let hierarchyBodies = null;
   const bodyWorldPos = new Map();
   const depthBuckets = [[], [], [], []];
 
@@ -616,16 +448,8 @@ export async function createSystems(scene, camera, renderer) {
         starUAtlas.value = newData.atlas;
         if (oldAtlas) oldAtlas.dispose();
         if (starDetail) {
-          /* Clear the handle before awaiting — a second concurrent rebake would
-             otherwise dispose this same instance twice and orphan its container */
-          const old = starDetail;
-          starDetail = null;
-          markerScene.remove(old.container);
-          old.dispose();
-          detailActiveIds = new Set();
-          const next = await createStarDetail(renderer);
-          starDetail = next;
-          markerScene.add(next.container);
+          starDetail.reset();
+          detailActiveIds.clear();
         }
       }
     } catch (e) {
@@ -695,8 +519,9 @@ export async function createSystems(scene, camera, renderer) {
     bodyWorldPos.clear();
     for (let d = 0; d < 4; d++) depthBuckets[d] = [];
 
+    const bodies = galaxyData.bodies;
     const childrenOf = new Map();
-    for (const [id, body] of Object.entries(galaxyData.bodies)) {
+    for (const [id, body] of Object.entries(bodies)) {
       if (body.parentId) {
         if (!childrenOf.has(body.parentId)) childrenOf.set(body.parentId, []);
         childrenOf.get(body.parentId).push(id);
@@ -708,7 +533,9 @@ export async function createSystems(scene, camera, renderer) {
       if (!body.position || body.parentId) continue;
       const instanceScale = isGasNGripe(id, body)
         ? (FULL_SIZE_CUBES.has(id) ? CUBE_FULL : CUBE_SMALL) * DEPTH_SCALE[0] : DEPTH_SCALE[0];
-      bodyMeta.set(id, { depth: 0, parentId: null, orbital: null, instanceScale });
+      bodyMeta.set(id, {
+        depth: 0, parentId: null, rootId: id, parentStarId: null, starRootId: id, orbital: null, instanceScale,
+      });
       depthBuckets[0].push(id);
       bodyWorldPos.set(id, { x: 0, y: 0, z: 0 });
     }
@@ -844,18 +671,57 @@ export async function createSystems(scene, camera, renderer) {
           }
         }
 
+        const parentMeta = bodyMeta.get(parentId);
+        const parentIsStar = bodies[parentId].type === 'star';
+        const parentStarId = parentIsStar ? parentId : parentMeta.parentStarId;
         const depthFactor = DEPTH_SCALE[Math.min(depth, 3)];
         for (let oi = 0; oi < orbitals.length; oi++) {
           const o = orbitals[oi];
           const instanceScale = isGasNGripe(o.id, galaxyData.bodies[o.id])
             ? (FULL_SIZE_CUBES.has(o.id) ? CUBE_FULL : CUBE_SMALL) * depthFactor
             : depthFactor;
-          bodyMeta.set(o.id, { depth, parentId, orbital: o.orbital, instanceScale, computedOrder: oi + 1 });
+          bodyMeta.set(o.id, {
+            depth, parentId, rootId: parentMeta.rootId, parentStarId,
+            starRootId: parentIsStar ? parentMeta.starRootId : o.id,
+            orbital: o.orbital, instanceScale, computedOrder: oi + 1,
+          });
           depthBuckets[depth].push(o.id);
           bodyWorldPos.set(o.id, { x: 0, y: 0, z: 0 });
         }
       }
     }
+
+    const starFamilies = new Map();
+    for (const [id, meta] of bodyMeta) {
+      if (bodies[id].type !== 'star') continue;
+      const rootId = meta.starRootId;
+      if (!starFamilies.has(rootId)) {
+        // Pool priority follows breadth-first JSON order, including stars beyond the render depth.
+        const family = [rootId];
+        for (let i = 0; i < family.length; i++) {
+          for (const childId of childrenOf.get(family[i]) || []) {
+            if (bodies[childId].type === 'star') family.push(childId);
+          }
+        }
+        starFamilies.set(rootId, family);
+      }
+      meta.starFamily = starFamilies.get(rootId);
+    }
+
+    systemMembers.clear();
+    // Ship spawning depends on JSON body order and includes unpositioned bodies.
+    for (const id in bodies) {
+      const meta = bodyMeta.get(id);
+      let rootId = meta?.rootId ?? id;
+      if (!meta) {
+        let guard = 0;
+        while (bodies[rootId] && bodies[rootId].parentId && guard++ < 16) rootId = bodies[rootId].parentId;
+      }
+      if (!systemMembers.has(rootId)) systemMembers.set(rootId, []);
+      systemMembers.get(rootId).push(id);
+    }
+    for (const ids of systemMembers.values()) Object.freeze(ids);
+    hierarchyBodies = bodies;
 
     /* Only four depth buckets exist, so anything nested deeper silently never renders */
     const orphaned = depthBuckets[3].flatMap(id => childrenOf.get(id) || []);
@@ -884,7 +750,6 @@ export async function createSystems(scene, camera, renderer) {
     planetLightDirAttr = null;
     planetIds = [];
     planetSpins = [];
-    planetToStarId = new Map();
     hitboxes.forEach(hb => { if (hb.parent) hb.removeFromParent(); });
     hitboxes.length = 0;
 
@@ -1070,14 +935,6 @@ export async function createSystems(scene, camera, renderer) {
       planetMarkers.instanceMatrix.needsUpdate = true;
       if (planetMarkers.instanceColor) planetMarkers.instanceColor.needsUpdate = true;
       markerScene.add(planetMarkers);
-      /* Cache planet→starId mapping once to avoid per-frame hierarchy walks */
-      for (const pid of planetIds) {
-        const star = findParentStar(pid, galaxyData.bodies);
-        if (star) {
-          const sid = Object.keys(galaxyData.bodies).find(k => galaxyData.bodies[k] === star);
-          if (sid) planetToStarId.set(pid, sid);
-        }
-      }
     } else if (planetIds.length > 0) {
       /* Fallback — put planets back into sphereIds for basic rendering */
       sphereIds = sphereIds.concat(planetIds);
@@ -1153,9 +1010,7 @@ export async function createSystems(scene, camera, renderer) {
     }
     for (const [id, meta] of bodyMeta) {
       if (meta.depth === 0 || !meta.orbital) continue;
-      let rootId = meta.parentId;
-      let rm = bodyMeta.get(rootId);
-      while (rm && rm.depth > 0) { rootId = rm.parentId; rm = bodyMeta.get(rootId); }
+      const rootId = meta.rootId;
       const body = galaxyData.bodies[id];
       const color = getOrbitColor(id, body);
 
@@ -1227,9 +1082,7 @@ export async function createSystems(scene, camera, renderer) {
   /* Show orbit paths for a tracked body's entire system */
   function showOrbitsForBody(bodyId) {
     trackedOrbitId = bodyId;
-    let trackedRoot = bodyId;
-    let tm = bodyMeta.get(trackedRoot);
-    while (tm && tm.depth > 0) { trackedRoot = tm.parentId; tm = bodyMeta.get(trackedRoot); }
+    const trackedRoot = bodyMeta.get(bodyId)?.rootId ?? bodyId;
 
     for (const [id, ol] of orbitLines) {
       ol.line.visible = ol.rootId === trackedRoot;
@@ -1405,7 +1258,7 @@ export async function createSystems(scene, camera, renderer) {
     for (const id of depthBuckets[0]) {
       const body = galaxyData.bodies[id];
       if (!body?.position) continue;
-      const rot = canonicalToRotated(body.position.x, body.position.z, rotationTime);
+      const rot = canonicalToRotatedInto(_worldRot, body.position.x, body.position.z, rotationTime);
       const wp = bodyWorldPos.get(id);
       wp.x = rot.x; wp.y = body.position.y || 0; wp.z = rot.z;
     }
@@ -1413,7 +1266,7 @@ export async function createSystems(scene, camera, renderer) {
       for (const id of depthBuckets[d]) {
         const meta = bodyMeta.get(id);
         const pw = bodyWorldPos.get(meta.parentId);
-        const off = orbitalOffset(meta.orbital, rotationTime);
+        const off = orbitalOffsetInto(meta.orbital, rotationTime, _worldOff);
         const wp = bodyWorldPos.get(id);
         wp.x = pw.x + off.x; wp.y = pw.y + off.y; wp.z = pw.z + off.z;
       }
@@ -1421,20 +1274,29 @@ export async function createSystems(scene, camera, renderer) {
 
     /* Write star instance matrices + crossfade from faction color to atlas texture */
     if (hasStars) {
-      /* Detail pool updates FIRST so the instance loop writes matching dither fades.
-         Walk parent chain so tracking a planet activates its parent star. */
+      /* Detail pool updates FIRST so the instance loop writes matching dither fades. */
       if (starDetail) {
+        const bodies = galaxyData.bodies;
+        const hierarchyCurrent = hierarchyBodies === bodies;
         let starTrackId = trackedId || null;
-        if (starTrackId && galaxyData.bodies[starTrackId]?.type !== 'star') {
-          let cur = galaxyData.bodies[starTrackId]?.parentId, curGuard = 0;
-          while (cur && galaxyData.bodies[cur]?.type !== 'star' && curGuard++ < 16) cur = galaxyData.bodies[cur]?.parentId;
-          if (galaxyData.bodies[cur]?.type === 'star') starTrackId = cur;
+        if (starTrackId && bodies[starTrackId]?.type !== 'star') {
+          const meta = hierarchyCurrent ? bodyMeta.get(starTrackId) : null;
+          if (meta) {
+            starTrackId = meta.parentStarId ?? starTrackId;
+          } else {
+            let cur = bodies[starTrackId]?.parentId, curGuard = 0;
+            while (cur && bodies[cur]?.type !== 'star' && curGuard++ < 16) cur = bodies[cur]?.parentId;
+            if (bodies[cur]?.type === 'star') starTrackId = cur;
+          }
         }
-        detailActiveIds = starDetail.update(starTrackId, camera.position, bodyWorldPos, galaxyData, rotationTime, bodyMeta, cinemaMode);
+        const starFamily = hierarchyCurrent ? bodyMeta.get(starTrackId)?.starFamily : null;
+        detailActiveIds = starDetail.update(
+          starTrackId, camera.position, bodyWorldPos, galaxyData, rotationTime, bodyMeta, cinemaMode, starFamily
+        );
       }
 
       _dummy.quaternion.identity();
-      const camPos = camera.position;
+      const viewPos = camera.position;
       let cfDirty = false, fadeDirty = false;
       for (let i = 0; i < starIds.length; i++) {
         const id = starIds[i];
@@ -1454,7 +1316,7 @@ export async function createSystems(scene, camera, renderer) {
         _dummy.scale.setScalar(meta.instanceScale * (meta.mkRadius || 1));
         _dummy.updateMatrix();
         starMarkers.setMatrixAt(i, _dummy.matrix);
-        const dx = camPos.x - wp.x, dy = camPos.y - wp.y, dz = camPos.z - wp.z;
+        const dx = viewPos.x - wp.x, dy = viewPos.y - wp.y, dz = viewPos.z - wp.z;
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
         const appSize = MARKER_RADIUS * meta.instanceScale * (meta.mkRadius || 1) / dist;
         const cf = smoothstep(STAR_CF_LOW, STAR_CF_HIGH, appSize);
@@ -1506,12 +1368,12 @@ export async function createSystems(scene, camera, renderer) {
     /* Write planet/moon instance matrices + crossfade + light direction */
     planetAtlasUTime.value = rotationTime;
     if (hasPlanets) {
-      const camPos = camera.position;
+      const viewPos = camera.position;
 
       /* Detail update FIRST so planetDetailActiveIds is current before the instance loop */
       if (planetDetail) {
         planetDetailActiveIds = planetDetail.update(
-          trackedId || null, camPos, bodyWorldPos, galaxyData,
+          trackedId || null, viewPos, bodyWorldPos, galaxyData,
           rotationTime, bodyMeta, cinemaMode
         );
       }
@@ -1546,7 +1408,7 @@ export async function createSystems(scene, camera, renderer) {
         planetMarkers.setMatrixAt(i, _dummy.matrix);
 
         /* Crossfade: big on screen = atlas texture, small = faction color */
-        const dx = camPos.x - wp.x, dy = camPos.y - wp.y, dz = camPos.z - wp.z;
+        const dx = viewPos.x - wp.x, dy = viewPos.y - wp.y, dz = viewPos.z - wp.z;
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
         const visualRadius = MARKER_RADIUS * meta.instanceScale * (meta.planetRadius || 1);
         const appSize = visualRadius / dist;
@@ -1564,7 +1426,7 @@ export async function createSystems(scene, camera, renderer) {
           pcfDirty = true;
         }
 
-        const starId = planetToStarId.get(id);
+        const starId = meta.parentStarId;
         if (starId) {
           const starWp = bodyWorldPos.get(starId);
           if (starWp) {
@@ -2024,7 +1886,8 @@ export async function createSystems(scene, camera, renderer) {
     canonicalToRotatedInto,
     rotatedToCanonical,
     getBodyWorldPos: (id) => bodyWorldPos.get(id) || null,
-    getBodyMeta: (id) => bodyMeta.get(id) || null,
+    getBodyMeta: (id, bodies = hierarchyBodies) => bodies === hierarchyBodies ? bodyMeta.get(id) || null : null,
+    getSystemMembers: (rootId) => hierarchyBodies === galaxyData.bodies ? systemMembers.get(rootId) ?? [] : null,
     flattenPositions,
     flattenPositionsInto,
     onDataChanged: (fn) => { dataListeners.push(fn); },
@@ -2039,15 +1902,14 @@ export async function createSystems(scene, camera, renderer) {
     set needsLabelRender(v) { needsLabelRender = v; },
     labelRenderer,
     markerScene,
-    /* Force GPU to compile all hidden detail shader programs during loading */
-    async warmUpShaders(renderer, camera) {
+    /* Compiles the hidden detail shaders for the canvas and for rtTwin's target */
+    async warmUpShaders(renderer, camera, rtTwin = null) {
       const targets = [];
-      /* Collect one material from each pool entry type — planet detail + atmo + glow */
       if (planetDetail) {
         for (const child of planetDetail.container.children) {
           if (!child.visible) { child.visible = true; targets.push(child); }
           for (const gc of child.children) {
-            if (!gc.visible) { gc.visible = true; targets.push(gc); }
+            if (!gc.visible && !gc.userData.parked) { gc.visible = true; targets.push(gc); }
           }
         }
       }
@@ -2066,11 +1928,28 @@ export async function createSystems(scene, camera, renderer) {
       for (const pt of pulsarFarTori) {
         if (!pt.mesh.visible) { pt.mesh.visible = true; targets.push(pt.mesh); }
       }
-      await renderer.compileAsync(markerScene, camera);
-      /* compileAsync builds shader modules only — a real render forces PSO
-         compilation now, while the loading overlay still covers the canvas */
-      renderer.render(markerScene, camera);
-      for (const t of targets) t.visible = false;
+      const draw = () => {
+        renderer.render(markerScene, camera);
+        if (!rtTwin) return;
+        renderer.setRenderTarget(rtTwin);
+        renderer.render(markerScene, camera);
+        renderer.setRenderTarget(null);
+      };
+      const surface = planetDetail?.container.children[0]?.children[0];
+      try {
+        await renderer.compileAsync(markerScene, camera);
+        /* compileAsync builds shader modules only; a real draw compiles the pipeline (PSO) */
+        draw();
+        /* Crystalline surfaces drop depthWrite mid-fade, a separate WebGPU pipeline */
+        if (surface) {
+          for (const t of targets) t.visible = t === surface.parent;
+          surface.material.depthWrite = false;
+          draw();
+        }
+      } finally {
+        if (surface) surface.material.depthWrite = true;
+        for (const t of targets) t.visible = false;
+      }
     }
   };
 }
