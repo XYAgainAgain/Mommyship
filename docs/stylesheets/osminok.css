@@ -55,6 +55,21 @@ body:has(.osminok-ocean) .md-main {
   ) !important;
 }
 
+/* The engine sets osm-next-live after its first frame; until then the old gradient stays */
+body.osm-next-live:has(.osminok-next) .md-main {
+  background: none !important;
+}
+
+/* onScroll writes the bio layers' display inline */
+body.osm-next-live:has(.osminok-next) .osminok-bio {
+  display: none !important;
+}
+
+/* The engine's sky replaces the old storm, waves, and fade. Hidden, not removed, so the storm canvas keeps its size. */
+body.osm-next-live:has(.osminok-next) .ocean-surface {
+  visibility: hidden;
+}
+
 body:has(.osminok-ocean) .md-main__inner,
 body:has(.osminok-ocean) .md-content,
 body:has(.osminok-ocean) .md-content__inner {
@@ -557,6 +572,12 @@ body:has(.osminok-dive) .md-typeset h3#_1 {
   border-bottom: none;
 }
 
+/* dive-next's four altitude headings span its data-home of −100 m */
+body:has(.osminok-next) .md-typeset .osm-air {
+  height: 250px;
+  contain-intrinsic-size: auto 250px;
+}
+
 /* Hide permalink anchors on dive headings */
 body:has(.osminok-dive) .md-typeset h3 .headerlink,
 body:has(.osminok-dive) .md-typeset h4 .headerlink {
@@ -974,6 +995,20 @@ body:has(.osminok-landing) .ocean-surface {
 .dive-overlay__btn:focus-visible {
   outline: 2px solid #64D2E6;
   outline-offset: 3px;
+}
+
+.dive-overlay__btn:disabled,
+.dive-overlay__btn:disabled:hover {
+  background: oklch(42% 0.02 220);
+  color: oklch(78% 0.02 220);
+  box-shadow: none;
+  cursor: progress;
+  text-wrap: balance;
+  transition: color 0.2s;
+}
+
+.dive-overlay__btn--fading:disabled {
+  color: transparent;
 }
 
 /* Lock scroll while overlay is visible */
