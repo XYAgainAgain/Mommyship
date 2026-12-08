@@ -6,7 +6,7 @@ import {
 import {
   haze, ambientAt, waterAt, slot, wave, cycles, TAU, frustumDist, spriteMaterial, instancedMesh, hash11, hash21, hash33, uAspect, uTanHalf, mulberry32,
 } from '../core/index.js';
-import { pxAt, rngKit, lane, bandFade, bandOf, disc, packInstances, setDensity, faded, densityOf, vary, rangeOf, glowMesh } from './common.js';
+import { pxAt, rngKit, lane, bandFade, bandOf, disc, packInstances, setDensity, faded, densityOf, vary, rangeOf, glowMesh, residencyUniforms, residentCell, residentPitch, residentSalt } from './common.js';
 import { createImpostor, safeAtan } from './impostor.js';
 import { TUNING } from './tuning.js';
 
@@ -161,21 +161,23 @@ function hueTurn(c, t) {
 }
 
 /* stage: { dist, yaw, pitch (rad), count } uniforms for the studio's rows, whose aA.x is the slot in the ring; null for the lane */
-function nodes(uniforms, shared, lightBuffer, imp, model, stage = null) {
+function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   const A = slot('aA'), B = slot('aB'), C = slot('aC'), D = slot('aD'), E = slot('aE'), F = slot('aF');
-  // Fixed per animal in the lane and on the stage; speed varies per group, so groups stay together
-  const id = D.w.mul(16).add(D.y);
+  const resident = stage ? null : residentCell(A.xy, residentPitch(A.z, F.y), salt, uniforms);
+  const groupId = resident?.id ?? D.w;
+  const id = resident ? groupId.add(D.y.mul(104729)) : D.w.mul(16).add(D.y);
+  const phase = (base, key) => resident ? base.add(resident.roll(key)) : base;
   const knob = (key, at = id) => vary(uniforms, key, at);
   const W = B.w.mul(knob('size'));
-  const speed = D.x.mul(knob('speed', D.w)), speedAbs = abs(speed);
+  const speed = D.x.mul(knob('speed', groupId)), speedAbs = abs(speed);
 
   // Mirrors jetG; the offset never runs backward
   const jetHz = E.x.mul(knob('jetRate'));
-  const ph = fract(cycles(jetHz).add(E.y));
+  const ph = fract(cycles(jetHz).add(phase(E.y, 4)));
   const ease = exp(ph.mul(-JET_D)).oneMinus().mul(JET_N / JET_D).sub(exp(ph.mul(-(JET_A + JET_D))).oneMinus().mul(JET_N / (JET_A + JET_D)));
   const jetOffset = ease.sub(ph).mul(speedAbs.mul(1 - JET_FLOOR).div(jetHz));
   const rock = E.z.mul(knob('rock')).mul(exp(ph.mul(-3))).mul(sin(ph.mul(TAU * 1.5)));
-  const bob = wave(0.11, A.w).mul(W.mul(0.25));
+  const bob = wave(0.11, phase(A.w, 5)).mul(W.mul(0.25));
 
   let center, fwd, up, right, fade, on;
   if (stage) {
@@ -189,11 +191,12 @@ function nodes(uniforms, shared, lightBuffer, imp, model, stage = null) {
     center = cameraPosition.add(vec3(ring.x, ring.y.add(bob), stage.dist.negate())).add(fwd.mul(jetOffset));
     on = imp.ready;
   } else {
-    const at = lane({ seed: A.xy, dist: A.z, speed, marginX: F.y, marginY: F.y });
-    const p = mix(at.frac.oneMinus(), at.frac, step(0, speed));
+    const at = lane({ seed: A.xy, dist: A.z, speed, marginX: F.y, marginY: F.y, resident });
+    const dirSign = mix(-1, 1, step(0, speed)).mul(resident.direction);
+    const p = mix(at.frac.oneMinus(), at.frac, step(0, dirSign));
 
     // Some passes turn around for no reason; some lose a member and bolt back the way they came
-    const roll = hash33(vec3(at.lapX, at.lapY, D.w));
+    const roll = hash33(vec3(at.lapX, resident.id, D.w));
     // A turned pass leaves at p = 2·eventAt, so eventAt stays under 0.5 to exit before the lane wraps
     const eventAt = roll.y.mul(0.16).add(0.3);
     const gobbled = step(roll.x, uniforms.gobbleChance), turned = step(roll.x, uniforms.gobbleChance.add(uniforms.turnChance)).sub(gobbled);
@@ -205,10 +208,9 @@ function nodes(uniforms, shared, lightBuffer, imp, model, stage = null) {
     const turn = smoothstep(eventAt, eventAt.add(mix(0.03, 0.012, gobbled)), p).mul(gobbled.add(turned));
 
     // Only ever nearer than the lane distance, so the lane's wrap edge stays off screen
-    const approachS = wave(E.w, F.x), approachC = wave(E.w, F.x.add(0.25));
+    const approachS = wave(E.w, phase(F.x, 6)), approachC = wave(E.w, phase(F.x, 6).add(0.25));
     const z = at.z.add(C.w.mul(approachC.oneMinus().mul(0.5)));
     const vz = C.w.mul(E.w).mul(Math.PI).mul(approachS);
-    const dirSign = mix(-1, 1, step(0, speed));
     const vx = speedAbs.mul(dirSign).mul(mix(1, 3, gobbled.mul(turn)));
     const swing = sin(turn.mul(Math.PI)).mul(abs(vx)).mul(select(vz.greaterThanEqual(0), 1, -1));
     const heading = vec3(vx.mul(cos(turn.mul(Math.PI))), 0, vz.add(swing));
@@ -216,8 +218,8 @@ function nodes(uniforms, shared, lightBuffer, imp, model, stage = null) {
     up = vec3(0, 1, 0);
     right = vec3(fwd.z, 0, fwd.x.negate());
     const anchor = vec3(cameraPosition.x.add(pRun.sub(0.5).mul(at.spanX).mul(dirSign)), at.y.add(bob), z);
-    center = anchor.add(fwd.mul(B.x.add(jetOffset))).add(right.mul(B.y)).add(vec3(0, B.z, 0));
-    fade = faded(bandFade(center.y.negate(), uniforms.band), shared);
+    center = anchor.add(fwd.mul(B.x.add(jetOffset))).add(right.mul(B.y)).add(vec3(0, B.z.mul(resident.direction), 0));
+    fade = faded(bandFade(center.y.negate(), uniforms.band), shared).mul(resident.fade);
     on = fade.greaterThan(0.002).select(1, 0).mul(gone.oneMinus()).mul(imp.ready);
   }
   const fwdR = fwd.mul(cos(rock)).add(up.mul(sin(rock)));
@@ -234,7 +236,8 @@ function nodes(uniforms, shared, lightBuffer, imp, model, stage = null) {
 
   // Everything constant across a sprite rides varyings built from attributes and uniforms only
   const depth = center.y.negate(), t = haze(dist);
-  const tint = hueTurn(C.xyz, knob('hue')), gain = knob('gain'), sway = knob('sway');
+  const tint = hueTurn(C.xyz, knob('hue').add(resident ? resident.roll(7).mul(0.12).sub(0.06) : 0));
+  const gain = knob('gain'), sway = knob('sway');
   const tr = imp.project(view, vec3(0, 0, -1)), tl = tr.length(), tlS = max(tl, 1e-3), tlK = smoothstep(0.05, 0.3, tl);
   const fv = varying(imp.frame(view));
   const trail = varying(vec4(tr.div(tlS), tlS.reciprocal().mul(imp.tileWorld), tlK.mul(tlK).mul(ph.mul(0.6).add(0.4)).mul(sway).mul(0.05)));
@@ -326,6 +329,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   group.name = 'critters-glowspirals';
   const T = TUNING.glowspirals;
   const uniforms = Object.fromEntries(Object.entries(T.knobs).map(([k, v]) => [k, uniform(v)]));
+  Object.assign(uniforms, residencyUniforms());
   uniforms.band = uniform(new THREE.Vector4(...BAND));
   for (const [k, [lo, hi]] of Object.entries(T.ranges)) rangeOf(uniforms, k).value.set(lo, hi, 1);
   const model = nautilusParts();
@@ -336,7 +340,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   const { rows, ends } = build(seed, model.shellSize);
   const geo = packInstances(base, rows, SLOTS);
   const feedGeo = packInstances(feedBase, feedRows(rows), SLOTS);
-  const n = nodes(uniforms, shared, lightBuffer, imp, model);
+  const n = nodes(uniforms, shared, lightBuffer, imp, model, residentSalt(seed));
   // Until the bake, a material that draws nothing stands in, so no shader samples the empty atlas
   const idle = spriteMaterial(positionLocal.mul(0), vec4(0, 0, 0, 0));
   const mesh = instancedMesh(geo, idle), lightMesh = instancedMesh(geo, n.light), feedMesh = glowMesh(feedGeo, n.feed, n.feedOn);
@@ -365,7 +369,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
     const sBase = new THREE.PlaneGeometry(1, 1), sFeedBase = new THREE.PlaneGeometry(1, 1, 14, 1);
     const fill = pick(1, STAGE_MAX);
     const sGeo = packInstances(sBase, fill, SLOTS), sFeedGeo = packInstances(sFeedBase, feedRows(fill), SLOTS);
-    const sn = nodes(uniforms, shared, lightBuffer, imp, model, stageU);
+    const sn = nodes(uniforms, shared, lightBuffer, imp, model, null, stageU);
     const sMesh = instancedMesh(sGeo, idle), sLight = instancedMesh(sGeo, sn.light), sFeed = glowMesh(sFeedGeo, sn.feed, sn.feedOn);
     sMesh.renderOrder = -1;
     imp.watch(sMesh);

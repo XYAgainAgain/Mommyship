@@ -3,8 +3,8 @@ import {
   abs, cameraPosition, cos, dot, exp, float, int, ivec2, length, max, min, mix, normalize, positionLocal, round, sign, sin, smoothstep, step, textureLoad,
   uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { haze, slot, wave, TAU, frustumDist, spriteMaterial, instancedMesh, mulberry32, uCycle, uTanHalf, uAspect, CURRENT, PERIOD } from '../core/index.js';
-import { PALETTES, pxAt, rngKit, lane, bandFade, packInstances, setDensity, inView, faded, paleWithDepth, densityOf, noise1, glowMesh } from './common.js';
+import { haze, slot, wave, TAU, frustumDist, spriteMaterial, instancedMesh, mulberry32 } from '../core/index.js';
+import { PALETTES, pxAt, rngKit, lane, bandFade, packInstances, setDensity, inView, faded, paleWithDepth, densityOf, noise1, glowMesh, residencyUniforms, residentCell, residentPitch, residentSalt, lanePassJS } from './common.js';
 
 const SEGMENTS = 48;
 const POINTS = SEGMENTS + 1;
@@ -14,7 +14,7 @@ const NODE = 0.1; // share of the length behind the snout where the wave envelop
 const F_IDLE = 0.6, F_K = 1.4; // tail beat: Hz at rest plus Hz per body length/s
 const DAMP_PX = 360; // tails past this length (CSS px) swing less
 const BOLT = 3; // a bolting mate's speed multiple; the shader's pRun runs at the same multiple
-const PAD_X = 1.15, PAD_Y = 1.2; // mirrors lane()'s defaults in common.js
+const eelPitch = (dist, len) => residentPitch(dist, typeof len === 'number' ? Math.fround(len * Math.fround(0.6)) : len.mul(0.6));
 /* Sizes in CSS px and px/s; interval is the seconds between passes over one screen, shared by a tier's lanes */
 const TIERS = [
   { band: [200, 1200], lanes: 5, len: [80, 150], w: [2, 4], speed: [150, 520], interval: [2.5, 5], pal: 'shallow' },
@@ -24,7 +24,6 @@ const TIERS = [
 const SLOTS = ['aA', 'aB', 'aC', 'aD', 'aE'];
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const fract = (x) => x - Math.floor(x);
 const smooth = (a, b, x) => { if (b <= a) return x < a ? 0 : 1; const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const damp = (lenPx) => Math.min(1, Math.sqrt(DAMP_PX / lenPx));
 /* Measured slip U/V: the body wave outruns the eel ~5× at a prowl, ~2× at a dash */
@@ -209,30 +208,26 @@ function tickGroup(g, U, dt) {
   }
 }
 
-/* JS twin of lane() in common.js: pass id and progress p (0–1 along the swim) for this frame */
-function passOf(g, cam, U) {
-  const L = g.lane, halfH = L.dist * uTanHalf.value;
-  const spanX = 2 * PAD_X * halfH * uAspect.value + 2 * (L.len * 0.6 + L.gap * U.gap.value * 0.5);
-  const spanY = 2 * PAD_Y * halfH + 2 * L.len * 0.6;
-  const yPhase = L.sy - cam.y / spanY;
-  const y = cam.y + (fract(yPhase) - 0.5) * spanY;
-  const v = CURRENT.drift.value + L.speed * U.speed.value;
-  const lapTurns = Math.round((v * PERIOD) / spanX);
-  const surge = CURRENT.surge.value * Math.sin(fract(uCycle.value * Math.round(CURRENT.surgeHz.value * PERIOD) + y / CURRENT.surgeLen.value) * TAU);
-  const xPhase = L.sx - cam.x / spanX + uCycle.value * lapTurns + surge / spanX;
-  const lap = Math.floor(xPhase), turns = Math.max(1, Math.abs(lapTurns)), frac = xPhase - lap;
-  return { id: (lap - turns * Math.floor(lap / turns)) * 131071 + Math.floor(yPhase), p: L.speed >= 0 ? frac : 1 - frac };
+function passOf(g, cam, U, salt) {
+  const L = g.lane, f = Math.fround;
+  const lenMargin = f(f(L.len) * f(0.6));
+  const gapMargin = f(f(f(L.gap) * f(U.gap.value)) * 0.5);
+  return lanePassJS({
+    seed: [L.sx, L.sy], pitch: eelPitch(f(L.dist), f(L.len)), salt,
+    dist: L.dist, speed: f(f(L.speed) * f(U.speed.value)), marginX: f(lenMargin + gapMargin), cam,
+  });
 }
 
 /* Only a pair's lead is ever taken, once per pass; its mate then bolts on the body solve */
-function passGroup(g, cam, U) {
+function passGroup(g, cam, U, salt) {
   if (g.members.length < 2) return;
-  const { id, p } = passOf(g, cam, U);
+  const { cellY, lapX, id, p } = passOf(g, cam, U, salt);
   const mate = g.members[1];
-  if (id !== g.pass) {
+  if (cellY !== g.cellY || lapX !== g.pass) {
     if (mate.bolt) recoil(g);
-    g.pass = id;
-    const r = mulberry32((g.seed ^ Math.imul(id | 0, 0x9E3779B1)) >>> 0);
+    g.cellY = cellY;
+    g.pass = lapX;
+    const r = mulberry32((g.seed ^ id ^ Math.imul(lapX, 0x9E3779B1)) >>> 0);
     g.taken = r() < U.eatChance.value ? 1 : 0;
     g.eatAt = 0.42 + 0.16 * r();
   }
@@ -243,12 +238,17 @@ function passGroup(g, cam, U) {
   }
 }
 
-function nodes(uniforms, shared, tex) {
+function nodes(uniforms, shared, tex, salt) {
   const A = slot('aA'), B = slot('aB'), C = slot('aC'), D = slot('aD'), E = slot('aE');
-  const len = B.x, width = B.y, speed = B.z, tilt = B.w, role = E.x;
-  const at = lane({ seed: A.xy, dist: A.z, speed: speed.mul(uniforms.speed), marginX: len.mul(0.6).add(D.x.mul(uniforms.gap).mul(0.5)), marginY: len.mul(0.6) });
-  const dirSign = sign(speed);
-  const p = mix(at.frac.oneMinus(), at.frac, step(0, speed));
+  const resident = residentCell(A.xy, eelPitch(A.z, B.x), salt, uniforms);
+  const lengthScale = resident.roll(5).mul(0.3).add(0.85);
+  const len = B.x.mul(lengthScale);
+  const width = B.y.mul(resident.roll(6).mul(0.4).add(0.8));
+  const tilt = B.w.add(resident.roll(7).mul(0.3).sub(0.15)), role = E.x;
+  const margin = B.x.mul(0.6);
+  const at = lane({ seed: A.xy, dist: A.z, speed: B.z.mul(uniforms.speed), marginX: margin.add(D.x.mul(uniforms.gap).mul(0.5)), marginY: margin, resident });
+  const dirSign = sign(B.z).mul(resident.direction);
+  const p = mix(at.frac.oneMinus(), at.frac, step(0, dirSign));
   const row = int(E.y);
 
   // The CPU rolls each pass in the last column (taken, eat point), so its body solve can drive the bolt
@@ -260,7 +260,7 @@ function nodes(uniforms, shared, tex) {
   const gone = max(fled.mul(isMate.oneMinus()), step(1, pRun));
 
   // Phased by the pair's shared seed, so mates breathe together and their coil stays aligned
-  const sc = wave(0.064, A.x.mul(3)).mul(0.15).add(0.85);
+  const sc = wave(0.064, resident.roll(4)).mul(0.15).add(0.85);
   const cosT = cos(tilt), sinT = sin(tilt);
   const dir = vec2(dirSign.mul(cosT), sinT);
   const perp = vec2(dir.y.negate(), dir.x);
@@ -268,7 +268,7 @@ function nodes(uniforms, shared, tex) {
   const mid = vec2(cameraPosition.x.add(travel.mul(dirSign)), at.y.add(travel.mul(sinT).div(cosT)));
   const depth = mid.y.negate();
   const span = D.z.sub(D.y);
-  const fade = faded(bandFade(depth, vec4(D.y, D.y.add(span.mul(0.1)), D.z.sub(span.mul(0.1)), D.z)), shared);
+  const fade = faded(bandFade(depth, vec4(D.y, D.y.add(span.mul(0.1)), D.z.sub(span.mul(0.1)), D.z)), shared).mul(resident.fade);
   const on = fade.greaterThan(0.002).select(1, 0).mul(gone.oneMinus());
 
   // The CPU solve writes the body shape relative to the head, which the lane above places
@@ -286,11 +286,12 @@ function nodes(uniforms, shared, tex) {
   const taper = u.mul(u).mul(-0.45).add(1);
   const body = (spread) => {
     const halfW = width.mul(2).mul(sc).mul(taper).mul(spread).mul(front.mul(0.15).add(1));
-    const spine = dir.mul(len.mul(0.5).add(here.x)).add(perp.mul(lat)).mul(sc);
+    const spine = dir.mul(B.x.mul(0.5).add(here.x)).add(perp.mul(lat)).mul(sc).mul(lengthScale);
     return vec3(mid.add(spine.add(normal.mul(positionLocal.y.mul(2).mul(halfW))).mul(on)), at.z.add(lift));
   };
 
-  const col = varying(paleWithDepth(C.xyz, depth, vec3(210 / 255, 190 / 255, 200 / 255), vec3(0.6, 0.7, 0.5)).mul(haze(A.z)));
+  const color = C.xyz.mul(vec3(resident.roll(8), resident.roll(9), resident.roll(10)).mul(0.5).add(0.75));
+  const col = varying(paleWithDepth(color, depth, vec3(210 / 255, 190 / 255, 200 / 255), vec3(0.6, 0.7, 0.5)).mul(haze(A.z)));
   const alpha = varying(C.w.mul(fade));
   const lit = varying(front.mul(0.35).add(1));
   const v = uv().y.mul(2).sub(1), av = abs(v);
@@ -316,7 +317,9 @@ function nodes(uniforms, shared, tex) {
 export function create({ seed = 1, quality = 'high', shared = null } = {}) {
   const group = new THREE.Group(), lightGroup = new THREE.Group();
   group.name = 'critters-eels';
+  const salt = residentSalt(seed);
   const uniforms = {
+    ...residencyUniforms(),
     gain: uniform(1.6), lightGain: uniform(0.4), lightSpread: uniform(5), speed: uniform(1), gap: uniform(0.6), eatChance: uniform(0.2),
     // Read on the CPU by the body solve; uniforms only so the lab's sliders can bind them
     amp: uniform(1), waves: uniform(1), waveRate: uniform(1), turn: uniform(1), wander: uniform(1),
@@ -332,7 +335,7 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
-  const n = nodes(uniforms, shared, tex);
+  const n = nodes(uniforms, shared, tex, salt);
   const mesh = glowMesh(geo, n.main, n.on), lightMesh = instancedMesh(geo, n.light);
   // The body transform mirrors the strip, so its winding flips
   n.main.side = n.light.side = THREE.DoubleSide;
@@ -377,7 +380,7 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
       const vis = (shared?.showAll.value > 0 || inView(frame.depth, frame.viewM * 2, band)) && geo.instanceCount > 0;
       mesh.visible = lightMesh.visible = vis;
       if (!vis) return;
-      for (const g of live()) passGroup(g, camera.position, uniforms);
+      for (const g of live()) passGroup(g, camera.position, uniforms, salt);
       solve(dt);
     },
     stats: () => geo.instanceCount,

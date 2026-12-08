@@ -1,21 +1,128 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, Discard, float, vec2, vec3, vec4, uniform, varying, positionGeometry, frontFacing, normalize, dot, mix,
-  smoothstep, clamp, max, abs, exp, pow, sqrt, length, reflect, texture, log2, sin, cos, step,
+  smoothstep, clamp, max, abs, exp, pow, sqrt, length, reflect, texture, log2, sin, cos, step, screenUV, log, renderGroup, floor,
+  screenCoordinate, fract,
 } from 'three/tsl';
-import { uTextDist, uTanHalf, uAspect, uCamDepth, uViewM, PX_PER_M, depthAtScreen, ambientAt, fogMix, haze } from '../core/index.js';
-import { aboveLine, softCap, hazeColor, hazeAt, foamOf } from './common.js';
+import {
+  uTextDist, uTanHalf, uAspect, uCamDepth, uViewM, PX_PER_M, depthAtScreen, ambientAt, fogMix, haze, valueNoise, hash21, hash22,
+} from '../core/index.js';
+import { aboveLine, softCap, hazeColor, hazeAt, foamOf, compileQuad } from './common.js';
 import { CHOP_N } from './chop.js';
 import { columnDepth } from './surface.js';
+import { rainPocks } from './rain.js';
 
 export const SEA_FAR = 3900; // m; the camera's far plane is 4000
 const CHOP_IN = 40; // m past the cut over which the FFT chop fades in
 const HANDOFF = 30; // m; analytic trains shorter than this hand over to the FFT chop
-const TRAIL_S = 1.2; // s back in time the foam trail looks for the crest that passed
+const FOAM_FAR = 1600; // m; the foam memory's far edge, past which foam is the present crests' alone
+const FOAM_PAD = 60; // m past the view's edge the memory covers, for the waves' sway
+const FRESH_S = 0.7; // s for fresh foam to fade to 1/e
+const SPREAD = 6; // 1/s: the share of a texel's foam that trades with its four neighbors, about 3 texels² a second
+const SPREAD_MAX = 0.5; // the most one pass may trade, so a long gap spreads no further than one step
+
+/* A point turned by `a` rad and divided by `s` m, so texture tiles at different scales never line up */
+const turn = (p, a, s) => vec2(p.x.mul(Math.cos(a)).sub(p.y.mul(Math.sin(a))), p.x.mul(Math.sin(a)).add(p.y.mul(Math.cos(a)))).div(s);
+
+/* Foam that remembers, stored per water parcel in rest space, so the swell carries it and crests pass through it.
+   Rows run log-spaced from the cut to FOAM_FAR; r, g, and b hold the newest break, decayed at three rates. */
+function createFoamMemory(size) {
+  const make = () => {
+    const t = new THREE.RenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false });
+    t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter;
+    t.texture.generateMipmaps = false;
+    return t;
+  };
+  const targets = [make(), make()];
+  const u = {
+    span: uniform(1).setGroup(renderGroup), // half width ÷ distance the memory covers
+    dt: uniform(0).setGroup(renderGroup), // s
+    coarse: uniform(0).setGroup(renderGroup), // 1 on an 8-bit fallback, which needs dithered decay
+    frame: uniform(0).setGroup(renderGroup), // passes run, mod 4096
+  };
+  const ratio = () => float(FOAM_FAR).div(uTextDist);
+  /* Rest point (x0, z0) to memory uv, and its 0–1 weight (0 off the memory) */
+  const uvOf = (rest) => {
+    const d = rest.y.negate();
+    const v = log(d.div(uTextDist)).div(log(ratio()));
+    const uu = rest.x.div(d.mul(u.span).add(FOAM_PAD)).mul(0.5).add(0.5);
+    const inside = smoothstep(0, 0.04, uu).mul(smoothstep(0.96, 1, uu).oneMinus()).mul(smoothstep(0.9, 0.98, v).oneMinus());
+    return { uv: vec2(uu, v), inside };
+  };
+  /* The rest point stored at this pass texel */
+  const restAt = () => {
+    const d = uTextDist.mul(pow(ratio(), screenUV.y));
+    return vec2(screenUV.x.mul(2).sub(1).mul(d.mul(u.span).add(FOAM_PAD)), d.negate());
+  };
+  const reads = [];
+  let flip = 0, checked = false, wipe = true;
+  const quads = [null, null];
+  // three r184's WebGL2 path asks only for EXT_color_buffer_float before rendering to half float
+  const fit = (renderer) => {
+    if (checked) return;
+    checked = true;
+    if (!renderer.backend.isWebGPUBackend && !renderer.backend.gl?.getExtension('EXT_color_buffer_float')) {
+      for (const t of targets) { t.texture.type = THREE.UnsignedByteType; t.dispose(); }
+      u.coarse.value = 1;
+    }
+  };
+  return {
+    u, uvOf, restAt, size, targets,
+    /* Empties both targets before the next pass, after a remap or a clock jump */
+    clear() { wipe = true; },
+    read(uvNode) {
+      const n = texture(targets[flip].texture, uvNode);
+      reads.push(n);
+      return n;
+    },
+    /* `birth` is a vec3 of 0–1 births per channel at restAt(); `taus` the three decay times (s) */
+    build(birth, taus) {
+      reads.length = 0;
+      for (let k = 0; k < 2; k++) {
+        // Texel-center taps one texel out, traded by a weight in proportion to dt, so froth disperses at the same
+        // rate at any frame rate
+        const tap = (x, y) => texture(targets[k].texture, screenUV.add(vec2(x / size, y / size))).xyz;
+        const center = tap(0, 0);
+        const ring = tap(1, 0).add(tap(-1, 0)).add(tap(0, 1)).add(tap(0, -1)).mul(0.25);
+        const prev = mix(center, ring, u.dt.mul(SPREAD).min(SPREAD_MAX));
+        const fade = exp(vec3(u.dt).div(taus).negate());
+        // A fresh hash each frame, so 8-bit rounding decays on average instead of sticking
+        const noise8 = hash21(floor(screenCoordinate.xy).add(vec2(u.frame, u.frame.mul(7)))).sub(0.5).div(255);
+        const next = max(prev.mul(fade).add(vec3(noise8.mul(u.coarse))), birth);
+        const m = new THREE.MeshBasicNodeMaterial();
+        m.colorNode = vec4(clamp(next, 0, 1), 1);
+        quads[k]?.material.dispose();
+        quads[k] = new THREE.QuadMesh(m);
+      }
+    },
+    render(renderer) {
+      fit(renderer);
+      u.frame.value = (u.frame.value + 1) % 4096;
+      const previous = renderer.getRenderTarget();
+      if (wipe) {
+        wipe = false;
+        for (const t of targets) { renderer.setRenderTarget(t); renderer.clear(); }
+      }
+      renderer.setRenderTarget(targets[1 - flip]);
+      quads[flip].render(renderer);
+      renderer.setRenderTarget(previous);
+      flip = 1 - flip;
+      for (const n of reads) n.value = targets[flip].texture;
+    },
+    compile(renderer) {
+      fit(renderer);
+      return Promise.all(quads.map((q, k) => compileQuad(renderer, q, targets[1 - k])));
+    },
+    dispose() {
+      for (const t of targets) { t.dispose(); t.texture.dispose(); }
+      for (const q of quads) q?.material.dispose();
+    },
+  };
+}
 
 /* The sea from the cut to the horizon on the cut line's wave sum. The grid stays fixed, since the camera only
    moves up and down; rows run near to far, so hidden crests fail the depth test early. */
-export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 256, rows = 384, channels = 1, underwater = null }) {
+export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 256, rows = 384, channels = 1, underwater = null, foamSize = 256, pockLayers = 2 }) {
   const n = cols * rows;
   const pos = new Float32Array(n * 3);
   for (let j = 0, o = 0; j < rows; j++) {
@@ -38,8 +145,10 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
   const ratio = uniform(SEA_FAR / 80); // far ÷ near distance
   const pad = uniform(20); // m past each screen edge, for the waves' sideways sway
   const spacing = uniform(0.01); // grid spacing ÷ distance
-  const foamView = uniform(0); // 1 draws the top as (foam, J, 1) for coverage checks
+  const foamView = uniform(0); // 1 draws the top as (foam, J, 1) for coverage checks, 2 as the foam memory
   const W = waves.uniforms;
+  const memory = createFoamMemory(foamSize);
+  let mappedDist = null, hasChop = false;
 
   const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false });
   const d = uTextDist.mul(pow(ratio, positionGeometry.y));
@@ -58,6 +167,18 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
       const a = cos(clamp(past.div(CHOP_IN), 0, 1).mul(Math.PI / 2));
       return (len) => mix(vec4(a), vec4(1), step(vec4(HANDOFF), len));
     };
+    {
+      // Crests break in patches that wander; the sea state opens them until nearly every crest breaks
+      const rest = memory.restAt(), dm = rest.y.negate();
+      const fpm = max(dm.mul(Math.log(FOAM_FAR / 80) / foamSize), dm.mul(memory.u.span).add(FOAM_PAD).mul(2 / foamSize));
+      const jac = waves.jacAt(rest.x, rest.y, null, fpm, keepOf(dm.sub(uTextDist)), true);
+      const crest = waves.displace(rest.x, rest.y, null, null, true).y.div(max(W.reach, 1));
+      const patch = valueNoise(rest.div(38).add(vec2(u.driftC.w, 0))).mul(0.6).add(valueNoise(rest.div(17).sub(vec2(0, u.driftC.w))).mul(0.4));
+      const open = mix(0.3, -0.1, u.seaFoam);
+      const birth = foamOf(u, jac).mul(smoothstep(-0.15, 0.3, crest)).mul(smoothstep(open, open.add(0.3), patch)).mul(2);
+      // Fresh foam is the toppling crest itself; the wake it leaves seeds the older stages
+      memory.build(vec3(birth.mul(smoothstep(0.1, 0.45, crest)), birth, birth), vec3(FRESH_S, u.foamLife.mul(0.5), u.foamLife));
+    }
     // Trains shorter than about four grid cells drop out past the cut; at the cut all of them stay, so it matches the line
     const cells = d.sub(uTextDist).mul(spacing).mul(4);
     const keepV = keepOf(d.sub(uTextDist));
@@ -96,6 +217,9 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
       const bump = texture(noise, q).level(lod).gr.sub(texture(noise, q.add(vec2(0.013, 0.021))).level(lod).gr).mul(u.storm.mul(0.3).add(0.1));
       const rip = waves.rippleAt(vRest.x, vRest.y, fp);
       let hx = sl.x.add(rip.x).add(bump.x), hz = sl.y.add(rip.y).add(bump.y);
+      const pocks = rainPocks(u, vRest, fp, pockLayers);
+      hx = hx.add(pocks.x);
+      hz = hz.add(pocks.y);
       let Fxx = float(0), Fzz = float(0), Fxz = float(0), fftFoam = null;
       if (chop) {
         const w = chopW(past);
@@ -117,6 +241,8 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
       const nrm = normalize(vec3(B.y.mul(A.z).sub(B.z.mul(A.y)), B.z.mul(A.x).sub(B.x.mul(A.z)), B.x.mul(A.y).sub(B.y.mul(A.x))));
       const J = A.x.mul(B.z).sub(B.x.mul(Fxz));
       const crest = clamp(vPos.y.div(max(W.reach, 1)), -1, 1);
+      const mem = memory.uvOf(vRest);
+      const mm = memory.read(mem.uv).xyz.mul(mem.inside);
       const out = vec3(0).toVar();
 
       If(frontFacing, () => {
@@ -131,21 +257,55 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
         const skyRef = mix(u.seaTop.mul(1.4), backdrop()(rr).mul(cl.w).add(cl.xyz), smoothstep(-0.02, 0.1, r.y));
         const sea = mix(u.seaTop, skyRef, F).toVar();
         const fw = noise.image.width;
-        // The swell's crests gate the foam and the chop only breaks it up; chop-gated foam speckles the whole sea
-        const now = foamOf(u, sl.z);
-        const trail = foamOf(u, waves.jacAt(vRest.x, vRest.y, waves.phaseAt(TRAIL_S), fp, keep, true)).mul(0.8);
-        // A rogue's whole face crowds the surface, so the crest's upper half carries the fresh foam
-        const mask = max(now.mul(smoothstep(0.05, 0.45, crest)), trail);
-        const lace = texture(noise, vec2(vRest.x.div(70).sub(u.driftB.z.mul(0.6)), vRest.y.div(34))).level(log2(max(fp.div(34).mul(fw), 1))).g;
-        const patch = texture(noise, vRest.div(90).sub(vec2(u.driftB.z, 0))).level(log2(max(fp.div(90).mul(fw), 1))).r;
-        const streak = texture(noise, vec2(vRest.x.div(260).sub(u.driftB.z.mul(0.3)), vRest.y.div(18))).level(log2(max(fp.div(18).mul(fw), 1))).r;
-        // Erosion: the mask eats into a froth texture, so a weak mask leaves scattered bubbles and a strong one solid white
-        const fq = vRest.div(8.5).sub(vec2(u.driftB.z.mul(4), 0));
-        const fine = texture(noise, fq).level(log2(max(fp.div(8.5).mul(fw), 1))).r;
-        const froth = clamp(fine.mul(0.55).add(lace.mul(0.3)).add(fftFoam ? fftFoam.mul(0.35) : patch.mul(0.25)), 0, 1);
-        const caps = smoothstep(0.45, 0.8, mask.mul(froth.mul(1.2).add(0.1)));
-        const streaks = smoothstep(0.6, 0.85, streak).mul(smoothstep(0.45, 0.8, patch)).mul(smoothstep(0.05, 0.4, trail)).mul(u.storm).mul(0.8);
-        const foamK = max(caps, streaks).clamp(0, 1);
+        const tex = (q, a, sz) => texture(noise, turn(q, a, sz)).level(log2(max(fp.div(sz).mul(fw), 1)));
+        /* Windrows along the wind (+x) in cells `S` m across, one streak a cell at a seeded offset and width,
+           meandering across the wind and broken into tapered patches. Past a pixel they widen and dim to keep their
+           area, and past a cell they become the cells' mean cover, so distant streaks merge into soft foam. */
+        const windrowLayer = (S, lane, rest, fpz, fpx) => {
+          const Sm = u.streakSpace.max(0.05).mul(S);
+          const meander = tex(rest.sub(vec2(u.driftC.x.mul(0.6), 0)), 0.15 + lane, 260).r.sub(0.5).mul(Sm).mul(1.6);
+          const across = rest.y.add(meander).div(Sm).add(lane);
+          const j = floor(across);
+          const h = hash22(vec2(j, lane * 64));
+          const w = u.streakWidth.mul(h.y.mul(0.8).add(0.6)).mul(u.seaFoam.add(1));
+          const sig = sqrt(w.mul(w).add(fpz.mul(fpz).mul(0.5)));
+          const off = fract(across).sub(h.x.mul(0.6).add(0.2)).mul(Sm).div(sig);
+          const profile = exp(off.mul(off).negate()).mul(w.div(sig));
+          const L = u.streakLength.mul(h.x.mul(0.8).add(0.6));
+          const along = rest.x.sub(u.driftC.x).div(L).add(h.y.mul(13));
+          const fa = fract(along);
+          const on = step(hash21(vec2(floor(along), j.add(lane * 977))), 0.62);
+          const taper = smoothstep(0, 0.35, fa).mul(smoothstep(0.65, 1, fa).oneMinus());
+          const patch = mix(on.mul(taper), float(0.62 * 0.55), smoothstep(L.mul(0.15), L.mul(0.5), fpx));
+          const mean = w.mul(Math.sqrt(Math.PI) * 0.62 * 0.55).div(Sm);
+          return mix(profile.mul(patch), mean, smoothstep(Sm.mul(0.3), Sm, fpz));
+        };
+        const now = foamOf(u, sl.z).mul(smoothstep(0.05, 0.45, crest));
+        const beyond = mem.inside.oneMinus();
+        // Past the memory, the present crests and a share standing in for the foam they left
+        const fresh = max(mm.x, now.mul(beyond));
+        const mid = max(mm.y, now.mul(beyond).mul(0.8));
+        const old = max(mm.z, max(now, u.seaFoam.mul(u.seaFoam).mul(0.35)).mul(beyond));
+        const chaos = tex(vRest.add(vec2(u.driftC.y, 0)), 0.37, 23).g.mul(0.6)
+          .add(tex(vRest.sub(vec2(u.driftC.y.mul(0.6), u.driftC.y.mul(-0.3))), -0.9, 41).r.mul(0.4));
+        const freshK = smoothstep(0.3, 0.6, fresh.mul(smoothstep(0.3, 0.7, chaos).add(0.25)).add(fftFoam ? fftFoam.mul(0.25) : 0)).mul(u.foamFresh).min(1);
+        const windrows = max(windrowLayer(19, 0, vRest, fp, dist.mul(pa)), windrowLayer(31, 0.5, vRest, fp, dist.mul(pa)).mul(0.7));
+        const aged = max(mid, old.mul(0.7));
+        const streakK = windrows.mul(aged.add(0.5)).mul(smoothstep(0.02, 0.15, aged)).mul(u.foamStreak).min(1);
+        // Thresholds soften where a pattern shrinks under a pixel, so the far sea keeps its coverage, not a solid sheet
+        const soft = (sz) => clamp(fp.div(sz), 0, 1).mul(0.6).add(0.15);
+        // Cells 2.5–5 m across, warped by the churn so the noise's jittered grid never lines up
+        const warp = vRest.add(chaos.sub(0.5).mul(9));
+        const cell = (a, sz, k) => smoothstep(0.12, 0.42, tex(warp.sub(vec2(u.driftC.z.mul(k), 0)), a, sz).a).oneMinus();
+        const lace = max(cell(1.1, 61, 1), cell(-0.45, 37, 0.8).mul(0.8));
+        const thrM = mix(0.95, mix(0.45, 0.2, u.seaFoam), old);
+        const marbleK = smoothstep(thrM, thrM.add(soft(1.5)), lace).mul(smoothstep(0.02, 0.2, old)).mul(u.foamLace).min(1);
+        // An almost white sea in the strongest storms
+        const sheet = smoothstep(0.4, 1, u.seaFoam).mul(old).mul(chaos.mul(0.8).add(lace.mul(0.5)).add(0.6)).mul(u.foamSheet).min(0.9);
+        const foamK = max(max(freshK, streakK.mul(0.9)), max(marbleK.mul(0.7), sheet)).clamp(0, 1);
+        // Fresh foam is brightest; the streaks and lace show their own grain
+        const froth = max(max(freshK.mul(chaos.mul(0.5).add(0.8)), streakK.mul(windrows.mul(0.4).add(0.6))), max(marbleK.mul(lace.mul(0.5).add(0.4)), sheet.mul(chaos.mul(0.5).add(lace.mul(0.3)).add(0.35))))
+          .div(max(foamK, 1e-3));
         let lit = vec3(0), glint = vec3(0), foot = vec3(0), glow = vec3(0);
         const nw = normalize(vec3(parts.swell.x.negate(), sl.z, sl.w.mul(parts.swell.x).sub(parts.swell.y.mul(sl.z))));
         const lobe = clamp(fp.mul(0.0015), 0, 0.02).add(0.01);
@@ -168,17 +328,23 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
           const f2 = fwd.mul(fwd);
           glow = glow.add(c.mul(a.w.mul(f2.mul(f2)).mul(back.mul(back).mul(back))));
         }
-        sea.addAssign(u.seaGlow.mul(thick).mul(u.ambient.mul(0.35).add(softCap(glow, 2).mul(3)).add(u.flash.mul(0.5))));
+        const crestGlow = u.seaGlow.mul(thick).mul(u.ambient.mul(0.35).add(softCap(glow, 2).mul(3)).add(u.flash.mul(0.5)));
+        sea.addAssign(crestGlow);
         const froLight = u.ambient.mul(0.75).add(u.horizon.mul(0.15)).add(softCap(lit, 1).mul(0.5)).add(u.flashTint.mul(u.flash.mul(0.4))).add(0.05);
         // Denser froth and faces toward the sky catch more light, so a wide cap shows texture
-        sea.assign(mix(sea, u.foam.mul(froLight).mul(froth.mul(0.7).add(0.55)).mul(nrm.y.mul(0.35).add(0.65)), foamK.mul(0.9)));
+        sea.assign(mix(sea, u.foam.mul(froLight).mul(froth).mul(nrm.y.mul(0.35).add(0.65)), foamK.mul(0.9)));
+        sea.addAssign(u.foam.mul(froLight).mul(pocks.z.mul(0.5)).mul(foamK.oneMinus()));
+        // Thin foam on a lit crest glows too, so the foam never hides the glow
+        sea.addAssign(crestGlow.mul(foamK).mul(0.5));
         // Glints read the swell alone: the chop and ripple trains interfere in a regular lattice whose contours a
         // tight lobe draws as rings. Fine noise breaks the near glints into sparkles; far off they merge into a path.
         const spark = smoothstep(0.55, 0.85, texture(noise, vRest.div(3.1).add(vec2(u.driftB.w.mul(7), u.driftB.z.mul(-5)))).level(log2(max(fp.div(3.1).mul(fw), 1))).g);
         // Foam is rough, so it takes no glint
         sea.addAssign(softCap(glint.mul(mix(spark.mul(1.6).add(0.1), float(0.5), smoothstep(0.3, 2, fp))), 0.8).mul(foamK.oneMinus()).add(foot.mul(0.6)));
+        // The beacon's lamp seen through this facet; sky/island.js sets it and gates it on the lamp's line of sight
+        if (waves.lampLight) sea.addAssign(waves.lampLight(vPos, vn, nrm));
         out.assign(mix(sea, hazeColor(u), hazeAt(u, dist)));
-        If(foamView.greaterThan(0), () => { out.assign(vec3(foamK, clamp(J, 0, 1), 1)); });
+        If(foamView.greaterThan(1.5), () => { out.assign(mm); }).ElseIf(foamView.greaterThan(0), () => { out.assign(vec3(foamK, clamp(J, 0, 1), 1)); });
       }).Else(() => {
         // Side-on rays meet the underside past the critical angle, so a plain surface is a mirror;
         // the tilt lifts facets toward the camera, after Droplet's Snell's window
@@ -197,7 +363,8 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
         const h = normalize(normalize(u.strike.sub(vPos)).sub(vn.mul(1.333)));
         const ch = max(abs(dot(h, nrm)), 1e-3);
         const glint = u.flash.mul(exp(ch.mul(ch).oneMinus().div(ch.mul(ch)).div(-0.03))).mul(T);
-        const foam = waves.breakingOf(J).mul(smoothstep(0.2, 0.7, crest)).mul(u.foam).mul(u.ambient.mul(0.6).add(u.flash.mul(0.7)));
+        const froth = max(waves.breakingOf(J).mul(smoothstep(0.2, 0.7, crest)), mm.x.add(mm.z.mul(0.4)).mul(0.7));
+        const foam = froth.mul(u.foam).mul(u.ambient.mul(0.6).add(u.flash.mul(0.7)));
         const lit = sky.add(aur).mul(T).add(silver.mul(T.oneMinus())).add(u.flashTint.mul(glint)).add(foam);
         const depth = max(depthAtScreen(), 0);
         if (underwater) {
@@ -209,6 +376,7 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
       return vec4(out, 1);
     })();
     material.needsUpdate = true;
+    hasChop = !!chop;
   }
   build(null);
 
@@ -219,16 +387,37 @@ export function createSea(u, waves, { clouds, backdrop, lineAt, noise, cols = 25
     mesh,
     build,
     foamView,
-    /* Fits the grid to the view and the waves' sway */
-    update(viewM, aspect, textDist) {
+    memory,
+    /* Fits the grid to the view and the waves' sway; `dt` (s) ages the foam */
+    update(viewM, aspect, textDist, dt = 0) {
       ratio.value = SEA_FAR / textDist;
       pad.value = waves.sway() + 6;
       const halfW = viewM / (2 * textDist) * aspect;
       spacing.value = Math.max(Math.log(ratio.value) / (rows - 1), (2 * halfW) / (cols - 1));
+      // The memory's width moves only on a real resize; a new width or text distance remaps every stored parcel
+      if (Math.abs(halfW / memory.u.span.value - 1) > 0.02 || textDist !== mappedDist) {
+        memory.u.span.value = halfW;
+        mappedDist = textDist;
+        memory.clear();
+      }
+      memory.u.dt.value += Math.max(dt, 0);
+    },
+    /* Ages and grows the foam memory; once a frame while the sea shows */
+    renderFoam(renderer) {
+      memory.render(renderer);
+      memory.u.dt.value = 0;
+    },
+    compile: (renderer) => memory.compile(renderer),
+    /* 0–1 weight of a train `len` m long in the mesh at distance `d` m, as the vertex stage weights it */
+    keepAt(len, d) {
+      const past = Math.max(d - uTextDist.value, 0);
+      const f = Math.min(1, Math.max(0, len / (past * spacing.value * 4 + 1e-4) - 1));
+      return hasChop && len < HANDOFF ? f * Math.cos(Math.min(past / CHOP_IN, 1) * Math.PI / 2) : f;
     },
     dispose() {
       geometry.dispose();
       material.dispose();
+      memory.dispose();
     },
   };
 }

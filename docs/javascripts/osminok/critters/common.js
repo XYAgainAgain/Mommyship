@@ -4,7 +4,7 @@ import {
 } from 'three/tsl';
 export { disc } from '../core/index.js';
 import {
-  PX_PER_M, PERIOD, uTextDist, uTanHalf, uAspect, laps, CURRENT, surgeAt, mulberry32, hashString, hash21, hash21JS, instancedMesh,
+  PX_PER_M, PERIOD, TAU, uTextDist, uTanHalf, uAspect, uCycle, CURRENT, surgeAt, mulberry32, hashString, hash21, hash21JS, instancedMesh,
 } from '../core/index.js';
 import { AFTER_MURK, veil } from '../water/layers.js';
 export { AFTER_MURK, murkVeil, clearOfMurk } from '../water/layers.js';
@@ -42,23 +42,89 @@ export function rngKit(seed) {
 
 const twice = (base, m) => (typeof m === 'number' ? (m ? base.add(2 * m) : base) : base.add(m.mul(2)));
 
-/* The kit's wrapWindow, plus the lap ids it hides: hash them so each pass of a fast swimmer differs.
-   Group members pass the same seed, dist, speed, and margins, so they wrap together. Mirrors passOf in eels.js. */
-export function lane({ seed, dist, speed = 0, padX = 1.15, padY = 1.2, marginX = 0, marginY = 0 }) {
+const SEED_SCALE = 1 << 23;
+const ID_SCALE = 1 << 24;
+const PAD_Y = 1.2; // lane()'s default padY, so a cell spans the view plus the off-screen fade
+const DEFAULT_OCCUPANCY = 1;
+export const RESIDENCY_KNOBS = [
+  ['cellOccupancy', 'Occupied depth cells', 0, 1, 0.01],
+  ['cellFade', 'Depth cell edge fade (share)', 0.01, 0.25, 0.01],
+];
+export const residencyUniforms = () => ({ cellOccupancy: uniform(DEFAULT_OCCUPANCY), cellFade: uniform(0.08) });
+export const residentSalt = (seed) => hash21JS(seed & 0xffff, seed >>> 16) * ID_SCALE;
+
+// lane()'s wrap span: cells track the view, so a resize reshuffles residents but none fade on screen
+export const residentPitch = (dist, margin) => {
+  if (typeof dist !== 'number') return twice(dist.mul(uTanHalf).mul(2 * PAD_Y), margin);
+  const f = Math.fround;
+  return f(f(f(f(dist) * f(uTanHalf.value)) * f(2 * PAD_Y)) + f(f(margin) * 2));
+};
+
+export function residentCellIndexJS(sy, pitch, cameraY) {
+  const f = Math.fround;
+  const phase = f(f(f(cameraY) / f(pitch)) - f(sy));
+  return Math.floor(f(phase + 0.5));
+}
+
+function residentCellJS(sx, sy, pitch, salt, cameraY) {
+  const f = Math.fround;
+  const cellY = residentCellIndexJS(sy, pitch, cameraY);
+  const y = f(f(cellY + f(sy)) * f(pitch));
+  const id = hash21JS(Math.floor(f(sx) * SEED_SCALE), hash21JS(cellY, salt) * ID_SCALE) * ID_SCALE;
+  const roll = (key) => hash21JS(id, key);
+  return { y, cellY, id, roll, direction: roll(2) < 0.5 ? -1 : 1 };
+}
+
+export function residentCell(seed, pitch, salt, U, cameraY = cameraPosition.y) {
+  const meters = typeof pitch === 'number' ? float(pitch) : pitch;
+  const cellY = floor(cameraY.div(meters).sub(seed.y).add(0.5));
+  const y = cellY.add(seed.y).mul(meters);
+  const id = hash21(vec2(floor(seed.x.mul(SEED_SCALE)), hash21(vec2(cellY, salt)).mul(ID_SCALE))).mul(ID_SCALE);
+  const roll = (key) => hash21(vec2(id, key));
+  const direction = mix(-1, 1, step(0.5, roll(2)));
+  const present = roll(3).lessThan(U.cellOccupancy).select(1, 0);
+  const edge = abs(y.sub(cameraY)).div(meters);
+  const fade = smoothstep(U.cellFade.max(1e-4).negate().add(0.5), 0.5, edge).oneMinus().mul(present);
+  return { y, cellY, id, roll, direction, fade };
+}
+
+const laneTurns = (speed, span) => floor(CURRENT.drift.add(speed).mul(PERIOD).div(span).add(0.5));
+
+// Match the shader's layout and its tie rule for a negative velocity.
+export function lanePassJS({ seed, pitch, salt, dist, speed, marginX, cam }) {
+  const at = residentCellJS(...seed, pitch, salt, cam.y);
+  const f = Math.fround;
+  const halfH = f(f(dist) * f(uTanHalf.value));
+  const spanX = f(f(f(halfH * f(uAspect.value)) * f(2.3)) + f(2 * marginX));
+  const velocity = f(f(CURRENT.drift.value) + f(f(speed) * at.direction));
+  const lapTurns = Math.floor(f(f(f(velocity * PERIOD) / spanX) + 0.5));
+  const cycle = f(uCycle.value);
+  const surgeTurns = Math.round(f(f(CURRENT.surgeHz.value) * PERIOD));
+  const surgePhase = f(f(cycle * surgeTurns) + f(at.y / f(CURRENT.surgeLen.value)));
+  const surge = f(f(CURRENT.surge.value) * Math.sin(f((surgePhase - Math.floor(surgePhase)) * TAU)));
+  const xPhase = f(f(f(at.roll(1) - f(f(cam.x) / spanX)) + f(cycle * lapTurns)) + f(surge / spanX));
+  const lap = Math.floor(xPhase), turns = Math.max(1, Math.abs(lapTurns)), progress = xPhase - lap;
+  return { ...at, lapX: lap - turns * Math.floor(lap / turns), p: speed * at.direction >= 0 ? progress : 1 - progress };
+}
+
+// Group members share their seed, spacing, speed, and margins so they cross together.
+export function lane({ seed, dist, speed = 0, padX = 1.15, padY = 1.2, marginX = 0, marginY = 0,
+  resident, cam = cameraPosition, follow = 1 }) {
   const d = typeof dist === 'number' ? float(dist) : dist;
   const halfH = d.mul(uTanHalf);
   const spanX = twice(halfH.mul(uAspect).mul(2 * padX), marginX);
   const spanY = twice(halfH.mul(2 * padY), marginY);
-  const cam = cameraPosition;
   const yPhase = seed.y.sub(cam.y.div(spanY));
-  const y = cam.y.add(fract(yPhase).sub(0.5).mul(spanY));
-  const xPhase = seed.x.sub(cam.x.div(spanX)).add(laps(CURRENT.drift.add(speed), spanX)).add(surgeAt(y).div(spanX));
-  // laps() makes whole turns per clock period; the lap id wraps with them, so no pass changes at the seam
-  const turns = abs(round(CURRENT.drift.add(speed).mul(PERIOD).div(spanX))).max(1);
+  const y = resident?.y ?? cam.y.add(fract(yPhase).sub(0.5).mul(spanY));
+  const xStart = resident ? resident.roll(1) : seed.x;
+  const swim = resident ? resident.direction.mul(speed) : speed;
+  const laps = resident ? laneTurns(swim, spanX) : round(CURRENT.drift.add(swim).mul(PERIOD).div(spanX));
+  const xPhase = xStart.sub(cam.x.div(spanX)).add(uCycle.mul(laps)).add(surgeAt(y).mul(follow).div(spanX));
+  const turns = abs(laps).max(1);
   const lap = floor(xPhase);
   return {
     x: cam.x.add(fract(xPhase).sub(0.5).mul(spanX)), y, z: cam.z.sub(d),
-    frac: fract(xPhase), lapX: lap.sub(turns.mul(floor(lap.div(turns)))), lapY: floor(yPhase), spanX, spanY,
+    frac: fract(xPhase), lapX: lap.sub(turns.mul(floor(lap.div(turns)))), lapY: resident?.cellY ?? floor(yPhase), cellY: resident?.cellY ?? floor(yPhase), spanX, spanY, swim,
   };
 }
 

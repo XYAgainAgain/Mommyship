@@ -11,8 +11,8 @@ const VOLUME = 64; // texels a side, RGBA8: 1 MB
 // Heights in m: scud, the hanging lobes under the deck, the deck's base, and its top. The base sits at the
 // crawlers' 230–300 m and the bolts' 300–430 m tops, so strikes leave it.
 const SCUD_LO = 120, SCUD_HI = 240, LOBE_LO = 190, BASE = 320, TOP = 2400;
-// m per texture tile: billows across and up, erosion detail, lobes, the warp, and the gaps
-const SHAPE_XZ = 3600, SHAPE_Y = 2600, MID = 1100, DETAIL = 420, LOBE = 2000, WARP = 9000, GAP = 15000;
+// m per texture tile: billows across and up, erosion detail, lobes, the warp, the gaps, and the roil
+const SHAPE_XZ = 3600, SHAPE_Y = 2600, MID = 1100, DETAIL = 420, LOBE = 2000, WARP = 9000, GAP = 15000, ROIL = 6400;
 const SIGMA = 1 / 18; // per m at density 1
 // Toward the copper glow on the horizon, low and ahead to the left
 const SUN = new THREE.Vector3(-0.55, 0.16, -1).normalize();
@@ -34,6 +34,18 @@ const KEEP_NEW = 0.15;
 const STALE = 0.5;
 // m/s the deck's billows drift per m/s of wind, along x and z; they mirror update()'s offsets
 const DRIFT_X = 1.4, DRIFT_Z = 0.2;
+const ROIL_TURN = 150; // s for the roil's heading to come around at speed 1
+
+export const CLOUD_KNOBS = [
+  {
+    title: 'Clouds',
+    open: false,
+    items: [
+      ['roil', 'Roil', 0, 2, 0.01],
+      ['roilSpeed', 'Roil speed', 0, 4, 0.01],
+    ],
+  },
+];
 
 let volumeData = null;
 let volumeWaiters = null;
@@ -88,6 +100,10 @@ export function createClouds(u, tierName = 'high') {
   const flow = uniform(new THREE.Vector4());
   const seedAt = uniform(new THREE.Vector3());
   const offs = new Float64Array(8);
+  const roil = uniform(1);
+  const roilFlow = uniform(new THREE.Vector3());
+  const roilOffs = new Float64Array(3);
+  let roilSpeed = 1, roilHeading = 0;
 
   const target = new THREE.RenderTarget(1, 1, { type: THREE.UnsignedByteType, depthBuffer: false });
   const pxSize = new THREE.Vector2();
@@ -108,7 +124,12 @@ export function createClouds(u, tierName = 'high') {
       const span = t1.sub(t0);
       // A whole step, offset by the golden ratio each frame, so the history averages every slice position
       const jitter = fract(interleavedGradientNoise(screenCoordinate.xy).add(frame.mul(0.618034)));
-      const warpAt = (p) => tex(p.div(WARP).sub(vec3(flow.x, flow.z.mul(0.5), flow.y))).ba.sub(0.5).mul(0.5);
+      // Two-stage warp, as in the Firmament nebula: a roil field on a separate clock bends where the warp is read
+      const warpAt = (p) => {
+        const r = tex(p.div(ROIL).sub(roilFlow).add(vec3(0.31, 0.57, 0.83))).ba.sub(0.5).mul(roil.mul(0.45));
+        const at = p.div(WARP).sub(vec3(flow.x, flow.z.mul(0.5), flow.y)).add(vec3(r.x, r.y.mul(0.4), r.y));
+        return tex(at).ba.sub(0.5).mul(0.5);
+      };
       const warp0 = warpAt(vec3(v.x.mul(t0), float(BASE), t0.negate()));
       const C = vec3(0).toVar(), T = float(1).toVar();
       const haze = hazeColor(u);
@@ -236,10 +257,26 @@ export function createClouds(u, tierName = 'high') {
 
   return {
     get texture() { return history[cur].texture; },
+    /* Rows in CLOUD_KNOBS */
+    knobs: {
+      roil: { get: () => roil.value, set: (v) => { roil.value = v; } },
+      roilSpeed: { get: () => roilSpeed, set: (v) => { roilSpeed = v; } },
+    },
     /* (cloud color, transmittance) at a screen uv */
     at: (uv = screenUV) => {
       const s = result.sample(uv).level(0);
       return vec4(s.rgb.mul(s.rgb), s.a);
+    },
+    /* The drift and roil, so a rebuilt sky carries on where the old one stood; setting it drops the history */
+    get motion() { return { offs: Array.from(offs), roil: Array.from(roilOffs), heading: roilHeading }; },
+    set motion(m) {
+      offs.set(m.offs);
+      roilOffs.set(m.roil);
+      roilHeading = m.heading;
+      roilFlow.value.set(roilOffs[0], roilOffs[1], roilOffs[2]);
+      drift.value.set(offs[0], offs[1], offs[2], 0);
+      flow.value.set(offs[3], offs[4], offs[5], offs[6]);
+      drop = true;
     },
     reseed(seed) {
       const r = (k) => ((Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
@@ -255,6 +292,13 @@ export function createClouds(u, tierName = 'high') {
       offs[4] = (offs[4] - (wind * 0.15 * dt) / WARP) % 1;
       offs[5] = (offs[5] + (0.35 * dt) / WARP) % 1;
       offs[6] = (offs[6] + (wind * 0.8 * dt) / GAP) % 1;
+      // The heading wheels around, so the roil never slides one way for long
+      roilHeading = (roilHeading + (roilSpeed * Math.PI * 2 * dt) / ROIL_TURN) % (Math.PI * 2);
+      const roilV = roilSpeed * (18 + wind * 0.3); // m/s
+      roilOffs[0] = (roilOffs[0] + (roilV * Math.cos(roilHeading) * dt) / ROIL) % 1;
+      roilOffs[1] = (roilOffs[1] + (roilSpeed * 3 * dt) / ROIL) % 1;
+      roilOffs[2] = (roilOffs[2] + (roilV * Math.sin(roilHeading) * dt) / ROIL) % 1;
+      roilFlow.value.set(roilOffs[0], roilOffs[1], roilOffs[2]);
       drift.value.set(offs[0], offs[1], offs[2], 0);
       flow.value.set(offs[3], offs[4], offs[5], offs[6]);
       const m = moved.value;

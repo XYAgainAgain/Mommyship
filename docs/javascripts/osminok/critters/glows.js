@@ -2,8 +2,8 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, abs, cameraPosition, dot, float, fract, length, mix, positionLocal, pow, smoothstep, sqrt, step, uniform, vec2, vec3, vec4, varying,
 } from 'three/tsl';
-import { haze, slot, wave, spriteMaterial, instancedMesh, uTextDist, PX_PER_M, currentVelocity, uCycle, mulberry32 } from '../core/index.js';
-import { pxAt, rngKit, densityOf, lane, bandFade, rot2, quadUV, disc, near, packInstances, setDensity, inView, faded, glowMesh } from './common.js';
+import { haze, slot, wave, spriteMaterial, instancedMesh, uTextDist, PX_PER_M, currentVelocity, uCycle, mulberry32, TAU } from '../core/index.js';
+import { pxAt, rngKit, densityOf, lane, bandFade, rot2, quadUV, disc, near, packInstances, setDensity, inView, faded, glowMesh, residencyUniforms, residentCell, residentPitch, residentSalt } from './common.js';
 
 const KIND = { dot: 0, chain: 1, cluster: 2, dash: 3, bell: 4, lure: 5 };
 
@@ -182,48 +182,57 @@ function avoidance(c, d, radius, shared) {
   })();
 }
 
-function layerNodes(L, U, shared) {
+function layerNodes(L, U, shared, salt) {
   const A = slot('aA'), B = slot('aB'), C = slot('aC'), D = slot('aD'), E = slot('aE'), F = slot('aF');
-  const kind = B.w;
   // sqrt leans the crowd toward the far end, so near and blurred glows stay few
   const t = sqrt(A.z);
   const far = U.far.max(U.near.add(1));
   const dist = U.near.mul(pow(far.div(U.near), t));
   const grow = dist.div(uTextDist).mul(mix(U.nearSize, U.farSize, t));
   const margin = grow.mul(m(L.marginPx)).mul(U.lightSpread.div(6).max(1));
-  const at = lane({ seed: A.xy, dist, marginX: margin, marginY: margin });
-  const groupPhase = fract(A.x.mul(97.31).add(A.y.mul(57.17)));
-  const roll = fract(groupPhase.mul(7.31));
+  const resident = residentCell(A.xy, residentPitch(dist, margin), salt, U);
+  const at = lane({ seed: A.xy, dist, marginX: margin, marginY: margin, resident });
+  const groupPhase = resident.roll(4);
+  const roll = resident.roll(5);
+  const pulsePhase = A.w.add(resident.roll(6));
+  const angle = resident.roll(7).mul(TAU);
+  const detail = resident.roll(8);
+  // Kind stays the slot's: its size and alpha ranges were built for it
+  const kind = B.w;
+  const hueRoll = fract(C.x.add(resident.roll(9)));
+  const shade = fract(C.y.add(resident.roll(10)));
   const driftHz = D.y.mul(U.driftRate);
   const drift = vec2(wave(driftHz, groupPhase), wave(driftHz.mul(0.77), groupPhase.add(0.31))).mul(D.z);
-  const undul = E.xy.mul(wave(E.z, F.y));
-  const fade = faded(bandFade(at.y.negate(), U.band), shared);
+  const undul = E.xy.mul(wave(E.z, F.y.add(groupPhase)));
+  const fade = faded(bandFade(at.y.negate(), U.band), shared).mul(resident.fade);
   const hz = D.x.mul(U.pulseRate).mul(roll.sub(0.5).mul(2).mul(U.pulseVar).add(1)).max(0.01);
-  const s = wave(hz, A.w).mul(0.5).add(0.5);
+  const s = wave(hz, pulsePhase).mul(0.5).add(0.5);
   const lureS = s.mul(s).mul(s);
   const isBell = near(kind, KIND.bell), isLure = near(kind, KIND.lure), isDash = near(kind, KIND.dash);
   const pulseS = mix(s, lureS, isLure);
   const sc = mix(F.z, E.w, pulseS);
   const bellScale = vec2(mix(1, 1.1, s), mix(1, 0.65, s));
   const scale = mix(vec2(sc, sc), bellScale, isBell);
-  const aspect = mix(1, F.x, isDash);
-  const base = vec3(at.x.add(B.x.add(drift.x).add(undul.x).mul(grow)), at.y.add(B.y.add(drift.y).add(undul.y).mul(grow)), at.z);
+  const aspect = mix(1, F.x.mul(detail.mul(0.4).add(0.8)), isDash);
+  const off = rot2(B.xy.add(undul), angle).add(drift).mul(grow);
+  const base = vec3(at.x.add(off.x), at.y.add(off.y), at.z);
   const avoid = shared ? avoidance(base, dist, U.avoid, shared) : vec3(0, 0, 1);
   const center = vec3(base.xy.add(avoid.xy), base.z);
   const lit = fade.mul(avoid.z);
   const on = lit.greaterThan(0.002).select(1, 0);
-  const local = (spread) => rot2(positionLocal.xy.mul(vec2(B.z, B.z.mul(aspect))).mul(scale).mul(grow).mul(spread), D.w);
+  const size = B.z.mul(detail.mul(0.4).add(0.8));
+  const local = (spread) => rot2(positionLocal.xy.mul(vec2(size, size.mul(aspect))).mul(scale).mul(grow).mul(spread), D.w.add(angle));
 
   const bright = pow(U.near.mul(far).sqrt().div(dist), U.falloff).min(1.6);
-  const twinkle = wave(roll.mul(3.5).add(2.5), A.w).mul(wave(fract(roll.mul(3.7)).mul(1.8).add(1.3), A.w.add(0.37))).mul(U.twinkle).mul(0.8).add(1).max(0);
+  const twinkle = wave(roll.mul(3.5).add(2.5), pulsePhase).mul(wave(fract(roll.mul(3.7)).mul(1.8).add(1.3), pulsePhase.add(0.37))).mul(U.twinkle).mul(0.8).add(1).max(0);
   const opacity = varying(mix(C.w, F.w, pulseS).mul(lit).mul(on).mul(bright).mul(twinkle));
-  const hue = step(U.hueA.x, C.x).add(step(U.hueA.y, C.x)).add(step(U.hueA.z, C.x)).add(step(U.hueA.w, C.x)).add(step(U.hueB, C.x));
+  const hue = step(U.hueA.x, hueRoll).add(step(U.hueA.y, hueRoll)).add(step(U.hueA.z, hueRoll)).add(step(U.hueA.w, hueRoll)).add(step(U.hueB, hueRoll));
   const pal = COLORS[L.id];
   let col = vec3(...pal[0]).mul(near(hue, 0));
   for (let i = 1; i < pal.length; i++) col = col.add(vec3(...pal[i]).mul(near(hue, i)));
-  col = mix(col, vec3(1, 1, 1), C.y.mul(0.12)).mul(C.y.mul(0.3).add(0.85));
+  col = mix(col, vec3(1, 1, 1), shade.mul(0.12)).mul(shade.mul(0.3).add(0.85));
   const tint = varying(col.mul(haze(dist)));
-  const vKind = varying(kind), vCore = varying(F.x), vSoft = varying(smoothstep(...BOKEH_T, t).oneMinus().mul(U.blur));
+  const vKind = varying(kind), vCore = varying(fract(F.x.add(detail)).mul(0.2).add(0.12)), vSoft = varying(smoothstep(...BOKEH_T, t).oneMinus().mul(U.blur));
 
   const shape = Fn(() => {
     const p = quadUV().toVar(), r = p.length().toVar(), out = float(0).toVar();
@@ -415,6 +424,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   const group = new THREE.Group(), lightGroup = new THREE.Group();
   group.name = 'critters-glows';
   const uniforms = {
+    ...residencyUniforms(),
     gain: uniform(1.4), lightGain: uniform(0.3), lightSpread: uniform(6),
     near: uniform(5), far: uniform(160), nearSize: uniform(1.9), farSize: uniform(0.45), falloff: uniform(0.5), blur: uniform(1),
     pulseRate: uniform(1), pulseVar: uniform(0.35), twinkle: uniform(0.3), driftRate: uniform(1), avoid: uniform(8),
@@ -428,7 +438,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
     uniforms[`${L.id}Band`] = band;
     const { rows, ends } = buildLayer(L, (seed + i * 7919) >>> 0);
     const geo = packInstances(base, rows, SLOTS);
-    const nodes = layerNodes(L, { ...uniforms, band, hueA, hueB }, shared);
+    const nodes = layerNodes(L, { ...uniforms, band, hueA, hueB }, shared, residentSalt((seed + i * 7919) >>> 0));
     const mesh = glowMesh(geo, nodes.main, nodes.on), lightMesh = instancedMesh(geo, nodes.light);
     group.add(mesh);
     lightGroup.add(lightMesh);

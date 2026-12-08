@@ -41,7 +41,12 @@ export function wrapWindow({ seed, dist, swim = 0, rise = 0, padX = 1.15, padY =
   const yPhase = seed.y.sub(cam.y.div(spanY)).add(rise === 0 ? 0 : laps(rise, spanY));
   const y = cam.y.add(fract(yPhase).sub(0.5).mul(spanY));
   const xPhase = seed.x.sub(cam.x.div(spanX)).add(laps(CURRENT.drift.add(swim), spanX)).add(surgeAt(y).div(spanX));
-  return vec3(cam.x.add(fract(xPhase).sub(0.5).mul(spanX)), y, cam.z.sub(dist));
+  const center = vec3(cam.x.add(fract(xPhase).sub(0.5).mul(spanX)), y, cam.z.sub(dist));
+  // Keep the vec3 contract for particles that use this directly as a shader node.
+  return Object.defineProperties(center, {
+    cellX: { get: () => xPhase.floor() },
+    cellY: { get: () => yPhase.floor() },
+  });
 }
 
 /* A Gaussian over a quad (p runs −1–1) that reaches exactly 0 at the edge, or additive light quads show

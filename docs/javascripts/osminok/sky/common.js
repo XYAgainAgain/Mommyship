@@ -48,12 +48,26 @@ export function createSkyUniforms(lights = 1) {
     hazeStart: uniform(250), // m from the camera before the haze begins
     driftA: uniform(new THREE.Vector4()), // tiles drifted: towers (x) mod 1, aurora folds (y) mod 64, rays (z) mod 256
     driftB: uniform(new THREE.Vector4()), // tiles drifted by sea foam (z) and face foam (w), mod 1
+    driftC: uniform(new THREE.Vector4()), // m drifted by foam streaks (x), fresh churn (y), and lace (z); w turns breaking patches
+    seaFoam: uniform(0.6), // 0–1 sea state, Beaufort 10 to 12: how many crests break and how long their foam lasts
+    foamLife: uniform(10), // s for old foam to fade to 1/e
+    foamFresh: uniform(1), // gains on the foam's ages: fresh breaks, wind streaks, lace, and the Beaufort 12 sheet
+    foamStreak: uniform(1),
+    foamLace: uniform(1),
+    foamSheet: uniform(1),
+    streakSpace: uniform(1), // multiple of the wind streaks' spacing across the wind
+    streakWidth: uniform(1.8), // m, a streak's typical half-width before a Beaufort 12 sea doubles it
+    streakLength: uniform(70), // m, a streak patch's typical length along the wind
     auroraLow: uniform(swatch(0xff5a2a)),
     auroraMid: uniform(swatch(0xd8243c)),
     auroraHigh: uniform(swatch(0x8a3cd8)),
     auroraNa: uniform(swatch(0xffa424)), // Na D, 589 nm
     auroraPink: uniform(swatch(0xff3d8a)), // N2 first positive band, the lower fringe
     auroraTeal: uniform(swatch(0x1fc8d0)), // H-β, 486 nm
+    auroraCycle: uniform(0), // a separate 0–1 aurora clock, wrapping every PERIOD; it runs slow behind the Dive! overlay
+    auroraGain: uniform(1),
+    starGain: uniform(1),
+    preludeCover: uniform(0), // the prelude quad's black over the scene, 0–1; the engine sets it before each frame
   };
   for (const v of Object.values(u)) {
     if (Array.isArray(v)) for (const slot of v) for (const x of Object.values(slot)) x.setGroup(renderGroup);
@@ -126,8 +140,8 @@ export function bakeCloudNoise(seed, size) {
 export const hazeColor = (u) => mix(u.horizon.mul(0.45).add(u.cloudLit.mul(0.25)), u.foam.mul(u.ambient).mul(0.3), u.storm.mul(u.spindrift).mul(0.3))
   .add(u.flashTint.mul(u.flash.mul(0.08)));
 
-/* 0–1 share of haze over `dist` m, thicker in heavy rain */
-export const hazeAt = (u, dist) => exp(dist.sub(u.hazeStart).max(0).mul(u.hazeStrength).mul(u.rain.mul(0.5).add(0.5)).div(-1400)).oneMinus();
+/* 0–1 share of haze over `dist` m, thicker in heavy rain and a white sea's spray */
+export const hazeAt = (u, dist) => exp(dist.sub(u.hazeStart).max(0).mul(u.hazeStrength).mul(u.rain.mul(0.5).add(0.5)).mul(u.seaFoam.mul(0.5).add(0.75)).div(-1400)).oneMinus();
 
 /* 0–1 crest foam from dx/dx0: the window opens wider as the storm rises; spray launches on the same gate */
 export const foamOf = (u, jac) => {

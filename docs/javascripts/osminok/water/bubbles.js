@@ -1,10 +1,10 @@
 import {
   uniform, vec2, vec3, vec4, uv, dot, exp, length, max, sin, step, smoothstep, varying, positionLocal, fract, floor,
-  mod, round, cameraPosition,
+  mod, round, cameraPosition, cos, mix, clamp, float,
 } from 'three/tsl';
 import {
   PERIOD, TAU, PX_PER_M, uCycle, uTanHalf, uAspect, uTextDist, ambientAt, haze, wave, hash11, hash21, hash22, instancedQuads,
-  slot, frustumDist, wrapWindow, spriteMaterial, instancedMesh,
+  slot, frustumDist, wrapWindow, spriteMaterial, instancedMesh, cycles, CURRENT,
 } from '../core/index.js';
 import { SHAFTS, shaftAt, shaftLight } from './shafts.js';
 import { swayAt, rewrap } from './eddies.js';
@@ -19,6 +19,11 @@ export const BUBBLES = {
   wobble: uniform(1), // multiplies each bubble's zigzag, which grows with its size
   flatten: uniform(1), // how far big bubbles squash into wobbling caps
   glint: uniform(0.15),
+  // All bubbles stay until a sky thins them: it sets these while it lives and puts them back
+  top: uniform(1), // share kept in the top band, where the surface's waves kick them up
+  deep: uniform(1), // share of drifting bubbles kept below it; vents and bursts keep all theirs
+  band: uniform(100), // m
+  kick: uniform(0), // 0–1: how much the passing swell gathers the top band's bubbles under its crests
 };
 
 /* High-tier counts; tiers keep a prefix, so streams and bursts drop whole emitters */
@@ -71,6 +76,18 @@ function bubbleMesh(geo, light, { center, dist, r, diameter, jiggle, fade, eddyX
   return mesh;
 }
 
+/* 0–1 keep for a bubble with random `r` (0–1) at `center`: a sparse share in the top band, gathered under the
+   swell's crests, and `below` (a share, or 1 for all) under it. Soft, so a bubble fades as its share moves past it. */
+function thinned(center, r, below = null) {
+  const depth = center.y.negate();
+  const crest = cos(center.x.div(CURRENT.surgeLen).sub(cycles(CURRENT.surgeHz)).mul(TAU)).mul(0.5).add(0.5);
+  const kicked = crest.mul(1.6).mul(exp(depth.div(BUBBLES.band.max(1)).mul(-0.7)).mul(0.5).add(0.5));
+  const top = BUBBLES.top.mul(mix(float(1), kicked, BUBBLES.kick));
+  const share = mix(top, below ?? float(1), smoothstep(BUBBLES.band.mul(0.8), BUBBLES.band, depth));
+  // A whole share keeps every bubble at full light, which the soft edge alone would dim above 0.96
+  return max(smoothstep(r.sub(0.04), r.add(0.04), clamp(share, 0, 1)), step(0.9999, share));
+}
+
 const reachFade = (y, reach) => smoothstep(0.8, 1, y.negate().div(max(reach.mul(BUBBLES.reach), 0.001))).oneMinus();
 const zigOf = (r) => BUBBLES.wobble.mul(r.mul(3.5).add(0.08));
 
@@ -90,7 +107,7 @@ function floaters(light, count) {
   const diameter = seenSize(b.x, a.z);
   return bubbleMesh(geo, light, {
     center, dist: a.z, r: b.x, diameter, jiggle: wave(a.w.mul(1.5).add(2), a.w.mul(3)),
-    fade: reachFade(center.y, b.z), eddyX: eddy.x,
+    fade: reachFade(center.y, b.z).mul(thinned(center, fract(a.w.mul(7.31)), BUBBLES.deep)), eddyX: eddy.x,
   });
 }
 
@@ -134,7 +151,7 @@ function streams(light, n, per) {
   const life = smoothstep(0, 0.25, t).mul(smoothstep(0.8, 1, phase).oneMinus());
   return bubbleMesh(geo, light, {
     center, dist: a.z, r: b.x, diameter, jiggle: wave(2, b.w),
-    fade: reachFade(center.y, c.w).mul(on).mul(life).mul(inView), eddyX: eddy.x,
+    fade: reachFade(center.y, c.w).mul(on).mul(life).mul(inView).mul(thinned(center, fract(b.w.mul(5.17)))), eddyX: eddy.x,
   });
 }
 
@@ -169,7 +186,7 @@ function bursts(light, n, per) {
   const life = smoothstep(0, 0.12, age).mul(smoothstep(0.72, 1, phase).oneMinus());
   return bubbleMesh(geo, light, {
     center, dist: a.y, r: b.x, diameter: seenSize(b.x, a.y), jiggle: wave(c.y.mul(4).add(1.5), c.z),
-    fade: reachFade(center.y, reach).mul(life).mul(edgeFade(origin, rise.add(eddy), a.y)), eddyX: eddy.x,
+    fade: reachFade(center.y, reach).mul(life).mul(edgeFade(origin, rise.add(eddy), a.y)).mul(thinned(center, hash11(a.x.add(91)))), eddyX: eddy.x,
   });
 }
 

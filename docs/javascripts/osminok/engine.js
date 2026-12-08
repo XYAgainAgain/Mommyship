@@ -11,7 +11,6 @@ import { TIERS, createGovernor } from './quality.js';
 import { createPanel } from './panel.js';
 
 const SURFACE_ROW = 0.66; // share of innerHeight at the gauge depth, home + scrollY / 10 (osminok.js reads the same)
-const CAST_SEED = 20261205; // the critters lab's default
 const WARM_AFTER = 3; // frames: the first builds the sea's FFT chop, the second bakes the glowspiral impostors
 const GLIDE_MS = 2500;
 const LOSS_WINDOW_MS = 60000;
@@ -32,7 +31,11 @@ const S = (window.__osmNext ||= {
   gen: 0, engine: null, building: false, failed: '', error: '', home: 0, glide: null,
   tier: 0, settled: false, pinned: false, overrides: {}, lightGain: 1, glows: false, hold: false, frames: [], depth: 0, copied: '',
   castOff: [], castKnobs: {}, castAll: false, skyKnobs: {}, warm: '', ready: false, retry: 0,
+  phase: null, // the dive's air-sea phase, carried across sky and renderer rebuilds
 });
+/* Behind the Dive! overlay only the stars, then the aurora, fade in, dimmed and slowed; s unless noted */
+const PRELUDE_DEFAULTS = { dim: 0.8, auroraSpeed: 0.25, starsWait: 0.8, starsIn: 2.5, auroraDelay: 1.5, auroraIn: 3, reveal: 1.2, ease: 4 };
+S.preludeKnobs ??= { ...PRELUDE_DEFAULTS };
 
 /* CSS px; the canvas ignores input, so the window listens. A hovering mouse counts, and a finger while down. */
 const pointer = { x: 0, y: 0, active: false };
@@ -84,6 +87,29 @@ function resize() {
   if (key !== E.lightKey) { E.lightKey = key; E.light.resize(px.x, px.y); }
 }
 
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const ease = (x) => x * x * (3 - 2 * x);
+
+/* The prelude's black lifts on Dive! and comes back with the overlay; `mix` runs 0 (prelude look) to 1 (full) */
+function prelude(E, dt) {
+  const P = S.preludeKnobs, st = E.pre, u = E.sky.uniforms, up = overlayUp();
+  // A page that opens with no overlay up skips the prelude
+  if (st.cover === null) Object.assign(st, up ? { cover: 1, mix: 0, t: 0 } : { cover: 0, mix: 1, t: Infinity });
+  // The fade waits out the warm-up's blocking part; WebGL2 without parallel compile blocks for all of it
+  const hold = up && (E.warmIn > 0 || (!E.parallel && !(S.warm && E.warming === 0)));
+  if (!hold) st.t += dt;
+  // A held prelude stands still, twinkle included, so a blocking compile shows no hitch
+  E.clock.scale = hold ? 0 : 1;
+  E.held = hold;
+  st.cover = clamp01(st.cover + (up ? dt : -dt) / Math.max(P.reveal, 0.01));
+  st.mix = clamp01(st.mix + (up ? -dt : dt) / Math.max(P.ease, 0.01));
+  const m = ease(st.mix), bright = P.dim + (1 - P.dim) * m;
+  u.starGain.value = ease(clamp01((st.t - P.starsWait) / Math.max(P.starsIn, 0.01))) * bright;
+  u.auroraGain.value = ease(clamp01((st.t - P.starsWait - P.auroraDelay) / Math.max(P.auroraIn, 0.01))) * bright;
+  u.preludeCover.value = ease(st.cover);
+  E.sky.state.auroraRate = hold ? 0 : P.auroraSpeed + (1 - P.auroraSpeed) * m;
+}
+
 const castDensity = () => S.overrides.cast ?? densityOf(TIERS[S.tier].name);
 
 /* Applied at the start of the next frame without a warm-up running: a mid-frame swap would draw a sky whose
@@ -125,17 +151,24 @@ function frame(now = performance.now()) {
   f.depth = gaugeDepth + (E.cssH / 2 - SURFACE_ROW * innerHeight) / PX_PER_M;
   f.viewM = E.cssH / PX_PER_M; f.viewW = E.cssW; f.viewH = E.cssH;
   fitCamera(E.camera, E.cssW, E.cssH, f.depth);
+  prelude(E, Math.min(dtMs / 1000, 0.1));
+  SNOW.eat.value = clamp01(S.eat ?? 0);
   E.sky.update(dt, E.camera);
   const crossing = waterline(E);
-  E.water.update(E.camera);
+  E.water.update(E.camera, dt, f.depth);
   E.cast.update(dt, E.camera, f);
-  E.sky.render(E.renderer);
-  // Skipped while warming: a compile stall reads as slow hardware
-  if (E.warming === 0) E.governor.push(dtMs, overlayUp(), gaugeDepth);
+  // Until the warm-up has built every pipeline, only the prelude draws: a first draw of anything else compiles
+  // in-frame, which WebGL2 does on the main thread
+  const alone = overlayUp() && !(S.warm && E.warming === 0 && E.warmIn === 0 && E.pendingTier === null);
+  const preludeParent = alone ? E.preludeScene : E.scene;
+  if (E.sky.preludeGroup.parent !== preludeParent) preludeParent.add(E.sky.preludeGroup);
+  if (!alone) E.sky.render(E.renderer);
+  // Skipped while warming or drawing the prelude alone: neither frame time says anything about the hardware
+  if (E.warming === 0 && !alone) E.governor.push(dtMs, overlayUp(), gaugeDepth);
   S.settled = E.governor.settled;
   if (dtMs > 0 && dtMs < 1000) { S.frames.push(dtMs); if (S.frames.length > 240) S.frames.shift(); }
-  renderLight(E);
-  E.renderer.render(E.scene, E.camera);
+  if (!alone) renderLight(E);
+  E.renderer.render(alone ? E.preludeScene : E.scene, E.camera);
   S.depth = gaugeDepth;
   if (!E.live) { E.live = true; setLive(true); }
   // After setLive, which osminok.js checks before it takes the event
@@ -169,18 +202,26 @@ async function warm(E) {
     const target = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
     const { depth, stencil } = r;
     const jobs = [];
+    // The prelude draws alone while this runs; compiling it inside the scene too spares the handover frame
+    const pg = E.sky.preludeGroup, pgParent = pg.parent;
     try {
+      E.scene.add(pg);
       force(E.scene);
       force(E.light.scene);
+      force(E.light.causticScene);
       E.scene.updateMatrixWorld(true);
       E.light.scene.updateMatrixWorld(true);
+      E.light.causticScene.updateMatrixWorld(true);
       jobs.push(r.compileAsync(E.scene, E.camera));
       // r184's compileAsync takes depth and stencil from the renderer, render() from the target (as compileQuad in sky/common.js)
-      r.depth = E.light.target.depthBuffer;
-      r.stencil = E.light.target.stencilBuffer;
-      r.setRenderTarget(E.light.target);
-      jobs.push(r.compileAsync(E.light.scene, E.camera));
+      for (const [scene, rt] of [[E.light.scene, E.light.target], [E.light.causticScene, E.light.causticTarget]]) {
+        r.depth = rt.depthBuffer;
+        r.stencil = rt.stencilBuffer;
+        r.setRenderTarget(rt);
+        jobs.push(r.compileAsync(scene, E.camera));
+      }
     } finally {
+      pgParent?.add(pg);
       r.setRenderTarget(target, face, mip);
       r.depth = depth;
       r.stencil = stencil;
@@ -206,37 +247,30 @@ async function warm(E) {
 }
 
 /* Sets body class `osm-next-under` and returns the `osminok:waterline` detail, or null. Wet or dry follows the line;
-   kind is plunge or surface only on the first crossing since the view left the wave zone on that side. */
+   kind is plunge or surface exactly when the sky's air-sea phase changes, and every change has one. */
 function waterline(E) {
   const st = E.sky.state;
-  // The sky's splash fires as the view crosses its line, so the plunge lands on the splash frame
-  const splash = E.armSky === E.sky && E.armed && !st.plungeArmed;
-  E.armSky = E.sky;
-  E.armed = st.plungeArmed;
+  // A fresh page or resume adopts the sky's phase silently
+  const turned = E.phase !== null && st.phase !== E.phase;
+  E.phase = S.phase = st.phase;
   const depth = -E.camera.position.y, line = -E.sky.heightAt(0, -uTextDist.value);
-  const under = splash || (E.under === null ? depth >= line : depth > line + (E.under ? -WET_MARGIN : WET_MARGIN));
-  // Past 3 m beyond the crest reach, sky/index.js always has the splash armed
-  const zone = E.sky.waves.reach.value + 3;
-  const side = depth < -zone ? 'air' : depth > zone ? 'deep' : null;
+  // A phase change overrides the margin, so the sound lands on the splash frame
+  const under = turned ? st.phase === 'sea'
+    : E.under === null ? depth >= line : depth > line + (E.under ? -WET_MARGIN : WET_MARGIN);
   let kind = null;
+  if (turned) kind = st.phase === 'sea' ? 'plunge' : 'surface';
+  // At sea a trough bares the view only briefly, so re-entry muffles; in the air a crest's wash ducks
+  else if (under !== E.under) kind = !under ? 'emerge' : E.under !== null && st.phase === 'air' ? 'wash' : 'sink';
   if (under !== E.under) {
-    if (E.under === null) kind = under ? 'sink' : 'emerge';
-    // Below 0 m a trough bares the view only briefly, so re-entry there muffles; above 0 m a crest's wash ducks
-    else if (under) kind = E.side === 'air' ? 'plunge' : depth > 0 ? 'sink' : 'wash';
-    else kind = E.side === 'deep' ? 'surface' : 'emerge';
-    if (kind === 'plunge' || kind === 'surface') E.side = null;
     E.under = under;
     document.body.classList.toggle('osm-next-under', under);
-  } else if (under && side === 'deep' && E.side !== 'deep') kind = 'sink';
-  if (side) E.side = side;
+  }
   return kind && { under, kind };
 }
 
-const lit = (o) => o.visible && (o.isMesh || o.children.some(lit));
-
-/* The light buffer renders only while a mesh in its scene shows; emptying it clears the buffer once */
+/* The light buffer renders only while a mesh in either of its scenes shows; emptying them clears it once */
 function renderLight(E) {
-  const on = E.light.scene.children.some(lit);
+  const on = E.light.hasVisible();
   if (on || E.lightOn) E.light.render(E.renderer, E.camera);
   E.lightOn = on;
 }
@@ -319,23 +353,29 @@ async function build() {
   }
   try {
     const scene = new THREE.Scene();
+    r.preludeScene = new THREE.Scene();
+    r.preludeScene.background = new THREE.Color(0x000000);
     r.light = createLightBuffer({ div: 4 });
+    // Picks the targets' format before the first frame samples them
+    r.light.prepare(r.renderer);
     r.light.gain.value = S.lightGain;
     r.scene = scene;
     r.water = createWater({ lightBuffer: r.light });
     scene.add(r.water.group);
     r.light.scene.add(r.water.lightGroup);
     mountSky(r, TIERS[S.tier].name);
-    r.cast = createCast({ seed: CAST_SEED, quality: castDensity(), lightBuffer: r.light, renderer: r.renderer });
+    r.cast = createCast({ seed: (S.castSeed ??= crypto.getRandomValues(new Uint32Array(1))[0]), quality: castDensity(), lightBuffer: r.light, renderer: r.renderer });
     scene.add(r.cast.group);
     r.light.scene.add(r.cast.lightGroup);
     const E = Object.assign(r, {
       camera: createCamera(), clock: new Clock(), backend: backendOf(r.renderer),
       scale: 1, cssW: 0, cssH: 0, ratio: 0, px: new THREE.Vector2(), lightKey: '', lightOn: false,
-      lastNow: null, live: false, looping: true, attached: false, armSky: null, armed: true, under: null, side: null,
+      lastNow: null, live: false, looping: true, attached: false, phase: S.phase, under: null,
       warming: 0, warmIn: WARM_AFTER, warmGen: 0, pendingTier: null, onIdle: null,
       castFrame: { depth: 0, viewM: 0, viewW: 0, viewH: 0, pointer }, castDefaults: castKnobValues(r.cast),
+      pre: { cover: null, mix: 0, t: 0 },
     });
+    E.parallel = E.renderer.backend.isWebGPUBackend === true || !!E.renderer.backend.gl?.getExtension('KHR_parallel_shader_compile');
     E.governor = createGovernor({ tier: S.tier, onStep: (i) => { requestTier(i); panel.refresh(); } });
     E.governor.settled = S.settled || S.pinned;
     S.engine = E;
@@ -360,26 +400,33 @@ async function build() {
 
 /* The dive is exempt from the lore pages' flash limit; the background paints the water column under the line */
 function mountSky(r, quality) {
-  const sky = createSky({ quality, lightBuffer: r.light, flashes: true, flashLimit: false, underwater: r.water.backdropAt });
+  const sky = createSky({ quality, lightBuffer: r.light, flashes: true, flashLimit: false, underwater: r.water.backdropAt, prelude: true });
   r.skyDefaults ||= sky.knobValues();
   sky.setKnobs(S.skyKnobs);
   sky.state.hold = S.hold;
+  // A rebuilt sky starts in the dive's phase, so a crossing during the rebuild still turns it
+  if (S.phase) sky.state.phase = S.phase;
   // The plunge burst sits 14–90 m out, mostly inside the murk slabs that would veil it
   sky.group.getObjectByName('osminok-sky-plunge').renderOrder = AFTER_MURK;
   r.sky = sky;
   r.scene.add(sky.group);
   r.light.scene.add(sky.lightGroup);
+  if (sky.causticGroup) r.light.causticScene.add(sky.causticGroup);
   r.scene.backgroundNode = sky.background;
 }
 
 /* Sky tiers set pool and mesh sizes, so a tier change rebuilds it on the same clock */
 function swapSky(E, quality) {
-  const old = E.sky, t = old.state.time;
+  const old = E.sky, t = old.state.time, motion = old.motion;
   old.group.removeFromParent();
   old.lightGroup.removeFromParent();
+  old.causticGroup?.removeFromParent();
+  old.preludeGroup.removeFromParent();
   old.dispose();
   mountSky(E, quality);
   E.sky.setTime(t);
+  // setTime replays the clock in one step; the carried motion puts the waves, roil, and rain back where they were
+  E.sky.motion = motion;
   scheduleWarm(E);
 }
 
@@ -414,7 +461,7 @@ function show() {
   if (!parked) return;
   E.lastNow = null;
   E.under = null;
-  E.side = null;
+  E.phase = null;
   E.renderer.setAnimationLoop(frame);
   if (!E.looping) { E.looping = true; E.renderer._animation.start(); }
 }
@@ -467,6 +514,7 @@ function sync() {
     S.failed = '';
     S.error = '';
     S.lossTimes = [];
+    S.phase = null;
     releasePage();
     return;
   }
@@ -499,6 +547,7 @@ const channels = (label, u, max) => ['x', 'y', 'z'].map((c, i) => ({
   label: `${label} ${'rgb'[i]}`, kind: 'range', min: 0, max, step: max / 400,
   get: () => u.value[c], set: (v) => { u.value[c] = v; },
 }));
+const axis = (label, u, c, min, max, step) => ({ label, kind: 'range', min, max, step, get: () => u.value[c], set: (v) => { u.value[c] = v; } });
 const colorRow = (label, u) => ({
   label, kind: 'color',
   get: () => `#${u.value.getHexString(THREE.LinearSRGBColorSpace)}`,
@@ -509,6 +558,9 @@ const engineRow = (label, min, max, step, read, write) => ({
 });
 const buttons = (label, options, get, set) => ({ label, kind: 'buttons', options, get, set });
 
+const preludeRow = (label, key, min, max, step) => ({
+  label, kind: 'range', min, max, step, get: () => S.preludeKnobs[key], set: (v) => { S.preludeKnobs[key] = v; },
+});
 const knobRows = (g) => ({ title: g.title, open: false, rows: g.items.map(([bag, key, label, min, max, step]) => range(label, bag[key], min, max, step)) });
 
 /* Rows look the member up on every read, since a rebuild replaces the cast */
@@ -599,6 +651,16 @@ function groups() {
         S.engine?.cast.setQuality(v);
       } },
     ] },
+    { title: 'Prelude', rows: [
+      preludeRow('Brightness behind the overlay', 'dim', 0, 1, 0.01),
+      preludeRow('Aurora speed behind the overlay', 'auroraSpeed', 0, 1, 0.01),
+      preludeRow('Stars wait after the warm-up starts (s)', 'starsWait', 0, 5, 0.1),
+      preludeRow('Stars fade in (s)', 'starsIn', 0, 10, 0.1),
+      preludeRow('Aurora waits (s)', 'auroraDelay', 0, 10, 0.1),
+      preludeRow('Aurora fades in (s)', 'auroraIn', 0, 10, 0.1),
+      preludeRow('Scene fades in on Dive! (s)', 'reveal', 0, 5, 0.05),
+      preludeRow('Stars and aurora reach full (s)', 'ease', 0, 10, 0.1),
+    ] },
     { title: 'Critters', rows: [
       buttons('Ignore depth bands', [[false, 'off'], [true, 'on']], () => S.castAll, (v) => {
         S.castAll = v;
@@ -615,6 +677,7 @@ function groups() {
     { title: 'Water', rows: [
       colorRow('Surface light', WATER.base), colorRow('Sky', WATER.sky),
       ...channels('Absorb', WATER.absorb, 0.02), ...channels('Floor', WATER.floor, 0.05), ...channels('Haze', WATER.haze, 0.08),
+      axis('Black starts m', WATER.black, 'x', 0, 15000, 50), axis('Fully black m', WATER.black, 'y', 0, 15000, 50),
     ] },
     { title: 'More water', rows: [
       range('Surge Hz', CURRENT.surgeHz, 0, 0.5, 0.001), range('Surge length m', CURRENT.surgeLen, 10, 500, 1),
@@ -626,7 +689,8 @@ function groups() {
   ];
 }
 
-const plain = (v) => (typeof v === 'number' ? +v.toPrecision(5) : v.isColor ? [v.r, v.g, v.b].map(plain) : [v.x, v.y, v.z].map(plain));
+const plain = (v) => (typeof v === 'number' ? +v.toPrecision(5) : v.isColor ? [v.r, v.g, v.b].map(plain)
+  : v.isVector2 ? [v.x, v.y].map(plain) : [v.x, v.y, v.z].map(plain));
 const pack = (o) => Object.fromEntries(Object.entries(o).map(([k, u]) => [k, plain(u.value)]));
 
 function values() {
@@ -636,6 +700,7 @@ function values() {
     snow: pack(SNOW), bubbles: pack(BUBBLES), murk: pack(MURK), strata: pack(STRATA), shafts: pack(SHAFTS),
     glowfog: pack(GLOWFOG), glow: pack(GLOW), sky: E ? E.sky.knobValues() : S.skyKnobs,
     light: { gain: S.lightGain, div: E?.light.div, testGlows: S.glows },
+    prelude: S.preludeKnobs,
     quality: { tier: TIERS[S.tier].name, pinned: S.pinned, scale: E?.scale, density: E?.water.density, overrides: S.overrides },
     cast: {
       density: castDensity(), ignoreBands: S.castAll, off: S.castOff,
@@ -651,7 +716,8 @@ function actions() {
     { label: 'Strike the sea', run: () => S.engine?.sky.strikeNow(true) },
     { label: 'Cloud flash', run: () => S.engine?.sky.strikeNow(false) },
     { label: 'Plunge', run: () => S.engine?.sky.plunge() },
-    { label: 'Reset knobs', run: () => { resetKnobs(); resetCast(); resetSky(); } },
+    { label: 'Trench stream', run: () => S.engine?.water.trench.fire() },
+    { label: 'Reset knobs', run: () => { resetKnobs(); resetCast(); resetSky(); S.preludeKnobs = { ...PRELUDE_DEFAULTS }; } },
     { label: 'Force context loss', run: forceLoss },
     { label: 'Copy values', run: async () => {
       const json = JSON.stringify(values(), null, 2);

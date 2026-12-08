@@ -16,8 +16,16 @@ const TRAINS = [
   { t: 0.19, h: 0.035, dir: 0.4, q: 0.05 },
   { t: 0.13, h: 0.018, dir: -0.05, q: 0.03 },
 ];
-// Phone tiers keep the group pair, one cross swell, and the strongest chop
-const FEW = [0, 1, 2, 4];
+/* The cross band, as TRAINS but with `dir` off the band's wandering heading; at full strength the lead train
+   rivals the swell's */
+const CROSS = [
+  { t: 0.88, h: 0.75, dir: 0, q: 0.14 },
+  { t: 0.82, h: 0.55, dir: 0.1, q: 0.1 },
+  { t: 0.5, h: 0.2, dir: -0.25, q: 0.06 },
+  { t: 0.33, h: 0.09, dir: 0.3, q: 0.04 },
+].map((w) => ({ ...w, cross: true }));
+// Phone tiers keep the group pair, the cross band's lead, and the strongest chop: one vec4 group
+const FEW = [TRAINS[0], TRAINS[1], CROSS[0], TRAINS[4]];
 // Open sea only, m and rad
 const RIPPLES = [
   { len: 14, dir: 0.15 }, { len: 8.5, dir: -0.6 }, { len: 5, dir: 1 }, { len: 2.9, dir: -0.3 },
@@ -26,6 +34,11 @@ const RIPPLES = [
 const v4 = () => uniform(new THREE.Vector4());
 // The summed Q·A·k·cos² cap: under 1, or the trochoid folds and the fixed-point solve diverges
 const MAX_STEEP = 0.85;
+// The swell's share of that cap when a cross band takes the rest
+const MAIN_STEEP = 0.75;
+// The cross band's wander as (share, period multiple, seeded phase lane) sines: strength, then heading
+const GROW = [[0.6, 1, 21], [0.4, 1.37, 22]];
+const TURN = [[0.65, 1, 23], [0.35, 1.618, 24]];
 // dx/dx0 stays at least 1 − MAX_STEEP, so three Newton steps land within about 4 cm at Hs 60
 const NEWTON = 3;
 // Rogue groups: share of wave groups that focus, extra height on the group pair, width in group turns, and m
@@ -41,8 +54,10 @@ const BEND_IN = 80;
 /* Phases advance on the CPU from dt × pace in turns; kx/kz are turns per m. `period` sets only the speed and
    `lengthPeriod` the deep-water wavelengths, since a live stretch would shift the far crests. */
 export function createWaves({ height = 50, period = 11, lengthPeriod = period, pace = 3.5, chop = 1, ripple = 0.8, rogue = 1, trains = 8, seed = 1 } = {}) {
-  const used = trains >= 8 ? TRAINS : FEW.map((i) => TRAINS[i]);
+  const used = trains >= 8 ? [...TRAINS, ...CROSS] : FEW;
   const groups = Math.ceil(used.length / 4);
+  // Strength wanders min–max as a share of the full band; heading is rad off +x; periods in s
+  const cross = { min: 0.06, max: 1, angle: 2, swing: 0.75, cycle: 150, turn: 420, strength: 0, heading: 2 };
   const u = {
     height: uniform(height), // m, significant wave height of the sum
     period: uniform(period), // s, peak period
@@ -66,38 +81,54 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
   const n = groups * 4;
   const js = {
     kx: new Float64Array(n), kz: new Float64Array(n), amp: new Float64Array(n), qax: new Float64Array(n), omega: new Float64Array(n), phase: new Float64Array(n),
-    romega: [0, 0, 0, 0], rphase: [0, 0, 0, 0], pair: 0, seed, rogue: [0, 0, 1],
+    romega: [0, 0, 0, 0], rphase: [0, 0, 0, 0], pair: 0, seed, rogue: [0, 0, 1], t: 0,
+    // Per train: rad/m, amplitude m and Q·A·k at strength 1, and the remaining crest-sharpening budget
+    k: new Float64Array(n), amp1: new Float64Array(n), qak1: new Float64Array(n), room: 0,
   };
+  const crossLanes = used.flatMap((w, i) => (w.cross ? [i] : []));
+  // The knobs may cross; the bounds and the wander always run from the smaller to the larger
+  const lo = () => Math.min(cross.min, cross.max), hi = () => Math.max(cross.min, cross.max);
+  const crossGroups = [...new Set(crossLanes.map((i) => i >> 2))];
   let key = '';
+
+  function upload(j) {
+    const x = g[j], s = (a) => Array.from(a.slice(j * 4, j * 4 + 4));
+    x.kx.value.fromArray(s(js.kx));
+    x.kz.value.fromArray(s(js.kz));
+    x.kxr.value.fromArray(s(js.kx).map((v) => v * TAU));
+    x.kzr.value.fromArray(s(js.kz).map((v) => v * TAU));
+    x.amp.value.fromArray(s(js.amp));
+    x.qax.value.fromArray(s(js.qax));
+  }
 
   function configure() {
     const Hs = u.height.value, T = Math.max(1, u.lengthPeriod.value), C = u.chop.value;
-    // Hs = 4σ, and σ² is half the summed squared amplitudes
-    const scale = Hs / (4 * Math.sqrt(used.reduce((s, w) => s + w.h * w.h, 0) / 2));
+    // Hs = 4σ, and σ² is half the summed squared amplitudes, with the cross band at its middle strength
+    const mid = (lo() + hi()) / 2;
+    const scale = Hs / (4 * Math.sqrt(used.reduce((s, w) => s + (w.cross ? mid * mid : 1) * w.h * w.h, 0) / 2));
     let reach = 0, steep = 0;
-    const k = used.map((w) => (TAU * TAU) / (G * (T * w.t) ** 2));
-    const qak = used.map((w, i) => {
-      const q = C * w.q * Math.min(1, scale * w.h * k[i] * 6) * 1.25;
-      steep += q * Math.cos(w.dir) ** 2;
-      return q;
-    });
-    const fit = Math.min(1, MAX_STEEP / Math.max(steep, 1e-6));
     used.forEach((w, i) => {
-      js.kx[i] = (k[i] * Math.cos(w.dir)) / TAU;
-      js.kz[i] = (k[i] * Math.sin(w.dir)) / TAU;
-      js.amp[i] = scale * w.h;
-      js.qax[i] = ((qak[i] * fit) / k[i]) * Math.cos(w.dir);
-      reach += js.amp[i];
+      const k = (TAU * TAU) / (G * (T * w.t) ** 2);
+      js.k[i] = k;
+      js.amp1[i] = scale * w.h;
+      js.qak1[i] = C * w.q * Math.min(1, scale * w.h * k * 6) * 1.25;
+      if (!w.cross) steep += js.qak1[i] * Math.cos(w.dir) ** 2;
+      reach += js.amp1[i] * (w.cross ? hi() : 1);
     });
+    const cap = crossLanes.length ? MAIN_STEEP : MAX_STEEP;
+    const fit = Math.min(1, cap / Math.max(steep, 1e-6));
+    js.room = MAX_STEEP - Math.min(steep, cap);
+    used.forEach((w, i) => {
+      if (w.cross) return;
+      js.kx[i] = (js.k[i] * Math.cos(w.dir)) / TAU;
+      js.kz[i] = (js.k[i] * Math.sin(w.dir)) / TAU;
+      js.amp[i] = js.amp1[i];
+      js.qax[i] = ((js.qak1[i] * fit) / js.k[i]) * Math.cos(w.dir);
+    });
+    orient(true);
     g.forEach((x, j) => {
-      const s = (a) => Array.from(a.slice(j * 4, j * 4 + 4));
-      x.kx.value.fromArray(s(js.kx));
-      x.kz.value.fromArray(s(js.kz));
-      x.kxr.value.fromArray(s(js.kx).map((v) => v * TAU));
-      x.kzr.value.fromArray(s(js.kz).map((v) => v * TAU));
-      x.amp.value.fromArray(s(js.amp));
-      x.qax.value.fromArray(s(js.qax));
-      x.len.value.fromArray(s(js.kx).map((v, i) => 1 / Math.max(Math.hypot(v, js.kz[j * 4 + i]), 1e-6)));
+      upload(j);
+      x.len.value.fromArray(used.slice(j * 4, j * 4 + 4).map((_, i) => TAU / js.k[j * 4 + i]));
     });
     u.reach.value = reach + ROGUE_GAIN * u.rogue.value * (js.amp[0] + js.amp[1]);
     u.groupK.value.set(js.kx[0] - js.kx[1], js.kz[0] - js.kz[1]);
@@ -112,6 +143,31 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
       u.rlen.value.setComponent(i, r.len);
       js.romega[i] = Math.sqrt(G * kr) / TAU;
     });
+  }
+
+  /* Sets the cross band's strength and heading for js.t. The band turns about the cut's center, so near crests
+     never slide sideways, and it sharpens only within the budget the swell leaves. */
+  function orient(snap = false) {
+    if (!crossLanes.length) return;
+    const wander = (list, period) => list.reduce((s, [a, m, lane]) => s + a * Math.sin((TAU * js.t) / (period * m) + TAU * hash(js.seed, 5, lane)), 0);
+    const w = Math.min(1, Math.max(0, 0.5 + 0.5 * wander(GROW, Math.max(cross.cycle, 1))));
+    const s = lo() + (hi() - lo()) * w * w * (3 - 2 * w);
+    const heading = cross.angle + cross.swing * wander(TURN, Math.max(cross.turn, 1));
+    cross.strength = s;
+    cross.heading = heading;
+    let steep = 0;
+    for (const i of crossLanes) steep += js.qak1[i] * s * Math.cos(heading + used[i].dir) ** 2;
+    const fit = Math.min(1, js.room / Math.max(steep, 1e-6));
+    const D = uTextDist.value;
+    for (const i of crossLanes) {
+      const a = heading + used[i].dir, k = js.k[i] / TAU;
+      const kz = k * Math.sin(a);
+      if (!snap) js.phase[i] = (((js.phase[i] - (kz - js.kz[i]) * D) % 1) + 1) % 1;
+      js.kx[i] = k * Math.cos(a);
+      js.kz[i] = kz;
+      js.amp[i] = js.amp1[i] * s;
+      js.qax[i] = ((js.qak1[i] * s * fit) / js.k[i]) * Math.cos(a);
+    }
   }
 
   /* Group n peaks where groupK·(x, z) = n + pair; the seed marks some groups rogue, and the one nearest the
@@ -134,8 +190,12 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
   }
 
   function step(dt) {
-    const k = `${u.height.value}|${u.lengthPeriod.value}|${u.chop.value}|${u.ripple.value}|${u.rogue.value}`;
-    if (k !== key) { key = k; configure(); }
+    js.t += dt;
+    const k = `${u.height.value}|${u.lengthPeriod.value}|${u.chop.value}|${u.ripple.value}|${u.rogue.value}|${cross.min}|${cross.max}`;
+    if (k !== key) { key = k; configure(); } else if (crossLanes.length) {
+      orient();
+      for (const j of crossGroups) upload(j);
+    }
     const T = Math.max(1, u.period.value);
     used.forEach((w, i) => { js.omega[i] = 1 / (T * w.t); });
     const pace = u.pace.value;
@@ -169,6 +229,34 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
     const env = rogueJs(x0, z);
     let h = 0;
     for (let i = 0; i < n; i++) h += js.amp[i] * Math.cos(th(x0, i)) * (i < 2 ? env : 1);
+    return h;
+  }
+
+  /* JS twin of bendAt's shift b (m) at rest z0 */
+  const bendJs = (z0) => {
+    const t = Math.min(1, Math.max(0, (-z0 - uTextDist.value) / BEND_IN));
+    return t * t * (3 - 2 * t) * u.bend.value * BENDS.reduce((s, [a, len, p]) => s + a * Math.sin((z0 * TAU) / len + p), 0);
+  };
+
+  /* Height (m) of the drawn sea at world (x, z): the bend, and each train weighted as the mesh weights it, from
+     `keep(len m)` 0–1. heightAt matches the cut line, which neither touches. */
+  function surfaceAt(x, z, keep) {
+    const f = used.map((_, i) => keep(TAU / js.k[i]));
+    const b = bendJs(z);
+    const th = (x0, i) => TAU * (js.kx[i] * (x0 + b) + js.kz[i] * z - js.phase[i]);
+    let x0 = x;
+    for (let it = 0; it < NEWTON; it++) {
+      let d = 0, dd = 0;
+      for (let i = 0; i < n; i++) {
+        const t = th(x0, i);
+        d += f[i] * js.qax[i] * Math.sin(t);
+        dd += f[i] * js.qax[i] * js.kx[i] * TAU * Math.cos(t);
+      }
+      x0 -= (x0 - d - x) / (1 - dd);
+    }
+    const env = rogueJs(x0 + b, z);
+    let h = 0;
+    for (let i = 0; i < n; i++) h += f[i] * js.amp[i] * Math.cos(th(x0, i)) * (i < 2 ? env : 1);
     return h;
   }
 
@@ -283,6 +371,7 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
     uniforms: u,
     step,
     heightAt,
+    surfaceAt,
     cutWave,
     phaseAt,
     displace,
@@ -293,6 +382,17 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
     breakingOf,
     trains: n,
     setSeed: (s) => { js.seed = s; },
+    /* The clock's state, so a rebuilt sky carries on where the old one stood */
+    get motion() { return { phase: new Map(used.map((w, i) => [w, js.phase[i]])), rphase: [...js.rphase], pair: js.pair, t: js.t }; },
+    set motion(m) {
+      // Keyed by train, since the tiers keep different sets; a train the old sky lacked keeps its own phase
+      used.forEach((w, i) => { if (m.phase.has(w)) js.phase[i] = m.phase.get(w); });
+      js.rphase = [...m.rphase];
+      js.pair = m.pair;
+      js.t = m.t;
+      key = '';
+      step(0);
+    },
     /* The longest and shortest wavelengths in m */
     span: () => {
       const lens = g.flatMap((x) => x.len.value.toArray()).filter((v) => v < 1e5);
@@ -305,11 +405,13 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
       const off = Math.max(Math.abs((js.rogue[0] + dkz * D) / dkx) - halfW, 0) * dkx;
       return Math.min(1, js.rogue[1] / (ROGUE_GAIN * Math.max(u.rogue.value, 1e-3))) * Math.exp(-off * off * js.rogue[2]);
     },
-    /* m of x displacement the mesh must cover past the screen's edge */
+    /* m of x displacement the mesh must cover past the screen's edge, the cross band at full strength */
     sway: () => {
       let s = 0;
-      for (let i = 0; i < n; i++) s += Math.abs(js.qax[i]);
+      for (let i = 0; i < n; i++) s += used[i].cross ? (js.qak1[i] * hi()) / js.k[i] : Math.abs(js.qax[i]);
       return s;
     },
+    /* Cross band knobs (min, max, angle, swing, cycle, turn) and its live strength and heading */
+    cross,
   };
 }

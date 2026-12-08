@@ -18,8 +18,9 @@ const safeAtan = (y, x) => atan(y, x.add(step(0, x).mul(2e-5).sub(1e-5)));
 /* CPU twins of the kit's waterAt() and haze(), for values that are constant across a mesh */
 function waterAtCPU(depth, out) {
   if (depth < 0) { const c = WATER.sky.value; return out.set(c.r, c.g, c.b); }
-  const s = WATER.surface.value, a = WATER.absorb.value, f = WATER.floor.value;
-  return out.set(s.r * Math.exp(-depth * a.x) + f.x, s.g * Math.exp(-depth * a.y) + f.y, s.b * Math.exp(-depth * a.z) + f.z);
+  const s = WATER.surface.value, a = WATER.absorb.value, f = WATER.floor.value, [b0, b1] = WATER.black.value.toArray();
+  const t = Math.min(1, Math.max(0, (depth - b0) / Math.max(b1 - b0, 1))), k = 1 - t * t * (3 - 2 * t);
+  return out.set(s.r * Math.exp(-depth * a.x) + f.x, s.g * Math.exp(-depth * a.y) + f.y, s.b * Math.exp(-depth * a.z) + f.z).multiplyScalar(k);
 }
 const hazeCPU = (dist, out) => { const h = WATER.haze.value; return out.set(Math.exp(-h.x * dist), Math.exp(-h.y * dist), Math.exp(-h.z * dist)); };
 

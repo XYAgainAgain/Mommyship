@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { densityOf, seedFor, createShared, resetShared } from './common.js';
+import { densityOf, seedFor, createShared, resetShared, RESIDENCY_KNOBS } from './common.js';
 import * as glows from './glows.js';
 import * as eels from './eels.js';
 import * as shimmerfish from './shimmerfish.js';
@@ -20,6 +20,7 @@ export const SPECIES = [
   {
     id: 'glows', name: 'Bio glows', band: [250, 12000], create: glows.create,
     knobs: [
+      ...RESIDENCY_KNOBS,
       ['gain', 'Brightness', 0, 5, 0.01], ['lightGain', 'Light gain', 0, 2, 0.01], ['lightSpread', 'Light spread', 1, 14, 0.1],
       ['count', 'Count', 0, 1, 0.01], ['near', 'Nearest (m)', 4, 40, 0.5], ['far', 'Farthest (m)', 40, 300, 1],
       ['nearSize', 'Near size (×)', 0.2, 5, 0.01], ['farSize', 'Far size (×)', 0.1, 2, 0.01], ['falloff', 'Dimming with distance', 0, 2, 0.01],
@@ -33,6 +34,7 @@ export const SPECIES = [
   {
     id: 'eels', name: 'Longlightning', band: [200, 11000], create: eels.create,
     knobs: [
+      ...RESIDENCY_KNOBS,
       ['gain', 'Brightness', 0, 5, 0.01], ['lightGain', 'Light gain', 0, 2, 0.01], ['lightSpread', 'Light spread', 1, 12, 0.1],
       ['speed', 'Speed', 0.25, 2, 0.01], ['gap', 'Gap between passes', 0, 2, 0.01], ['eatChance', 'Taken per pass', 0, 1, 0.01],
       ['amp', 'Tail swing', 0, 3, 0.01], ['waves', 'Waves along body', 0.5, 4, 0.01], ['waveRate', 'Tail beat rate', 0.25, 3, 0.01],
@@ -52,6 +54,7 @@ export const SPECIES = [
   {
     id: 'glowspirals', name: 'Glowspirals', band: [200, 1200], create: glowspirals.create,
     knobs: [
+      ...RESIDENCY_KNOBS,
       ['size', 'Size (×)', 0.3, 3, 0.01, each(LOOK)], ['hue', 'Hue shift (turns)', -0.5, 0.5, 0.01, each(LOOK)],
       ['gain', 'Brightness', 0, 5, 0.01, each(LIGHT)], ['lightGain', 'Light gain', 0, 2, 0.01, LIGHT], ['lightSpread', 'Light spread', 1, 12, 0.1, LIGHT],
       ['shellLight', 'Shell lit by neighbors', 0, 4, 0.01, LIGHT], ['ambient', 'Shell lit by water', 0, 2, 0.01, LIGHT],
@@ -63,6 +66,7 @@ export const SPECIES = [
   {
     id: 'thoughtwater', name: 'Thoughtwater', band: [800, 4500], create: thoughtwater.create,
     knobs: [
+      ...RESIDENCY_KNOBS,
       ['gain', 'Brightness', 0, 4, 0.01], ['lightGain', 'Light gain', 0, 3, 0.01], ['lightSpread', 'Light spread (bells)', 1, 20, 0.1],
       ['bellLight', 'Bell lit by neighbors', 0, 3, 0.01], ['tentGlow', 'Tentacle glints', 0, 3, 0.01],
       ['speed', 'Swim speed', 0, 3, 0.01], ['pulseRate', 'Pulse rate', 0.25, 3, 0.01],
@@ -74,6 +78,7 @@ export const SPECIES = [
   {
     id: 'blooms', name: 'Algae blooms', band: [200, 11000], create: blooms.create,
     knobs: [
+      ...RESIDENCY_KNOBS,
       ['gain', 'Brightness', 0, 6, 0.01], ['lightGain', 'Light gain', 0, 3, 0.01], ['lightSpread', 'Light spread', 1, 6, 0.1],
       ['speed', 'Speed', 0.25, 3, 0.01], ['wander', 'Lobe wander', 0, 2, 0.01],
       ['grain', 'Grain', 0, 1, 0.01], ['grainSize', 'Grain size (px)', 1, 8, 0.1], ['swirl', 'Grain swirl (m)', 0, 1.5, 0.01], ['swirlRate', 'Swirl speed', 0, 1, 0.005], ['edge', 'Bright edges', 0, 3, 0.01], ['filaments', 'Filaments', 0, 3, 0.01],

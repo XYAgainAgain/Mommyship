@@ -7,8 +7,9 @@ import { SHAFTS, GLOWFOG } from './shafts.js';
 import { swayAt, rewrap } from './eddies.js';
 import { SNOW, MURK, STRATA, SNOW_LAYERS, MURK_SLABS, MURK_ON, AFTER_MURK, columnBackdrop, snowLayer, murkSlab, placeMurk, veil } from './layers.js';
 import { BUBBLES, bubbleField } from './bubbles.js';
+import { createTrench, TRENCH, TRENCH_KNOBS } from './trench.js';
 
-export { SHAFTS, GLOWFOG, SNOW, MURK, STRATA, BUBBLES, AFTER_MURK };
+export { SHAFTS, GLOWFOG, SNOW, MURK, STRATA, BUBBLES, AFTER_MURK, TRENCH };
 
 /* Written into the kit's CURRENT once at import, so a rebuild keeps panel tuning */
 export const WATER_CURRENT = { churn: 3, churnDepth: 150, undertow: 0.1, churnSize: 10, churnRate: 0.3, surge: 3.5, drift: 0.69 };
@@ -106,6 +107,7 @@ export const WATER_KNOBS = [
       [GLOWFOG, 'speed', 'Noise speed (m/s)', 0, 2, 0.05],
     ],
   },
+  TRENCH_KNOBS,
 ];
 
 export function knobReset(groups) {
@@ -157,15 +159,16 @@ export function createWater({ lightBuffer, glows = false }) {
   const bubbles = bubbleField(lightBuffer);
   const murk = MURK_SLABS.map((S) => murkSlab(S, lightBuffer));
   const dev = testGlows();
+  const trench = createTrench();
   const group = new THREE.Group(), lightGroup = new THREE.Group();
   group.name = 'osminok-water';
   lightGroup.name = 'osminok-water-light';
-  group.add(...snow, ...bubbles.meshes, ...murk, dev.seen);
+  group.add(...snow, ...bubbles.meshes, ...murk, dev.seen, trench.mesh);
   lightGroup.add(dev.glow);
 
   const show = { snow: true, bubbles: true, murk: true };
   const water = {
-    group, lightGroup, background,
+    group, lightGroup, background, trench,
     backdropAt: (depth) => columnBackdrop(lightBuffer, depth),
     density: { snow: 1, bubbles: 1, murk: MURK_SLABS.length },
     counts: () => ({ snow: snow.reduce((n, m) => n + m.geometry.instanceCount, 0), ...bubbles.counts }),
@@ -191,13 +194,18 @@ export function createWater({ lightBuffer, glows = false }) {
         if (activeWater === water) MURK_ON[i].value = m.visible ? 1 : 0;
       });
     },
-    update(camera) { placeMurk(murk, camera); },
+    /* `dt` in s and `depth` (the view center's, m) drive the trench's bubble streams */
+    update(camera, dt = 0, depth = -camera.position.y) {
+      placeMurk(murk, camera);
+      trench.update(dt, depth);
+    },
     dispose() {
       if (activeWater === water) {
         activeWater = null;
         for (const u of MURK_ON) u.value = 0;
       }
       bubbles.dispose();
+      trench.dispose();
       for (const m of [...snow, ...murk, dev.seen, dev.glow]) {
         m.removeFromParent();
         m.material.dispose();

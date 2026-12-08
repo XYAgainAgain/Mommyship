@@ -4,7 +4,7 @@ import {
   uniformArray, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { haze, slot, wave, frustumDist, spriteMaterial, instancedMesh, hash33, tileNoise, churnAt, laps, uTextDist, PX_PER_M, TAU } from '../core/index.js';
-import { PALETTES, pxAt, rngKit, lane, bandFade, quadUV, disc, packInstances, setDensity, inView, faded, paleWithDepth, densityOf, glowMesh } from './common.js';
+import { PALETTES, pxAt, rngKit, lane, bandFade, quadUV, disc, packInstances, setDensity, inView, faded, paleWithDepth, densityOf, glowMesh, rot2, residencyUniforms, residentCell, residentPitch, residentSalt } from './common.js';
 
 const TIERS = [
   { band: [200, 1200], blooms: 5, size: [80, 140], lobes: [6, 9], pal: 'shallow', speed: [10, 25], drift: 0.5 },
@@ -60,17 +60,20 @@ function groupLight(g) {
 }
 
 /* Lane, band fade, and tint shared by the lobes and their group light */
-function placed(A, C, D, offset, uniforms, shared, grow = 1) {
+const bloomResident = (A, D, U, salt) => residentCell(A.xy, residentPitch(A.z, D.y.mul(1.9 * 1.3)), salt, U);
+
+function placed(A, C, D, offset, uniforms, shared, grow, resident) {
   // Covers the farthest lobe's reach (offset plus drift), which grows with wander and the filaments' larger quad
   const margin = D.y.mul(uniforms.wander.mul(0.5).add(1.4)).mul(grow);
-  const at = lane({ seed: A.xy, dist: A.z, speed: D.x.mul(uniforms.speed), marginX: margin, marginY: margin });
+  const at = lane({ seed: A.xy, dist: A.z, speed: D.x.mul(uniforms.speed), marginX: margin, marginY: margin, resident });
   const center = vec3(at.x.add(offset.x), at.y.add(offset.y), at.z);
   const depth = center.y.negate();
   const span = D.w.sub(D.z);
-  const fade = faded(bandFade(depth, vec4(D.z, D.z.add(span.mul(0.1)), D.w.sub(span.mul(0.1)), D.w)), shared);
+  const fade = faded(bandFade(depth, vec4(D.z, D.z.add(span.mul(0.1)), D.w.sub(span.mul(0.1)), D.w)), shared).mul(resident.fade);
   const on = fade.greaterThan(0.002).select(1, 0);
   const depthFrac = depth.sub(200).div(10800).clamp(0, 1);
-  const tint = varying(paleWithDepth(C.xyz, depth, vec3(220 / 255, 225 / 255, 230 / 255), 0.7).mul(haze(A.z)));
+  const color = C.xyz.mul(vec3(resident.roll(8), resident.roll(9), resident.roll(10)).mul(0.5).add(0.75));
+  const tint = varying(paleWithDepth(color, depth, vec3(220 / 255, 225 / 255, 230 / 255), 0.7).mul(haze(A.z)));
   return { center, anchor: vec2(at.x, at.y), on, tint, dim: fade.mul(depthFrac.mul(-0.3).add(0.6)) };
 }
 
@@ -99,23 +102,25 @@ function stirAt(p, dist, stir, U, pad = null) {
   })();
 }
 
-function nodes(uniforms, shared, stir) {
+function nodes(uniforms, shared, stir, salt) {
   const A = slot('aA'), B = slot('aB'), C = slot('aC'), D = slot('aD'), E = slot('aE');
   const U = uniforms;
   const size = D.y;
-  const drift = vec2(wave(B.w, E.x).mul(0.5), wave(B.w.mul(0.8), E.y).mul(0.4)).mul(size).mul(U.wander);
-  const offset = B.xy.add(drift);
+  const resident = bloomResident(A, D, U, salt);
+  const drift = vec2(wave(B.w, E.x.add(resident.roll(4))).mul(0.5), wave(B.w.mul(0.8), E.y.add(resident.roll(5))).mul(0.4)).mul(size).mul(U.wander);
+  const offset = rot2(B.xy.add(drift), resident.roll(6).mul(TAU));
   // Filaments reach past the lobe disc, so the quad grows while they are on
   const grow = step(0.001, U.filaments).mul(0.3).add(1);
-  const { center, anchor, on, tint, dim } = placed(A, C, D, offset, U, shared, grow);
-  const radius = B.z.mul(wave(0.05, E.z).mul(0.35).add(1));
+  const { center, anchor, on, tint, dim } = placed(A, C, D, offset, U, shared, grow, resident);
+  const radius = B.z.mul(wave(0.05, E.z.add(resident.roll(7))).mul(0.35).add(1));
   const corner = positionLocal.xy.mul(radius.mul(2).mul(grow));
   // Anchor-relative m stay small numbers at any depth, so the grain never loses bits
   const rel = varying(offset.add(corner));
   const vLobe = varying(offset);
   // Scalars share vec4 varyings: WebGL2 guarantees only 15 inter-stage vectors
   const vA = varying(vec4(size, grow, A.z, A.z.div(uTextDist).mul(U.grainSize.div(PX_PER_M))));
-  const vB = varying(vec4(C.w.mul(dim), E.w, stir ? stirAt(center.xy, A.z, stir, U, radius.mul(grow).div(A.z)) : 0, 0));
+  const vB = varying(vec4(C.w.mul(dim), floor(resident.roll(11).mul(65536)).add(0.5), stir ? stirAt(center.xy, A.z, stir, U, radius.mul(grow).div(A.z)) : 0, 0));
+  // A 16-bit seed centered in its integer, so interpolation drift can't change hash33's truncation
   const vSize = vA.x, vGrow = vA.y, vDist = vA.z, vCell = vA.w, alpha = vB.x, vSeed = vB.y, vStirred = vB.z;
   // One sample at the anchor moves every lobe of a bloom together; the churn varies over tens of m
   const vChurn = varying(churnAt(anchor));
@@ -161,9 +166,12 @@ function nodes(uniforms, shared, stir) {
   return { material: spriteMaterial(center.add(vec3(corner.mul(on), 0)), vec4(color, 1)), on };
 }
 
-function lightNodes(uniforms, shared) {
+function lightNodes(uniforms, shared, salt) {
   const A = slot('aA'), B = slot('aB'), C = slot('aC'), D = slot('aD');
-  const { center, on, tint, dim } = placed(A, C, D, B.xy, uniforms, shared);
+  const resident = bloomResident(A, D, uniforms, salt);
+  const grow = step(0.001, uniforms.filaments).mul(0.3).add(1);
+  const offset = rot2(B.xy, resident.roll(6).mul(TAU));
+  const { center, on, tint, dim } = placed(A, C, D, offset, uniforms, shared, grow, resident);
   // Lobe drift spreads the light by its mean square: (0.5² + 0.4²) / 2 of size² × wander²
   const drift2 = D.y.mul(D.y).mul(uniforms.wander.mul(uniforms.wander)).mul(0.205);
   const s2 = uniforms.lightSpread.mul(uniforms.lightSpread);
@@ -226,6 +234,7 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
   const group = new THREE.Group(), lightGroup = new THREE.Group();
   group.name = 'critters-blooms';
   const uniforms = {
+    ...residencyUniforms(),
     gain: uniform(2), lightGain: uniform(0.6), lightSpread: uniform(2.5), speed: uniform(1), wander: uniform(1),
     grain: uniform(0.35), grainSize: uniform(2), swirl: uniform(0.35), swirlRate: uniform(0.12), edge: uniform(1), filaments: uniform(1), flare: uniform(4), stirReach: uniform(1.3),
     // Read on the CPU; a uniform only so the lab's slider can bind it
@@ -236,8 +245,8 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
   const { rows, ends, lights } = build(seed);
   const trail = shared ? createTrail(shared, uniforms) : null;
   const geo = packInstances(base, rows, SLOTS), lightGeo = packInstances(lightBase, lights, SLOTS.slice(0, 4));
-  const lobes = nodes(uniforms, shared, trail);
-  const mesh = glowMesh(geo, lobes.material, lobes.on), lightMesh = instancedMesh(lightGeo, lightNodes(uniforms, shared));
+  const lobes = nodes(uniforms, shared, trail, residentSalt(seed));
+  const mesh = glowMesh(geo, lobes.material, lobes.on), lightMesh = instancedMesh(lightGeo, lightNodes(uniforms, shared, residentSalt(seed)));
   group.add(mesh);
   lightGroup.add(lightMesh);
   const band = [200, 0, 0, 11000];

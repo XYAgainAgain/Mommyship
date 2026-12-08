@@ -19,10 +19,10 @@
    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE. */
 import {
-  cos, cross, exp, float, fract, length, mix, round, select, sin, smoothstep, step, uniform, vec3,
+  cos, cross, exp, float, fract, length, mix, round, select, sin, smoothstep, step, uniform, vec2, vec3,
 } from 'three/tsl';
-import { uTanHalf, uAspect, uCycle, laps, cycles, CURRENT, surgeAt, PERIOD, TAU } from '../../core/index.js';
-import { bandFade, faded } from '../common.js';
+import { uCycle, cycles, CURRENT, PERIOD, TAU } from '../../core/index.js';
+import { bandFade, faded, lane, residentCell, residentPitch, rot2 } from '../common.js';
 
 /* Rise to full contraction over this share of a pulse, relax over the rest */
 const SNAP = 0.3;
@@ -52,54 +52,51 @@ export function makePose({ A, B, C, D, E }, U, shared) {
   const kind = D.x;
   const inspecting = step(-0.5, U.inspect);
   const mine = step(U.inspect.sub(D.z).abs(), 0.5);
-  const win = mix(U.cam, U.win, inspecting);
-
   const dist = A.z, margin = E.x;
-  const halfH = dist.mul(uTanHalf);
-  const spanX = halfH.mul(uAspect).mul(2.3).add(margin.mul(2));
-  const spanY = halfH.mul(2.4).add(margin.mul(2));
-  const swim = A.w.mul(U.speed);
-  const yPhase = A.y.sub(win.y.div(spanY)).add(laps(E.w, spanY));
-  const wy = win.y.add(fract(yPhase).sub(0.5).mul(spanY));
-  const surge = surgeAt(wy).mul(U.follow);
-  const xPhase = A.x.sub(win.x.div(spanX)).add(laps(CURRENT.drift.add(swim), spanX)).add(surge.div(spanX));
-  const wx = win.x.add(fract(xPhase).sub(0.5).mul(spanX));
-  const anchor = mix(vec3(wx, wy, win.z.sub(dist)), U.win, inspecting);
-
-  const ox = osc(PATH_HZ[0], C.x), oy = osc(PATH_HZ[1], C.y), oz = osc(PATH_HZ[2], C.z);
+  const resident = residentCell(A.xy, residentPitch(dist, margin), U.castSalt, U, U.cam.y);
+  const at = lane({ seed: A.xy, dist, speed: A.w.mul(U.speed), marginX: margin, marginY: margin,
+    resident, cam: U.cam, follow: U.follow });
+  const anchor = mix(vec3(at.x, at.y, at.z), U.win, inspecting);
+  const phase = (key) => resident.roll(key).mul(inspecting.oneMinus());
+  const xPhase = C.x.add(phase(4)), yPhase = C.y.add(phase(5)), zPhase = C.z.add(phase(6));
+  const pulsePhase = C.w.add(phase(7));
+  const ox = osc(PATH_HZ[0], xPhase), oy = osc(PATH_HZ[1], yPhase), oz = osc(PATH_HZ[2], zPhase);
+  const rise = osc(PATH_HZ[2], phase(8));
+  const riseAmp = E.w.div(TAU * hzOf(PATH_HZ[2])).mul(inspecting.oneMinus());
   const amp = E.y;
-  const wander = vec3(ox.s, oy.s.mul(0.6), oz.s).mul(amp);
-  const wanderV = vec3(ox.v, oy.v.mul(0.6), oz.v).mul(amp);
+  const wander = vec3(ox.s, oy.s.mul(0.6), oz.s).mul(amp).add(vec3(0, rise.s.mul(riseAmp), 0));
+  const wanderV = vec3(ox.v, oy.v.mul(0.6), oz.v).mul(amp).add(vec3(0, rise.v.mul(riseAmp), 0));
 
   const hz = D.y.mul(U.pulseRate);
   const turns = round(hz.mul(PERIOD));
   const hzR = turns.div(PERIOD);
   const purple = step(1.5, kind);
-  const stutter = sin(fract(cycles(0.23).add(C.w.mul(3))).mul(TAU)).mul(0.07).mul(purple);
-  const pulse = fract(uCycle.mul(turns).add(C.w).add(stutter));
+  const stutter = sin(fract(cycles(0.23).add(pulsePhase.mul(3))).mul(TAU)).mul(0.07).mul(purple);
+  const pulse = fract(uCycle.mul(turns).add(pulsePhase).add(stutter));
   const { e, de } = contraction(pulse);
   const eV = de.mul(hzR);
 
-  const own = wanderV.add(vec3(swim, E.w, 0));
+  const own = wanderV.add(vec3(mix(at.swim, A.w.mul(U.speed), inspecting), E.w.mul(inspecting), 0));
   const lean = own.div(length(own).add(0.12));
-  const wob = vec3(osc(1 / 13, C.y).s, 0, osc(1 / 17, C.x).s).mul(0.18);
+  const wob = vec3(osc(1 / 13, yPhase).s, 0, osc(1 / 17, xPhase).s).mul(0.18);
   const up = normalizeSafe(lean.mul(0.75).add(wob).add(vec3(0, 1, 0)));
   const xh = normalizeSafe(cross(vec3(0, 0, 1), up));
   const zh = cross(xh, up);
 
-  const R = B.w;
+  const R = B.w.mul(resident.roll(9).sub(0.5).mul(0.3).mul(inspecting.oneMinus()).add(1));
   const bob = up.mul(e.mul(R).mul(0.35));
-  const center = anchor.add(B.xyz).add(wander).add(bob);
+  const offset = rot2(vec2(B.x, B.z), phase(10).mul(TAU));
+  const center = anchor.add(vec3(offset.x, B.y, offset.y)).add(wander).add(bob);
   const surgeV = CURRENT.surge.mul(TAU).mul(round(CURRENT.surgeHz.mul(PERIOD)).div(PERIOD))
-    .mul(cos(fract(cycles(CURRENT.surgeHz).add(wy.div(CURRENT.surgeLen))).mul(TAU)));
+    .mul(cos(fract(cycles(CURRENT.surgeHz).add(mix(at.y, U.win.y, inspecting).div(CURRENT.surgeLen))).mul(TAU)));
   /* Body velocity relative to the water around it, m/s; the drift cancels */
   const waterRel = vec3(surgeV.mul(U.follow.oneMinus()), 0, 0).sub(own).sub(up.mul(eV.mul(R).mul(0.35)));
 
-  const band = faded(bandFade(center.y.negate(), U.band), shared);
+  const band = faded(bandFade(center.y.negate(), U.band), shared).mul(resident.fade);
   const fade = mix(band, mine, inspecting);
   const on = select(inspecting.greaterThan(0.5), mine, fade.greaterThan(0.002).select(1, 0));
-  const flare = signal(D.w, kind);
-  const spin = fract(cycles(0.021).add(E.z)).mul(TAU);
+  const flare = signal(D.w.add(phase(11)), kind);
+  const spin = fract(cycles(0.021).add(E.z).add(phase(12))).mul(TAU);
   return { kind, purple, R, pulse, e, eV, up, xh, zh, center, waterRel, fade, on, flare, spin, lobes: lobesOf(kind), lobeDepth: lobeDepthOf(kind) };
 }
 

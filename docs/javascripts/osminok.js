@@ -105,6 +105,7 @@ document$.subscribe(function () {
 
   /* Phase 2: Submarine toggle — navigates between lore pages and dive */
   var subBtn = null;
+  var hudControls = null;
   var paletteForm = null;
   (function setupSubmarineToggle() {
     var headerInner = document.querySelector('.md-header__inner');
@@ -119,7 +120,12 @@ document$.subscribe(function () {
     subBtn.setAttribute('aria-label', subBtn.title);
     subBtn.innerHTML = '<span class="submarine-icon"></span>';
 
-    headerInner.appendChild(subBtn);
+    if (isNext) {
+      hudControls = document.createElement('div');
+      hudControls.className = 'osm-header-controls';
+      hudControls.appendChild(subBtn);
+      headerInner.appendChild(hudControls);
+    } else headerInner.appendChild(subBtn);
 
     subBtn.addEventListener('click', function (e) {
       e.preventDefault();
@@ -2499,6 +2505,30 @@ document$.subscribe(function () {
       });
     }
 
+    /* Crossings play in order, each a decoded variant other than the last; one still undecoded after 1.5 s drops */
+    var lastShot = { plunge: -1, surfacing: -1 };
+    var shotQueue = [];
+    var shotWait = 0;
+    function pumpShots() {
+      clearTimeout(shotWait);
+      if (ctx.state === 'closed') { shotQueue.length = 0; return; }
+      while (shotQueue.length) {
+        var s = shotQueue[0], ok = [];
+        for (var i = 1; i <= s.n; i++) if (buffers[s.prefix + i] && i !== lastShot[s.prefix]) ok.push(i);
+        if (!ok.length && buffers[s.prefix + lastShot[s.prefix]]) ok.push(lastShot[s.prefix]);
+        if (ok.length) {
+          shotQueue.shift();
+          lastShot[s.prefix] = pick(ok);
+          playBuffer(s.prefix + lastShot[s.prefix], masterGain);
+        } else if (performance.now() > s.until) shotQueue.shift();
+        else { shotWait = setTimeout(pumpShots, 100); return; }
+      }
+    }
+    function shot(prefix, n) {
+      shotQueue.push({ prefix: prefix, n: n, until: performance.now() + 1500 });
+      pumpShots();
+    }
+
     function plunge() {
       hasPlunged = true;
       filterSlammed = true;
@@ -2506,6 +2536,7 @@ document$.subscribe(function () {
       /* SLAM the low-pass filter — hard cut, then updateDepth tapers gradually */
       stormFilter.frequency.cancelScheduledValues(ctx.currentTime);
       stormFilter.frequency.setTargetAtTime(400, ctx.currentTime, 0.05);
+      if (isNext) { shot('plunge', 4); return; }
       var idx;
       do { idx = randInt(1, 4); } while (idx === lastPlungeIdx);
       lastPlungeIdx = idx;
@@ -2522,6 +2553,7 @@ document$.subscribe(function () {
       if (isNext) reopen(0.3);
       if (!sound) return;
       lastSurfaceTime = Date.now();
+      if (isNext) { shot('surfacing', 2); return; }
       var sIdx;
       do { sIdx = randInt(1, 2); } while (sIdx === lastSurfacingIdx);
       lastSurfacingIdx = sIdx;
@@ -2571,18 +2603,14 @@ document$.subscribe(function () {
       filterHeldUntil = t + 1.2;
     }
 
-    /* dive-next follows the engine's wave line, so the plunge lands on the frame its splash starts */
+    /* dive-next follows the engine's air-sea phase: every change is one plunge or one surfacing, on the splash frame */
     function waterline(under, kind) {
-      if (under === wasUnder) {
-        if (kind === 'sink') sink();
-        return;
-      }
       wasUnder = under;
-      if (kind === 'wash') wash();
+      if (kind === 'plunge') plunge();
+      else if (kind === 'surface') surface(true);
+      else if (kind === 'wash') wash();
       else if (kind === 'emerge') emerge();
-      else if (kind === 'sink') sink();
-      else if (under) plunge();
-      else surface(Date.now() - lastSurfaceTime > 3000);
+      else sink();
     }
 
     /* Depth-to-gain mapping + one-shot triggers */
@@ -2784,6 +2812,8 @@ document$.subscribe(function () {
         masterGain.gain.setTargetAtTime(v, ctx.currentTime, 0.1);
       },
       cleanup: function() {
+        clearTimeout(shotWait);
+        shotQueue.length = 0;
         tracks.forEach(function(t) { t.loop.cleanup(); });
         if (ctx.state !== 'closed') ctx.close();
       }
@@ -2819,6 +2849,122 @@ document$.subscribe(function () {
     'Plotting course: down...'
   ];
 
+  /* dive-next's volume: a wave fills to the value and a glowspiral rides its end; the native range sits on top, unseen */
+  function waveSlider(input) {
+    var box = document.createElement('span');
+    box.className = 'osm-volume';
+    box.innerHTML = '<span class="osm-volume__track"></span><span class="osm-volume__wave"></span><span class="osm-volume__thumb"></span>';
+    input.before(box);
+    box.appendChild(input);
+    function sync() {
+      var lo = parseFloat(input.min) || 0, hi = parseFloat(input.max) || 100;
+      box.style.setProperty('--fill', ((parseFloat(input.value) - lo) / (hi - lo)).toFixed(3));
+    }
+    input.addEventListener('input', sync);
+    sync();
+    return box;
+  }
+
+  /* Light Eaters: past EAT_FROM m, eat (0–1) is the larger of the depth toward the page's foot and the time
+     spent down there, which falls back on the way up. The foot is always fully eaten. */
+  var EAT_FROM = 12000;
+  var EAT_IN = 40; // s to eat everything
+  var EAT_OUT = 6; // s to grow it all back
+  var EAT_BITS = 48;
+  var eat = 0, eatTime = 0, eatDepth = 0, eatTick = 0, eatLast = 0, eatShown = -1, eatenBits = -1, bitsReady = false;
+  var eatRolls = [];
+  for (var eb = 0; eb < EAT_BITS; eb++) eatRolls.push(0.08 + 0.92 * Math.random());
+  /* One mask for every line and slider: EAT_BITS strips, each gone once eat passes its roll */
+  function eatMask(level) {
+    var stops = [];
+    for (var b = 0; b < EAT_BITS; b++) {
+      var c = eatRolls[b] > level ? '#000' : 'transparent';
+      stops.push(c + ' ' + (b * 100 / EAT_BITS).toFixed(3) + '% ' + ((b + 1) * 100 / EAT_BITS).toFixed(3) + '%');
+    }
+    return 'linear-gradient(to right, ' + stops.join(', ') + ')';
+  }
+  /* Splits el's text, permalink aside, into spans that osminok.css fades one by one against --osm-eat */
+  function bitify(el, named) {
+    if (el.dataset.osmBits) return;
+    el.dataset.osmBits = '1';
+    var label = '';
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: function(n) { return n.parentElement.closest('.headerlink') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
+    });
+    var texts = [];
+    while (walk.nextNode()) texts.push(walk.currentNode);
+    texts.forEach(function(n) {
+      label += n.textContent;
+      var frag = document.createDocumentFragment();
+      for (var i = 0; i < n.textContent.length; i++) {
+        var s = document.createElement('span');
+        s.className = 'osm-bit';
+        s.setAttribute('aria-hidden', 'true');
+        s.style.setProperty('--r', (0.08 + 0.92 * Math.random()).toFixed(3));
+        s.textContent = n.textContent[i];
+        frag.appendChild(s);
+      }
+      n.replaceWith(frag);
+    });
+    (named || el).setAttribute('aria-label', label.trim());
+  }
+  function bitifyPage() {
+    if (bitsReady) return;
+    bitsReady = true;
+    // ?????? stays whole, the one mark left in the dark
+    document.querySelectorAll('.md-sidebar--secondary .md-nav__link:not([href$="#_1"])').forEach(function(a) {
+      bitify(a.querySelector('.md-typeset') || a, a);
+    });
+    document.querySelectorAll('.osminok-next h3:not(#_1)').forEach(function(h) { bitify(h); });
+  }
+  function paintEat() {
+    var shown = eat.toFixed(3);
+    if (shown === eatShown) return;
+    eatShown = shown;
+    document.documentElement.style.setProperty('--osm-eat', shown);
+    if (window.__osmNext) window.__osmNext.eat = eat;
+    var gone = 0;
+    for (var b = 0; b < EAT_BITS; b++) if (eatRolls[b] <= eat) gone++;
+    if (gone !== eatenBits) {
+      eatenBits = gone;
+      if (gone) document.documentElement.style.setProperty('--osm-eat-mask', eatMask(eat));
+      else document.documentElement.style.removeProperty('--osm-eat-mask');
+    }
+  }
+  function eatStep(now) {
+    var dt = eatLast ? Math.min((now - eatLast) / 1000, 0.1) : 0;
+    eatLast = now;
+    var deep = diveY() / 10 >= EAT_FROM;
+    eatTime = Math.min(1, Math.max(0, eatTime + (deep ? dt / EAT_IN : -dt / EAT_OUT)));
+    eat = Math.max(eatTime, eatDepth);
+    paintEat();
+    if (deep || eat > 0) eatTick = requestAnimationFrame(eatStep);
+    else eatTick = eatLast = 0;
+  }
+
+  /* dive-next's Dive! button keeps a fixed size, so its label shrinks to fit */
+  function setBtnLabel(btn, text) {
+    var span = btn.querySelector('.dive-overlay__btn-text');
+    if (!span) {
+      btn.textContent = '';
+      span = document.createElement('span');
+      span.className = 'dive-overlay__btn-text';
+      btn.appendChild(span);
+    }
+    span.textContent = text;
+    fitBtnLabel(btn);
+  }
+  function fitBtnLabel(btn) {
+    var span = btn.querySelector('.dive-overlay__btn-text');
+    if (!span) return;
+    span.style.fontSize = '';
+    var size = parseFloat(getComputedStyle(span).fontSize);
+    for (var i = 0; i < 16 && (span.scrollWidth > span.clientWidth || span.offsetHeight > btn.clientHeight * 0.8); i++) {
+      size *= 0.92;
+      span.style.fontSize = size + 'px';
+    }
+  }
+
   /* dive-next holds Dive! until the engine has built its pipelines and settled on a tier; a click before then
      meets every shader compile. Returns a cleanup, or null when nothing was held. */
   function holdDiveButton(btn) {
@@ -2841,11 +2987,11 @@ document$.subscribe(function () {
     }
     var fade = 0;
     btn.disabled = true;
-    btn.textContent = last = pick();
+    setBtnLabel(btn, last = pick());
     var rotate = setInterval(function() {
       btn.classList.add('dive-overlay__btn--fading');
       fade = setTimeout(function() {
-        btn.textContent = last = pick();
+        setBtnLabel(btn, last = pick());
         btn.classList.remove('dive-overlay__btn--fading');
       }, 200);
     }, 2500);
@@ -2860,13 +3006,14 @@ document$.subscribe(function () {
       if (!(S && (S.ready || S.failed)) && Date.now() - started < 30000) return;
       stop();
       btn.classList.remove('dive-overlay__btn--fading');
-      btn.textContent = label;
       btn.disabled = false;
+      setBtnLabel(btn, label);
     }, 250);
     return stop;
   }
 
   var releaseDiveHold = null;
+  var nextResize = null;
   /* Overlay wiring — "Dive!" button starts audio, dismisses overlay */
   if (isDive) {
     var overlay = document.getElementById('dive-overlay');
@@ -2874,7 +3021,13 @@ document$.subscribe(function () {
     var volSlider = document.getElementById('dive-volume');
 
     if (overlay && diveBtn && volSlider) {
-      if (isNext) releaseDiveHold = holdDiveButton(diveBtn);
+      if (isNext) {
+        releaseDiveHold = holdDiveButton(diveBtn);
+        if (!releaseDiveHold) setBtnLabel(diveBtn, diveBtn.textContent);
+        document.fonts.ready.then(function() { fitBtnLabel(diveBtn); });
+        nextResize = function() { fitBtnLabel(diveBtn); };
+        window.addEventListener('resize', nextResize);
+      }
 
       /* Show quality tier so users know they can override; dive-next's engine picks its own */
       if (qualityTier !== 'high' && !isNext) {
@@ -2889,6 +3042,7 @@ document$.subscribe(function () {
       try { var savedVol = localStorage.getItem('mommyship-dive-volume'); }
       catch (e) { var savedVol = null; }
       if (savedVol !== null) volSlider.value = savedVol;
+      if (isNext) waveSlider(volSlider);
 
       /* Pre-fetch raw audio bytes while user reads overlay (Batch 1).
          Decoded later on the real AudioContext after "Dive!" click. */
@@ -2958,6 +3112,7 @@ document$.subscribe(function () {
           hSlider.value = volSlider.value;
           hSlider.setAttribute('aria-label', 'Dive volume');
           headerVol.appendChild(hSlider);
+          if (isNext) waveSlider(hSlider);
           /* Place after submarine button so all controls group together */
           subBtn.after(headerVol);
 
@@ -3036,6 +3191,22 @@ document$.subscribe(function () {
 
       if (diveAudio) diveAudio.updateDepth(depth);
 
+      if (isNext) {
+        // The depth meter dims from the top down past 9 km, then nearly all of it by the page's foot
+        var dim = Math.min(1, Math.max((depth - 9000) / 3000, 0));
+        var footM = (document.documentElement.scrollHeight - vh - airPx) / 10;
+        var gone = footM > EAT_FROM ? Math.min(1, Math.max((depth - EAT_FROM) / (footM - EAT_FROM), 0)) : 0;
+        eatDepth = gone;
+        var rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--osm-toc-top', (1 - 0.99 * dim).toFixed(3));
+        rootStyle.setProperty('--osm-toc-reach', (10 + 55 * dim).toFixed(1) + '%');
+        rootStyle.setProperty('--osm-toc-alpha', (1 - 0.95 * gone).toFixed(3));
+        if (depth >= EAT_FROM) {
+          bitifyPage();
+          if (!eatTick) eatTick = requestAnimationFrame(eatStep);
+        }
+      }
+
       /* Submarine + volume fade toward ghost by shimmerfish scatter depth */
       if (subBtn) {
         var subAlpha = depth < 3000 ? 1 - (depth / 3000) * 0.85 : 0.15;
@@ -3069,7 +3240,10 @@ document$.subscribe(function () {
     /* Header fades to transparent — dive: by ~100m, ecology: by 80% scroll */
     if (header) {
       var headerAlpha;
-      if (isDive) {
+      if (isNext) {
+        // Half opaque at the page top, clear by sea level
+        headerAlpha = airPx > 0 ? Math.min(1, Math.max(-diveY() / airPx, 0)) * 0.5 : 0;
+      } else if (isDive) {
         headerAlpha = Math.min(1, Math.max(1 - diveY() / 1000, 0)) * 0.92;
       } else {
         headerAlpha = pct < 0.8 ? (1 - pct / 0.8) * 0.92 : 0;
@@ -3146,6 +3320,12 @@ document$.subscribe(function () {
     if (diveResizeHandler) window.removeEventListener('resize', diveResizeHandler);
     if (rainCanvas) rainCanvas.remove();
     if (subBtn) subBtn.remove();
+    if (hudControls) hudControls.remove();
+    if (eatTick) cancelAnimationFrame(eatTick);
+    if (nextResize) window.removeEventListener('resize', nextResize);
+    ['--osm-eat', '--osm-eat-mask', '--osm-toc-top', '--osm-toc-reach', '--osm-toc-alpha'].forEach(function(k) {
+      document.documentElement.style.removeProperty(k);
+    });
     if (paletteForm) paletteForm.style.display = '';
     if (snowContainer) snowContainer.remove();
     if (bubbleAnimId) cancelAnimationFrame(bubbleAnimId);

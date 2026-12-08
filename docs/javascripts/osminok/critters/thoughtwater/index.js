@@ -23,7 +23,7 @@ import {
   smoothstep, step, uniform, uv, varying, vec3, vec4,
 } from 'three/tsl';
 import { haze, slot, cycles, TAU, frustumDist, spriteMaterial, instancedMesh, swatch } from '../../core/index.js';
-import { rngKit, bandOf, inView, packInstances, disc, densityOf, murkVeil, AFTER_MURK, compileCompute } from '../common.js';
+import { rngKit, bandOf, inView, packInstances, disc, densityOf, murkVeil, AFTER_MURK, compileCompute, residencyUniforms, residentCellIndexJS, residentPitch, residentSalt } from '../common.js';
 import { makePose, bellLocal, toWorld, normalizeSafe } from './pose.js';
 import { N, STEP_HZ, createSim, strandStrip, strandVertex, strandGlow, softAcross, edgeAcross } from './strands.js';
 
@@ -180,6 +180,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   const group = new THREE.Group(), lightGroup = new THREE.Group();
   group.name = 'critters-thoughtwater';
   const uniforms = {
+    ...residencyUniforms(), castSalt: uniform(residentSalt(seed)),
     gain: uniform(1.3), lightGain: uniform(0.6), lightSpread: uniform(8), bellLight: uniform(0.6),
     speed: uniform(1), pulseRate: uniform(1), tentGlow: uniform(1),
     drag: uniform(2.2), sag: uniform(0.18), bend: uniform(1.2), jet: uniform(1.2), follow: uniform(0.75), turb: uniform(0.12), fan: uniform(0.35),
@@ -209,6 +210,8 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   lightGroup.add(haloMesh);
   /* Groups whose strands are solving in place; any other group's strands are stale until settled */
   const live = new Uint8Array(GROUPS);
+  const cells = new Int32Array(GROUPS);
+  const work = new Uint8Array(GROUPS);
   const settle = Array(89).fill(ctx.sim.kernel);
   let kept = 0, pendingFresh = null;
   const startOf = (g) => (g ? strandEnds[g - 1] : 0), jellyStart = (g) => (g ? jellyEnds[g - 1] : 0);
@@ -267,11 +270,25 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
       for (let g = 0; g < GROUPS; g++) if (g < lo || g >= hi) live[g] = 0;
       const fresh = pendingFresh;
       pendingFresh = null;
-      for (let g = lo; g < hi;) {
-        const was = live[g], g0 = g;
-        while (g < hi && live[g] === was) live[g++] = 1;
-        if (!was) settleRun(g0, g, -2);
-        else if (fresh !== null) settleRun(g0, g, fresh);
+      for (let g = lo; g < hi; g++) {
+        const [A, , , , E] = jellies[jellyStart(g)];
+        const cell = inspecting ? 0 : residentCellIndexJS(A[1], residentPitch(A[2], E[0]), camera.position.y);
+        work[g] = !live[g] ? 2 : Number(cells[g] !== cell);
+        cells[g] = cell;
+      }
+      for (let start = lo; start < hi;) {
+        const kind = work[start];
+        let end = start + 1;
+        while (end < hi && work[end] === kind) end++;
+        if (kind === 2) settleRun(start, end, -2);
+        else if (kind === 1) {
+          // Start the incoming resident at its own root when the slot changes cells.
+          uniforms.reset.value = 1;
+          solve(start, end, ctx.sim.kernel, 1 / 60);
+          uniforms.reset.value = 0;
+        } else if (fresh !== null) settleRun(start, end, fresh);
+        live.fill(1, start, end);
+        start = end;
       }
       if (dt > 0 && hi > lo) solve(lo, hi, ctx.sim.kernel, Math.min(dt, 0.05));
       uniforms.solved.value = 1;

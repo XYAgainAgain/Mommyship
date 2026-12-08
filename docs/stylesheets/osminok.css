@@ -510,6 +510,15 @@ body:has(.osminok-dive) .md-footer {
   display: none !important;
 }
 
+body:has(.osminok-next) .header-tray__toggle {
+  display: none !important;
+}
+
+body:has(.osminok-next) .md-header {
+  border-bottom: none;
+  box-shadow: none;
+}
+
 /* No left nav on dive — zero the reserved margin.
    overflow: visible lets ocean-surface extend to full viewport width.
    TOC sidebar becomes a fixed overlay so it doesn't steal flex width. */
@@ -572,10 +581,17 @@ body:has(.osminok-dive) .md-typeset h3#_1 {
   border-bottom: none;
 }
 
+/* Hidden, not removed: its height places every depth label */
+body:has(.osminok-next) .md-typeset h1 {
+  visibility: hidden;
+  animation: none;
+}
+
 /* dive-next's four altitude headings span its data-home of −100 m */
 body:has(.osminok-next) .md-typeset .osm-air {
   height: 250px;
   contain-intrinsic-size: auto 250px;
+  border-bottom: none;
 }
 
 /* Hide permalink anchors on dive headings */
@@ -1055,6 +1071,291 @@ body:has(.dive-overlay:not(.dive-overlay--hidden)) {
   background: #64D2E6;
   border: none;
   cursor: pointer;
+}
+
+/* dive-next overlay: black until the engine's first frame, then its canvas draws the stars and aurora behind the card */
+body:has(.osminok-next) .dive-overlay {
+  background: #000;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow-y: auto;
+}
+
+body.osm-next-live:has(.osminok-next) .dive-overlay {
+  background: transparent;
+}
+
+/* The page waits for Dive! */
+body:has(.osminok-next) :is(.md-header, .md-container) {
+  transition: opacity 0.6s ease-out;
+}
+
+body:has(.osminok-next):has(.dive-overlay:not(.dive-overlay--hidden)) :is(.md-header, .md-container) {
+  opacity: 0;
+}
+
+/* One shape at every size; the type rides the card's width */
+body:has(.osminok-next) .dive-overlay__card {
+  --card: min(92vw, max(64dvh, 18rem));
+  container-type: inline-size;
+  box-sizing: border-box;
+  inline-size: var(--card);
+  max-inline-size: none;
+  aspect-ratio: 4 / 5;
+  margin: auto;
+  padding: calc(var(--card) * 0.07) calc(var(--card) * 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--card) * 0.035);
+}
+
+/* Auto margins share the card's spare height evenly, on top of the gap */
+body:has(.osminok-next) .dive-overlay__card :is(.dive-overlay__hint, .dive-overlay__volume) {
+  margin-block-start: auto !important;
+}
+
+body:has(.osminok-next) .dive-overlay__card .dive-overlay__motion-warning {
+  margin-block-end: 0 !important;
+}
+
+body:has(.osminok-next) .dive-overlay__title {
+  font-size: max(1.3rem, 8cqi);
+  line-height: 1.15;
+  text-wrap: balance;
+  margin: 0;
+}
+
+body:has(.osminok-next) .dive-overlay__card p {
+  font-size: max(0.72rem, 3.6cqi);
+  line-height: 1.5;
+  text-wrap: pretty;
+  margin: 0;
+}
+
+body:has(.osminok-next) .dive-overlay__hint {
+  font-size: max(0.66rem, 3.1cqi) !important;
+}
+
+body:has(.osminok-next) .dive-overlay__motion-warning {
+  font-size: max(0.6rem, 2.8cqi) !important;
+  margin-top: -2.5cqi !important;
+}
+
+body:has(.osminok-next) .dive-overlay__volume {
+  gap: 4cqi;
+  margin: 0;
+  padding: 0 2cqi;
+}
+
+body:has(.osminok-next) .dive-overlay__volume label {
+  font-size: max(0.62rem, 3cqi);
+}
+
+body:has(.osminok-next) .dive-overlay__volume .osm-volume {
+  font-size: max(0.75rem, 3.6cqi);
+}
+
+/* Not an abbr: the site's abbr tooltips key on .md-typeset, which the overlay leaves when the engine moves it to body */
+body:has(.osminok-next) .osm-fathom {
+  position: relative;
+  text-decoration: underline dotted rgba(100, 210, 230, 0.6);
+  text-underline-offset: 0.2em;
+  cursor: help;
+}
+
+body:has(.osminok-next) .osm-fathom::after {
+  content: attr(data-tip);
+  position: absolute;
+  inset-block-end: calc(100% + 0.4em);
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  padding: 0.3em 0.7em;
+  border: 1px solid rgba(100, 210, 230, 0.35);
+  border-radius: 6px;
+  background: rgba(10, 21, 32, 0.95);
+  color: #64D2E6;
+  font-size: 0.8em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+body:has(.osminok-next) .osm-fathom:is(:hover, :focus-visible)::after {
+  opacity: 1;
+}
+
+/* Fixed size; osminok.js shrinks the label to fit */
+body:has(.osminok-next) .dive-overlay__btn {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  margin-block-start: auto;
+  inline-size: max(9rem, 56cqi);
+  block-size: max(3.2rem, 15cqi);
+  padding: 0;
+  border-radius: max(1.6rem, 7.5cqi);
+  font-size: max(1.1rem, 6cqi);
+  overflow: hidden;
+}
+
+body:has(.osminok-next) .dive-overlay__btn-text {
+  display: block;
+  max-inline-size: 86%;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+/* dive-next's volume slider, the same component in the card and the header */
+body:has(.osminok-next) .osm-volume {
+  --fill: 0.5;
+  --thumb: 2.1em;
+  position: relative;
+  display: block;
+  flex: 1;
+  block-size: var(--thumb);
+  mask-image: var(--osm-eat-mask, none);
+}
+
+body:has(.osminok-next) :is(.osm-volume__track, .osm-volume__wave) {
+  position: absolute;
+  inset-inline-start: calc(var(--thumb) / 2);
+  top: 50%;
+  translate: 0 -50%;
+}
+
+body:has(.osminok-next) .osm-volume__track {
+  inset-inline-end: calc(var(--thumb) / 2);
+  block-size: 2px;
+  border-radius: 1px;
+  background: rgba(42, 122, 181, 0.3);
+}
+
+body:has(.osminok-next) .osm-volume__wave {
+  inline-size: calc((100% - var(--thumb)) * var(--fill));
+  block-size: 0.6em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 12'%3E%3Cpath d='M0 6Q6 0.8 12 6T24 6' fill='none' stroke='%2364D2E6' stroke-width='1.8'/%3E%3C/svg%3E") 0 50% / 1.2em 100% repeat-x;
+  filter: drop-shadow(0 0 3px rgba(100, 210, 230, 0.6));
+  animation: osm-volume-wave 1.4s linear infinite;
+}
+
+body:has(.osminok-next) .osm-volume__thumb {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: calc((100% - var(--thumb)) * var(--fill));
+  inline-size: var(--thumb);
+  block-size: var(--thumb);
+  translate: 0 -50%;
+  background: url("../assets/images/julia.webp") center / contain no-repeat;
+  pointer-events: none;
+  animation: osm-volume-rock 2.2s ease-in-out infinite alternate;
+}
+
+body:has(.osminok-next) .osm-volume input[type="range"] {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  font: inherit;
+  opacity: 0;
+  cursor: pointer;
+  background: none;
+}
+
+/* The unseen native thumb matches the drawn one, so a click lands where it looks */
+body:has(.osminok-next) .osm-volume input[type="range"]::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+}
+
+body:has(.osminok-next) .osm-volume input[type="range"]::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+}
+
+body:has(.osminok-next) .osm-volume input[type="range"]:focus-visible {
+  opacity: 0;
+}
+
+body:has(.osminok-next) .osm-volume:has(input:focus-visible) {
+  outline: 2px solid #64D2E6;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+@keyframes osm-volume-wave {
+  to { background-position-x: 1.2em; }
+}
+
+@keyframes osm-volume-rock {
+  from { rotate: -16deg; }
+  to { rotate: 16deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:has(.osminok-next) :is(.osm-volume__wave, .osm-volume__thumb) {
+    animation: none;
+  }
+}
+
+/* Submarine and volume share one group, so they can never overlap */
+body:has(.osminok-next) .osm-header-controls {
+  position: absolute;
+  inset-inline-end: 0.8rem;
+  top: 50%;
+  translate: 0 -50%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+body:has(.osminok-next) .osm-header-controls > * {
+  position: static;
+  transform: none;
+  margin: 0;
+}
+
+body:has(.osminok-next) .osm-header-controls .submarine-toggle {
+  mask-image: var(--osm-eat-mask, none);
+}
+
+body:has(.osminok-next) .dive-volume-header .osm-volume {
+  flex: none;
+  inline-size: 6rem;
+  font-size: 0.62rem;
+}
+
+/* Past 9 km the depth meter dims from the top down; osminok.js writes the --osm-toc-* values */
+body:has(.osminok-next) .md-sidebar--secondary {
+  opacity: var(--osm-toc-alpha, 1);
+}
+
+body:has(.osminok-next) .md-sidebar--secondary .md-sidebar__scrollwrap {
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--osm-toc-top, 1)), #000 var(--osm-toc-reach, 0%));
+}
+
+/* Light Eaters: each glyph goes once --osm-eat passes its roll --r, and the lines go in strips */
+body:has(.osminok-next) .osm-bit {
+  opacity: clamp(0, calc((var(--r) - var(--osm-eat, 0)) * 14), 1);
+}
+
+body:has(.osminok-next) .md-typeset h3 {
+  position: relative;
+  border-bottom: none;
+}
+
+body:has(.osminok-next) .md-typeset h3::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+  mask-image: var(--osm-eat-mask, none);
+}
+
+body:has(.osminok-next) .md-typeset :is(h3#_1, .osm-air)::after {
+  content: none;
 }
 
 /* Reduced motion — dive page excluded (the page IS the motion) */

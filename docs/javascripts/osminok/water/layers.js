@@ -1,12 +1,12 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, uniform, float, vec2, vec3, vec4, abs, dot, max, min, mix, step, smoothstep, varying, positionWorld, positionLocal, screenUV,
+  Fn, If, uniform, renderGroup, float, vec2, vec3, vec4, abs, dot, max, min, mix, step, smoothstep, varying, positionWorld, positionLocal, screenUV,
   cameraPosition, cos, sin, exp, floor, fract, length, uv, modelWorldMatrix,
 } from 'three/tsl';
 import {
-  uViewM, uAspect, uTanHalf, uTextDist, ambientAt, waterAt, haze, depthAtScreen, dither, CURRENT, surgeAt, laps,
+  uViewM, uAspect, uTanHalf, uTextDist, ambientAt, waterAt, haze, depthAtScreen, dither, beforeBlack, CURRENT, surgeAt, laps,
   tileNoise, valueNoise, instancedQuads, slot, frustumDist, wrapWindow, billboard, spriteMaterial, instancedMesh, disc,
-  SKYLIGHT, cycles, TAU, hash22,
+  SKYLIGHT, cycles, TAU, hash21, hash22,
 } from '../core/index.js';
 import { SHAFTS, shaftAt, shaftReach, shaftLight, glowFogAt } from './shafts.js';
 import { swayAt, rewrap } from './eddies.js';
@@ -22,6 +22,7 @@ export const SNOW = {
   flash: uniform(0), // share of the lightning (SKYLIGHT) a flake scatters
   flake: uniform(0), // 0 round soft dots, 1 sharp irregular flakes and fibers, mostly tiny
   soft: uniform(0.12), // edge blur of the flakes, in quad half-widths
+  eat: uniform(0).setGroup(renderGroup), // 0–1 share of flakes the Light Eaters have eaten, each at its own threshold
 };
 
 export const MURK = {
@@ -72,10 +73,10 @@ export function columnBackdrop(light, depth = depthAtScreen()) {
   const bgShaft = bgShape.mul(shaftLight(depth, farX)).mul(SHAFTS.backdrop);
   // Gaps fade out with the steady shafts, so strength 0 leaves the water undimmed
   const gaps = shaftReach(depth.negate()).sub(bgShape).mul(SHAFTS.gaps.mul(smoothstep(0, 0.25, SHAFTS.strength))).oneMinus();
-  const bgGlow = glowFogAt(light.lightAt(), textX, depth.negate());
+  const bgGlow = glowFogAt(light.glowAt ? light.glowAt() : light.lightAt(), textX, depth.negate());
   const s = valueNoise(vec2(farX.div(STRATA.width), depth.div(STRATA.band)));
   const strata = mix(vec3(1, 1, 1), mix(STRATA_LOW, STRATA_HIGH, smoothstep(0.2, 0.8, s)), STRATA.strength.mul(step(0, depth)));
-  return vec4(waterAt(depth).mul(strata).mul(gaps).add(bgShaft).add(bgGlow).add(dither()), 1);
+  return vec4(waterAt(depth).mul(strata).mul(gaps).add(bgShaft).add(bgGlow).add(dither().mul(beforeBlack(depth))), 1);
 }
 
 const pow4 = (x) => x.mul(x).mul(x.mul(x));
@@ -120,7 +121,9 @@ export function snowLayer(L, light, { flakes = false } = {}) {
     .add(GLINT.mul(SNOW.glint))
     .add(SKYLIGHT.flashColor.mul(SKYLIGHT.flash.mul(SNOW.flash)).mul(varying(exp(abs(center.x.sub(SKYLIGHT.flashX)).div(-90)).mul(0.65).add(0.35))));
   let shape = disc(6);
-  let size = b.x.mul(SNOW.size);
+  // A flake shrinks away as eat passes its threshold, so flakes go one by one and return in reverse order
+  const keep = smoothstep(SNOW.eat.mul(1.03).sub(0.03), SNOW.eat.mul(1.03), hash21(floor(a.xy.mul(65536)).add(vec2(17, 29))));
+  let size = b.x.mul(SNOW.size).mul(keep);
   if (flakes) {
     const h = varying(hash22(floor(a.xy.mul(65536))));
     shape = mix(shape, flakeShape(h, SNOW.soft), SNOW.flake);
@@ -181,7 +184,7 @@ export function murkSlab(S, light) {
   const shaft = shaftAt(w.x, w.y, S.dist, null, eddy.x);
   const color = body.mul(MURK.tint)
     .add(shaft.mul(shaftLight(depth, w.x)).mul(SHAFTS.murk))
-    .add(light.lightAt().mul(MURK.lit));
+    .add((light.glowAt ? light.glowAt() : light.lightAt()).mul(MURK.lit));
   const alpha = murkAlpha(density, shadow, w.y.negate());
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   material.colorNode = vec4(color, alpha);

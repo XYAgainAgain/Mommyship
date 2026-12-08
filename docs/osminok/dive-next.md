@@ -5,7 +5,7 @@ search:
   exclude: true
 # DO NOT add a title here. The page opens 100 m above the sea: data-home="-100"
 # is the depth at the top, and the four .osm-air headings (250 px each in
-# osminok.css) must add up to it, so ### 0 m (Sea Level) sits at 0 m.
+# osminok.css) must add up to it, so ### 0 meters (Sea Level) sits at 0 m.
 ---
 
 <script type="module" src="../../javascripts/osminok/engine.js"></script>
@@ -13,10 +13,10 @@ search:
 <div class="osminok-ocean osminok-dive osminok-next" data-home="-100" markdown>
 <div class="dive-overlay" id="dive-overlay">
 <div class="dive-overlay__card">
-<div class="dive-overlay__title">Osminok Deep Dive</div>
-<p>Scroll through 12,000 meters of alien ocean. Enjoy the peaceful glowing creatures swishing around in the dark. Things swim all around you, and terrors unknown wait far below.</p>
+<div class="dive-overlay__title">Osminok Deep&nbsp;Dive</div>
+<p>Scroll through an <span class="osm-fathom" tabindex="0" data-tip="15,000 meters ≈ 8,202 fathoms" aria-description="15,000 meters, about 8,202 fathoms">unfathomable</span> number of meters of alien ocean. Enjoy the peaceful glowing creatures swishing around in the dark. Things swim all around you, and terrors unknown wait far below.</p>
 <p class="dive-overlay__hint">Headphones or big speakers recommended. Press F11 (fullscreen) to maximize immersion.<br>Oh, and hold your breath.</p>
-<p class="dive-overlay__motion-warning">This page relies heavily on motion, animation, and strobing light effects. It does not support reduced-motion mode.</p>
+<p class="dive-overlay__motion-warning">This page relies heavily on motion, animation, and strobing light effects. It does not support reduced-motion mode. All other Osminok pages do. Sorry!</p>
 <div class="dive-overlay__volume">
 <label for="dive-volume">Volume</label>
 <input type="range" id="dive-volume" min="0" max="100" value="50">
@@ -38,255 +38,314 @@ search:
 
 ### Osminok Prime {.osm-air}
 
-#### 75m up {.osm-air}
+#### 75 meters up {.osm-air}
 
-#### 50m up {.osm-air}
+#### 50 meters up {.osm-air}
 
-#### 25m up {.osm-air}
+#### 25 meters up {.osm-air}
 
-### 0 m (Sea Level)
+### 0 meters (Sea Level)
 
-#### 100m
+#### 100 meters
 
-#### 200m
+#### 200 meters
 
-#### 300m
+#### 300 meters
 
-#### 400m
+#### 400 meters
 
-#### 500m
+#### 500 meters
 
-#### 600m
+#### 600 meters
 
-#### 700m
+#### 700 meters
 
-#### 800m
+#### 800 meters
 
-#### 900m
+#### 900 meters
 
-### 1,000m
+### 1,000 meters
 
-#### 1,100m
+#### 1,100 meters
 
-#### 1,200m
+#### 1,200 meters
 
-#### 1,300m
+#### 1,300 meters
 
-#### 1,400m
+#### 1,400 meters
 
-#### 1,500m
+#### 1,500 meters
 
-#### 1,600m
+#### 1,600 meters
 
-#### 1,700m
+#### 1,700 meters
 
-#### 1,800m
+#### 1,800 meters
 
-#### 1,900m
+#### 1,900 meters
 
-### 2,000m
+### 2,000 meters
 
-#### 2,100m
+#### 2,100 meters
 
-#### 2,200m
+#### 2,200 meters
 
-#### 2,300m
+#### 2,300 meters
 
-#### 2,400m
+#### 2,400 meters
 
-#### 2,500m
+#### 2,500 meters
 
-#### 2,600m
+#### 2,600 meters
 
-#### 2,700m
+#### 2,700 meters
 
-#### 2,800m
+#### 2,800 meters
 
-#### 2,900m
+#### 2,900 meters
 
-### 3,000m
+### 3,000 meters
 
-#### 3,100m
+#### 3,100 meters
 
-#### 3,200m
+#### 3,200 meters
 
-#### 3,300m
+#### 3,300 meters
 
-#### 3,400m
+#### 3,400 meters
 
-#### 3,500m
+#### 3,500 meters
 
-#### 3,600m
+#### 3,600 meters
 
-#### 3,700m
+#### 3,700 meters
 
-#### 3,800m
+#### 3,800 meters
 
-#### 3,900m
+#### 3,900 meters
 
-### 4,000m
+### 4,000 meters
 
-#### 4,100m
+#### 4,100 meters
 
-#### 4,200m
+#### 4,200 meters
 
-#### 4,300m
+#### 4,300 meters
 
-#### 4,400m
+#### 4,400 meters
 
-#### 4,500m
+#### 4,500 meters
 
-#### 4,600m
+#### 4,600 meters
 
-#### 4,700m
+#### 4,700 meters
 
-#### 4,800m
+#### 4,800 meters
 
-#### 4,900m
+#### 4,900 meters
 
-### 5,000m
+### 5,000 meters
 
-#### 5,100m
+#### 5,100 meters
 
-#### 5,200m
+#### 5,200 meters
 
-#### 5,300m
+#### 5,300 meters
 
-#### 5,400m
+#### 5,400 meters
 
-#### 5,500m
+#### 5,500 meters
 
-#### 5,600m
+#### 5,600 meters
 
-#### 5,700m
+#### 5,700 meters
 
-#### 5,800m
+#### 5,800 meters
 
-#### 5,900m
+#### 5,900 meters
 
-### 6,000m
+### 6,000 meters
 
-#### 6,100m
+#### 6,100 meters
 
-#### 6,200m
+#### 6,200 meters
 
-#### 6,300m
+#### 6,300 meters
 
-#### 6,400m
+#### 6,400 meters
 
-#### 6,500m
+#### 6,500 meters
 
-#### 6,600m
+#### 6,600 meters
 
-#### 6,700m
+#### 6,700 meters
 
-#### 6,800m
+#### 6,800 meters
 
-#### 6,900m
+#### 6,900 meters
 
-### 7,000m
+### 7,000 meters
 
-#### 7,100m
+#### 7,100 meters
 
-#### 7,200m
+#### 7,200 meters
 
-#### 7,300m
+#### 7,300 meters
 
-#### 7,400m
+#### 7,400 meters
 
-#### 7,500m
+#### 7,500 meters
 
-#### 7,600m
+#### 7,600 meters
 
-#### 7,700m
+#### 7,700 meters
 
-#### 7,800m
+#### 7,800 meters
 
-#### 7,900m
+#### 7,900 meters
 
-### 8,000m
+### 8,000 meters
 
-#### 8,100m
+#### 8,100 meters
 
-#### 8,200m
+#### 8,200 meters
 
-#### 8,300m
+#### 8,300 meters
 
-#### 8,400m
+#### 8,400 meters
 
-#### 8,500m
+#### 8,500 meters
 
-#### 8,600m
+#### 8,600 meters
 
-#### 8,700m
+#### 8,700 meters
 
-#### 8,800m
+#### 8,800 meters
 
-#### 8,900m
+#### 8,900 meters
 
-### 9,000m
+### 9,000 meters
 
-#### 9,100m
+#### 9,100 meters
 
-#### 9,200m
+#### 9,200 meters
 
-#### 9,300m
+#### 9,300 meters
 
-#### 9,400m
+#### 9,400 meters
 
-#### 9,500m
+#### 9,500 meters
 
-#### 9,600m
+#### 9,600 meters
 
-#### 9,700m
+#### 9,700 meters
 
-#### 9,800m
+#### 9,800 meters
 
-#### 9,900m
+#### 9,900 meters
 
-### 10,000m
+### 10,000 meters
 
-#### 10,100m
+#### 10,100 meters
 
-#### 10,200m
+#### 10,200 meters
 
-#### 10,300m
+#### 10,300 meters
 
-#### 10,400m
+#### 10,400 meters
 
-#### 10,500m
+#### 10,500 meters
 
-#### 10,600m
+#### 10,600 meters
 
-#### 10,700m
+#### 10,700 meters
 
-#### 10,800m
+#### 10,800 meters
 
-#### 10,900m
+#### 10,900 meters
 
-### 11,000m
+### 11,000 meters
 
-#### 11,100m
+#### 11,100 meters
 
-#### 11,200m
+#### 11,200 meters
 
-#### 11,300m
+#### 11,300 meters
 
-#### 11,400m
+#### 11,400 meters
 
-#### 11,500m
+#### 11,500 meters
 
-#### 11,600m
+#### 11,600 meters
 
-#### 11,700m
+#### 11,700 meters
 
-#### 11,800m
+#### 11,800 meters
 
-#### 11,900m
-
-### 12,000m+
+#### 11,900 meters
 
 ### ??????
+
+#### 12,100 meters
+
+#### 12,200 meters
+
+#### 12,300 meters
+
+#### 12,400 meters
+
+#### 12,500 meters
+
+#### 12,600 meters
+
+#### 12,700 meters
+
+#### 12,800 meters
+
+#### 12,900 meters
+
+### 13,000 meters
+
+#### 13,100 meters
+
+#### 13,200 meters
+
+#### 13,300 meters
+
+#### 13,400 meters
+
+#### 13,500 meters
+
+#### 13,600 meters
+
+#### 13,700 meters
+
+#### 13,800 meters
+
+#### 13,900 meters
+
+### 14,000 meters
+
+#### 14,100 meters
+
+#### 14,200 meters
+
+#### 14,300 meters
+
+#### 14,400 meters
+
+#### 14,500 meters
+
+#### 14,600 meters
+
+#### 14,700 meters
+
+#### 14,800 meters
+
+#### 14,900 meters
+
+### 15,000 meters+
+
 
 
 </div>
