@@ -5,7 +5,7 @@ search:
   exclude: true
 # DO NOT add a title here. The page opens 100 m above the sea: data-home="-100"
 # is the depth at the top, and the four .osm-air headings (250 px each in
-# osminok.css) must add up to it, so ### The Wonderful Waves sits at 0 m.
+# osminok.css) must add up to it, so ### 0 m (Sea Level) sits at 0 m.
 ---
 
 <script type="module" src="../../javascripts/osminok/engine.js"></script>
@@ -36,7 +36,7 @@ search:
 <div class="wave wave-4"></div>
 </div>
 
-### The Stormy Surface {.osm-air}
+### Osminok Prime {.osm-air}
 
 #### 75m up {.osm-air}
 
@@ -44,7 +44,7 @@ search:
 
 #### 25m up {.osm-air}
 
-### The Wonderful Waves
+### 0 m (Sea Level)
 
 #### 100m
 
