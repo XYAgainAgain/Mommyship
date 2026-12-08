@@ -7158,7 +7158,7 @@
       "subtype": "ocean",
       "name": "Osminok Prime",
       "description": "The Endless Ocean That Is Our Treasured Home Despite Its Many Dangers. Gaby's homeworld!",
-      "notes": "0.9 Earth radii, 1.15g, 0.55 AU, 180 malton unit orbit, 18-marbec malton unit, 35° axial tilt, 2.5 bar atmosphere. ~99% ocean coverage.",
+      "notes": "0.9 Earth radii, 1.15g, 0.55 AU, ~237 malton orbit (180 Earth days), 18-marbec malton unit, 35° axial tilt, 2.5 bar atmosphere. ~99% ocean coverage.",
       "position": null,
       "parentId": "osminok",
       "orbital": {
