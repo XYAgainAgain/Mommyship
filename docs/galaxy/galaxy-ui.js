@@ -12,6 +12,10 @@ import {
   naviHistory, IS_MAC, hideNaviIndex
 } from './navicomputer.js';
 import { escapeHtml } from './escape-html.js';
+import {
+  NICE_KG, KG_PER_LB, escapeSpeed, density, habitableZone, myWeight,
+  fmtGravity, fmtSpeed, fmtPressure, fmtDensity, fmtWeight, fmtBrightness, fmtAU
+} from './body-physics.js';
 
 let galaxyData = null;
 let selectedId = null;
@@ -129,6 +133,150 @@ function updatePanelHeader(body) {
   subEl.textContent = body.subtitle || '';
 }
 
+const PHYS_TEXT = {
+  noPressure: 'Vacuum',
+  offChart: 'Off the chart',
+  noSurface: 'No Surface',
+};
+const WEDIT_KEY = 'gx-weight-edit';
+let weditState = false;
+try { weditState = sessionStorage.getItem(WEDIT_KEY) === '1'; } catch { /* memory only */ }
+const weditOpen = {
+  get() { return weditState; },
+  set(open) {
+    weditState = open;
+    try { sessionStorage.setItem(WEDIT_KEY, open ? '1' : '0'); } catch { /* memory only */ }
+  }
+};
+
+/* Callers pass escaped HTML; a null value drops the item */
+function metaItem(label, value, cls = '') {
+  if (value == null) return '';
+  return '<div class="gx-p-meta-item"><label>' + label + '</label><div class="value' + (cls ? ' ' + cls : '') + '">' + value + '</div></div>';
+}
+
+const escOrNull = (s) => s == null ? null : escapeHtml(s);
+const cubeGravity = (ng) => {
+  const face = fmtGravity(ng.faceCenter), corner = fmtGravity(ng.corner);
+  return face && corner ? escapeHtml(face + ' face, ' + corner + ' corner') : null;
+};
+
+function weightFieldValue() {
+  const { kg, unit } = myWeight.get();
+  return String(Math.round((unit === 'lb' ? kg / KG_PER_LB : kg) * 10) / 10);
+}
+
+function buildPhysicsItems(body) {
+  let html = '';
+  const g = body.surfaceGravity;
+  const ng = body.shape === 'cube' ? body.naturalGravity : null;
+  if (g != null) {
+    if (body.type === 'station') {
+      html += metaItem('Deck Gravity', escOrNull(fmtGravity(g)));
+      if (ng) html += metaItem('Natural Gravity', cubeGravity(ng));
+    } else {
+      html += metaItem('Surface Gravity', (ng && cubeGravity(ng)) || escOrNull(fmtGravity(g)));
+    }
+  }
+  const esc = escapeSpeed(body);
+  if (esc != null) html += metaItem('Escape Speed', escOrNull(fmtSpeed(esc)));
+  if (body.surfacePressure != null) {
+    html += metaItem('Surface Pressure', escapeHtml(fmtPressure(body.surfacePressure) ?? PHYS_TEXT.noPressure));
+  } else if (body.type === 'planet' || body.type === 'moon') {
+    html += metaItem('Surface Pressure', PHYS_TEXT.noSurface, 'gx-p-muted');
+  }
+  const rho = density(body);
+  if (rho != null) html += metaItem('Density', escOrNull(fmtDensity(rho)));
+
+  const weightText = g != null ? fmtWeight(g, myWeight.get().kg) : null;
+  if (weightText != null) {
+    const open = weditOpen.get();
+    const { unit } = myWeight.get();
+    html += '<div class="gx-p-meta-item gx-p-weight"><span class="gx-p-wlabel">Your Weight Here' +
+      '<button type="button" class="gx-p-mine" aria-expanded="' + open + '" aria-controls="gx-wedit" aria-label="Use my weight" title="Use my weight"><span aria-hidden="true">✎</span></button></span>' +
+      '<div class="value" data-gx-weight="' + escapeHtml(String(g)) + '">' + escapeHtml(weightText) + '</div>' +
+      '<div class="gx-p-wedit" id="gx-wedit"' + (open ? '' : ' hidden') + '>' +
+      '<label for="gx-wedit-in">My Weight IRL</label>' +
+      '<input id="gx-wedit-in" type="text" inputmode="decimal" size="4" maxlength="6" autocomplete="off" value="' +
+      weightFieldValue() + '" aria-describedby="gx-wedit-note">' +
+      '<div class="gx-p-seg" role="group" aria-label="Unit">' +
+      '<button type="button" data-unit="kg" aria-pressed="' + (unit !== 'lb') + '">kg</button>' +
+      '<button type="button" data-unit="lb" aria-pressed="' + (unit === 'lb') + '">lb</button></div>' +
+      '<button type="button" class="gx-p-reset" title="Back to ' + NICE_KG + ' kg">Reset</button>' +
+      '<div class="gx-p-wnote" id="gx-wedit-note">Temporary. Private. Valid. ♥</div></div></div>';
+  }
+  return html;
+}
+
+function buildStarlight(body) {
+  if (body.type !== 'star') return '';
+  let html = '<div class="gx-p-section"><div class="gx-p-label">Starlight</div><div class="gx-p-meta">';
+  html += metaItem('Brightness', escOrNull(fmtBrightness(body.luminosity)), 'gx-p-warning');
+  const hz = habitableZone(body);
+  const hzText = hz && fmtAU(hz.conservative);
+  if (hzText) {
+    const optimistic = fmtAU(hz.optimistic);
+    html += '<div class="gx-p-meta-item"' + (optimistic ? ' title="Optimistic: ' + escapeHtml(optimistic) + '"' : '') +
+      '><label>Habitable Zone</label><div class="value gx-p-ok">' + escapeHtml(hzText) + '</div></div>';
+  } else {
+    html += metaItem('Habitable Zone', PHYS_TEXT.offChart, 'gx-p-muted');
+  }
+  return html + '</div></div>';
+}
+
+/* Updates value text only, so the field keeps focus and caret while typing */
+myWeight.onChange(() => {
+  const { kg } = myWeight.get();
+  document.querySelectorAll('#panel-body [data-gx-weight]').forEach(el => {
+    el.textContent = fmtWeight(Number(el.dataset.gxWeight), kg) ?? el.textContent;
+  });
+});
+
+function wireWeightEditor(panelBody) {
+  const pencil = panelBody.querySelector('.gx-p-mine');
+  if (!pencil) return;
+  const editor = panelBody.querySelector('#gx-wedit');
+  const input = editor.querySelector('input');
+  const segs = editor.querySelectorAll('.gx-p-seg button');
+  const syncSeg = () => {
+    const { unit } = myWeight.get();
+    segs.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.unit === unit)));
+  };
+  const parse = () => {
+    const s = input.value.trim().replace(',', '.');
+    return s === '' ? NaN : Number(s);
+  };
+
+  pencil.addEventListener('click', () => {
+    const open = editor.hidden;
+    editor.hidden = !open;
+    pencil.setAttribute('aria-expanded', String(open));
+    weditOpen.set(open);
+    if (open) input.focus();
+  });
+  input.addEventListener('input', () => {
+    const ok = myWeight.set(parse(), myWeight.get().unit);
+    if (ok) input.removeAttribute('aria-invalid'); else input.setAttribute('aria-invalid', 'true');
+  });
+  segs.forEach(b => b.addEventListener('click', () => {
+    const { kg, unit } = myWeight.get();
+    const to = b.dataset.unit;
+    if (to === unit) return;
+    const inUnit = (fromKg) => (to === 'lb' ? fromKg / KG_PER_LB : fromKg);
+    /* The stored weight, not the rounded field, so toggling back and forth never drifts */
+    if (!myWeight.set(inUnit(kg), to)) return;
+    input.value = String(Math.round(inUnit(myWeight.get().kg) * 10) / 10);
+    input.removeAttribute('aria-invalid');
+    syncSeg();
+  }));
+  editor.querySelector('.gx-p-reset').addEventListener('click', () => {
+    myWeight.reset();
+    input.value = weightFieldValue();
+    input.removeAttribute('aria-invalid');
+    syncSeg();
+  });
+}
+
 /* View-only panel content */
 function buildViewPanel(body, id) {
   const faction = body.factionId ? galaxyData.factions[body.factionId] : null;
@@ -167,8 +315,10 @@ function buildViewPanel(body, id) {
       html += '<div class="gx-p-meta-item"><label>Population</label><div class="value gx-p-mono">~' + body.stats.population.toLocaleString() + '</div></div>';
     }
   }
+  html += buildPhysicsItems(body);
 
   html += '</div></div>';
+  html += buildStarlight(body);
 
   if (body.description) {
     html += '<div class="gx-p-section"><div class="gx-p-label">Description</div>';
@@ -244,6 +394,7 @@ function selectBody(id) {
     /* Wire tree items + hyperlanes: L-click selects, R-click tracks. Scoped to the context
        panel: the Navicomputer's items share these classes and wire themselves */
     const panelBody = document.getElementById('panel-body');
+    wireWeightEditor(panelBody);
     panelBody.querySelectorAll('.gx-nav-item[data-id], .gx-p-lane[data-id]').forEach(el => {
       el.addEventListener('click', () => selectBody(el.dataset.id));
       el.addEventListener('contextmenu', (e) => {
