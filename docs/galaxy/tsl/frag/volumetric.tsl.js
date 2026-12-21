@@ -102,7 +102,7 @@ const makeMarch = (crescent) => Fn( ( [ volTex, seedVal, color1, color2, density
 		const transmittance = exp( accumDensity.negate() );
 
 		const localColor = shell
-			? mix(vec3(0.20, 0.035, 0.38), vec3(1.12, 0.25, 0.66), shell.y)
+			? mix(color2, color1, shell.y)
 			: mix(color1, color2, smoothstep(0.2, 0.8, radialDist));
 		accumColor.addAssign( localColor.mul( density ).mul( transmittance ).mul( stepSize ).mul( brightnessVal ) );
 		accumDensity.addAssign( density.mul( stepSize ) );

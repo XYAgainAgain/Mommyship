@@ -140,14 +140,22 @@ function armPos(r, armIdx) {
   return { x: r * Math.cos(theta), z: r * Math.sin(theta), radius: r, theta };
 }
 
+const CRESCENT_WORKER_TIMEOUT_MS = 10000;
+
 async function bakeCrescentTexture() {
   const size = 64;
+  const expectedBytes = size * size * size * 4;
   let worker;
+  let timer;
   let data;
   try {
     worker = new Worker(new URL('../javascripts/osminok/sky/cloud-bake.js', import.meta.url), { type: 'module' });
     data = await new Promise((resolve, reject) => {
-      worker.onmessage = (event) => resolve(event.data);
+      timer = setTimeout(() => reject(new Error('Crescent worker timeout')), CRESCENT_WORKER_TIMEOUT_MS);
+      worker.onmessage = (event) => {
+        if (event.data instanceof Uint8Array && event.data.byteLength === expectedBytes) resolve(event.data);
+        else reject(new Error('Invalid crescent volume'));
+      };
       worker.onerror = reject;
       worker.onmessageerror = reject;
       worker.postMessage({ size, seed: 7 });
@@ -155,6 +163,7 @@ async function bakeCrescentTexture() {
   } catch {
     data = bakeCloudVolume(size, 7);
   } finally {
+    clearTimeout(timer);
     worker?.terminate();
   }
   const texture = new THREE.Data3DTexture(data, size, size, size);
@@ -204,10 +213,10 @@ export async function createVolumetric(scene, renderer) {
   /* Broken Arm Nebula: overlapping spheres on Arm 2's outer tip.
      Color flows hot pink/blue (thick end) → teal/indigo (thin end). */
   const brokenArm = [
-    /* Thick end: hot pink + blue */
+    /* Thick end: hot pink + violet */
     { ...armPos(310, 2), y: -1, scale: 140,
-      color: new THREE.Color(0.90, 0.30, 0.58),
-      color2: new THREE.Color(0.25, 0.30, 0.70),
+      color: new THREE.Color(1.12, 0.25, 0.66),
+      color2: new THREE.Color(0.20, 0.035, 0.38),
       seed: 0.101, density: 2.0, absorption: 0.0, brightness: 1.4, isDark: false, crescent: true },
     { ...armPos(325, 2), y: 1, scale: 120,
       color: new THREE.Color(0.85, 0.25, 0.55),
