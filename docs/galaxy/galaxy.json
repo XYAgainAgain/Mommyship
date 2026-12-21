@@ -8339,7 +8339,8 @@
       "stats": {
         "class": "A",
         "habitability": 100,
-        "size": "XS"
+        "size": "XS",
+        "population": 27500
       }
     },
     "gas-n-gripe-1": {
@@ -8718,8 +8719,9 @@
       "type": "station",
       "subtype": "fueling",
       "name": "Cholyoke",
-      "description": "",
-      "notes": "",
+      "subtitle": "Central Hub of Rimshot Starliners",
+      "description": "A small rimward waystation and trading post, Cholyoke is the central hub of Rimshot Starliners: the #1 independent corp running jumpliners across Rimspace. The megacorps run their own lines in the core and out to a few colonies, but for everybody else it's either Rimshot or hitching a ride with whatever crew is headed your way. They're the Greyhound buses of the galaxy.\n\nThe topmost spire is the station's spaceport, lined with docking bays and jumpliner terminals, and it feeds straight down into a ship nursery that is the heart of the station. Homes and businesses wrap around the central core, with a buffer zone of food production facilities between them. Cholyoke is environmentally conscious and almost entirely self-sustaining when it comes to food. It features hydroponics bays, algae bioreactors, vat-grown protein, and a whole shitload of eels.",
+      "notes": "Cholyoke has a long-standing rivalry with Pugiot Station (\"The Pug\"), which is just one jump coreward. Those bastards know what they did.",
       "class": "B",
       "position": {
         "x": 182,
@@ -8731,7 +8733,8 @@
       "visual": {
         "color": "#cbc6d4",
         "stationDesignId": "cholyoke-station",
-        "stationAxisToward": "padania"
+        "stationAxisToward": "padania",
+        "portrait": "textures/portraits/cholyoke.webp"
       },
       "spectralClass": null,
       "luminosity": null,
@@ -8746,7 +8749,8 @@
       "stats": {
         "class": "B",
         "habitability": 100,
-        "size": "XS"
+        "size": "XS",
+        "population": 18500
       }
     },
     "cowards-crossing": {

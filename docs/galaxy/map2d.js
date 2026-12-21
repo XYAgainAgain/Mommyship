@@ -21,6 +21,11 @@ const DOT_SIZE = { landmark: 12, star: 10, child: 7, moon: 4.5, station: 5.5, gn
 /* Dots grow gently past their show threshold so bodies read at system zoom */
 const DOT_GROW_CAP = { landmark: 1.6, star: 2.0, child: 2.6, moon: 2.6, station: 2.4, gng: 2.0 };
 const DOT_GROW_RATE = 0.05;
+/* Portrait dots draw larger so the art reads at icon size */
+const PORTRAIT_SCALE = 1.6;
+const SELECT_BOOST = 2.5;
+/* Time constant in seconds for the selected dot to ease toward SELECT_BOOST and back */
+const BOOST_TAU = 0.12;
 
 const LABEL_SHOW = { landmark: 0, star: 2, station: 8, gng: 12, child: 12, moon: 40 };
 const LABEL_FADE_RANGE = { landmark: 1, star: 2, station: 3, gng: 3, child: 3, moon: 5 };
@@ -381,11 +386,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const faction = body.factionId ? data.factions[body.factionId] : null;
     const color = faction ? faction.color : (body.visual?.color || '#888');
     const spectral = body.visual?.spectralColor || null;
+    const portrait = body.visual?.portrait || null;
     info = {
       tier,
       color,
       spectral,
-      size: DOT_SIZE[tier] ?? 1.5,
+      portrait,
+      size: (DOT_SIZE[tier] ?? 1.5) * (portrait ? PORTRAIT_SCALE : 1),
       /* Fixed-coordinate bodies never move in 2D; their labels ride the static container */
       fixed: !!body.position,
       rgb: hexToRgb(color),
@@ -1013,7 +1020,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const show = Math.max(DOT_SHOW[info.tier] ?? 0, 1);
     const grow = Math.min(DOT_GROW_CAP[info.tier] ?? 2,
       1 + Math.max(0, mapScale - show) * DOT_GROW_RATE);
-    return (info.size * grow) / 2;
+    return (info.size * grow * (info.boost ?? 1)) / 2;
   }
 
   const smbhRadius = (mapScale) => 18 + Math.min(mapScale, 20) * 1.35;
@@ -1076,20 +1083,63 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     info.halo = null;
   }
 
+  /* Resolved against this module. The plain dot draws until the image loads, or if it never does. */
+  const portraits = new Map();
+  function portraitImage(src) {
+    let img = portraits.get(src);
+    if (img === undefined) {
+      try {
+        img = new Image();
+        img.decoding = 'async';
+        img.onload = markDirty;
+        img.src = new URL(src, import.meta.url).href;
+      } catch {
+        img = null;
+      }
+      portraits.set(src, img);
+    }
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  /* Eased size multipliers. dotRadius applies them, so labels, rings, and hits follow. */
+  const boosts = new Map();
+  let boostAt = 0;
+  function stepBoosts() {
+    const now = performance.now();
+    const dt = boostAt ? Math.min(0.1, (now - boostAt) / 1000) : 0;
+    boostAt = now;
+    if (selectedId && selectedId !== 'smbh' && !boosts.has(selectedId)) boosts.set(selectedId, bodyInfo(selectedId)?.boost ?? 1);
+    const ease = 1 - Math.exp(-dt / BOOST_TAU);
+    let active = false;
+    boosts.forEach((v, id) => {
+      const info = bodyInfo(id);
+      const target = id === selectedId ? SELECT_BOOST : 1;
+      let next = v + (target - v) * ease;
+      if (Math.abs(target - next) < 0.002) next = target;
+      if (info) info.boost = next;
+      if (next === target && id !== selectedId) boosts.delete(id);
+      else boosts.set(id, next);
+      if (next !== target) active = true;
+    });
+    if (!active) boostAt = 0;
+    return active;
+  }
+
   function drawDots(mapScale) {
     /* Faction → spectral color lerp as zoom increases (matches 3D crossfade) */
     const colorT = Math.max(0, Math.min(1, (mapScale - 4) / 11));
     const rim = 'rgba(10,10,20,0.75)';
     positions.forEach((p, id) => {
-      if (id === 'smbh') return;   /* gets its own portrait via drawSMBH */
+      if (id === 'smbh') return;   /* Drawn by drawSMBH instead */
       const info = bodyInfo(id);
       if (!info) return;
       const alpha = dotAlpha(id, info, mapScale);
       if (alpha <= 0) return;
       const px = sx(p.x), pz = sz(p.z);
-      if (px < -20 || px > viewW + 20 || pz < -20 || pz > viewH + 20) return;
-      dotColors(info, colorT);
       const r = dotRadius(info, mapScale);
+      const pad = Math.max(20, r * 3);
+      if (px < -pad || px > viewW + pad || pz < -pad || pz > viewH + pad) return;
+      dotColors(info, colorT);
       ctx.globalAlpha = alpha;
 
       /* Stars and landmarks get a soft halo so they read against the lightmap */
@@ -1116,7 +1166,20 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       ctx.fillStyle = info.fill;
       ctx.strokeStyle = rim;
       ctx.lineWidth = 1;
-      if (info.tier === 'gng') {
+      const img = info.portrait && portraitImage(info.portrait);
+      if (img) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, pz, r, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(img, px - r, pz - r, r * 2, r * 2);
+        ctx.restore();
+        ctx.strokeStyle = info.fill;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(px, pz, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (info.tier === 'gng') {
         const s = r * 2;
         ctx.fillRect(px - r, pz - r, s, s);
         ctx.strokeRect(px - r, pz - r, s, s);
@@ -1425,6 +1488,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     ctx.clearRect(0, 0, viewW, viewH);
 
     ensurePositions(rotationTime);
+    const boosting = stepBoosts();
     if (PERF) t = perfMark('flatten', t);
     /* Follow-cam: stay centered on the tracked body as it orbits */
     if (trackedId && !flyAnim && !dragging) {
@@ -1472,8 +1536,8 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     drawMeasure();
     if (PERF) t = perfMark('dots+rings', t);
     updateLabels(mapScale, settled);
-    /* A soft rebake lost the raster slot; the next draw takes it */
-    if (rasterDeferred) dirty = true;
+    /* A lost raster slot or an easing boost needs another draw */
+    if (rasterDeferred || boosting) dirty = true;
     if (PERF) {
       pc.drawMs += perfMark('labels', t) - t0;
       perfN++;

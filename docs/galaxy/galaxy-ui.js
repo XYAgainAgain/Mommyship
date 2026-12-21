@@ -131,6 +131,15 @@ function updatePanelHeader(body) {
 
   const subEl = document.getElementById('panel-subtitle');
   subEl.textContent = body.subtitle || '';
+  setPanelPortrait(body.visual?.portrait);
+}
+
+function setPanelPortrait(src) {
+  const el = document.getElementById('panel-portrait');
+  let url = '';
+  try { if (src) url = new URL(src, import.meta.url).href; } catch { /* bad path */ }
+  el.hidden = !url;
+  el.style.backgroundImage = url ? 'url("' + url + '")' : '';
 }
 
 const PHYS_TEXT = {
@@ -433,6 +442,7 @@ function deselectBody() {
   panel.classList.remove('open');
   panel.classList.remove('gx-editor-active');
   document.getElementById('panel-subtitle').textContent = '';
+  setPanelPortrait(null);
   map2dView?.setSelected(null);
 
   /* Show system index in navicomputer when nothing is selected */
