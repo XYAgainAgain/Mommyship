@@ -58,7 +58,7 @@ const TORUS_DEFS = [
 ];
 
 export async function createDustTorus(scene, renderer, lightmap) {
-  const volumeTex = await bakeVolumeTexture({ seed: 55555, frequency: 5.0, octaves: 5 });
+  const volumeTex = await bakeVolumeTexture({ seed: 55555, frequency: 5.0, octaves: 5, tileable: true });
 
   /* Shared uniforms — set .value once, affects all 3 tori */
   uVolume.value = volumeTex;

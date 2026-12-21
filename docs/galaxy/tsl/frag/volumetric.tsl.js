@@ -30,9 +30,21 @@ export const intersectSphere = /*@__PURE__*/ Fn( ( [ origin, dir ] ) => {
 
 } );
 
-/* Per-sphere uniforms accepted as parameters for multi-instance rendering */
+function sampleCrescent(stormTex, p, t) {
+	const grain = stormTex.sample(p.mul(1.35).add(vec3(0.21, 0.41, 0.09))).level(0).toVar();
+	const plane = p.xz.sub(0.5).add(grain.ba.sub(0.5).mul(0.11)).toVar();
+	const outer = length(plane.add(vec2(0.045, 0)).div(vec2(0.42, 0.46)));
+	const hollow = length(plane.sub(vec2(0.145, -0.045)).div(vec2(0.31, 0.34))).toVar();
+	const shell = smoothstep(0.73, 1.04, outer).oneMinus()
+		.mul(smoothstep(0.87, 1.06, hollow));
+	const billows = smoothstep(0.18, 0.72, grain.r).mul(0.65).add(0.35);
+	const pulse = sin(t.mul(0.36).add(plane.y.mul(9))).mul(0.12).add(0.88);
+	const rim = smoothstep(0.88, 1.10, hollow)
+		.mul(smoothstep(1.11, 1.42, hollow).oneMinus()).mul(pulse);
+	return vec2(shell.mul(billows).mul(1.45), rim);
+}
 
-export const main = /*@__PURE__*/ Fn( ( [ volTex, seedVal, color1, color2, densityVal, absorptionVal, brightnessVal, cameraDist, opacityVal ] ) => {
+const makeMarch = (crescent) => Fn( ( [ volTex, seedVal, color1, color2, densityVal, absorptionVal, brightnessVal, cameraDist, opacityVal, noiseOffset ] ) => {
 
 	const tHit = intersectSphere( vRayOrigin, vRayDir ).toVar();
 	tHit.x.assign( max( tHit.x, 0.0 ) );
@@ -63,19 +75,22 @@ export const main = /*@__PURE__*/ Fn( ( [ volTex, seedVal, color1, color2, densi
 
 		const samplePos = pos.add( 0.5 ).toVar();
 
-		/* Billowing warp: coprime frequencies, reduced Y to stay in-plane */
-
-		const warp = vec3(
-			sin( samplePos.y.mul( 2.0 ).add( t.mul( 0.15 ) ) ).mul( cos( samplePos.z.mul( 1.7 ).add( t.mul( 0.11 ) ) ) ).mul( 0.08 )
-				.add( sin( samplePos.z.mul( 5.1 ).add( t.mul( 0.23 ) ) ).mul( 0.03 ) ),
-			sin( samplePos.z.mul( 2.3 ).add( t.mul( 0.13 ) ) ).mul( cos( samplePos.x.mul( 1.5 ).add( t.mul( 0.09 ) ) ) ).mul( 0.05 )
-				.add( cos( samplePos.x.mul( 4.7 ).add( t.mul( 0.19 ) ) ).mul( 0.02 ) ),
-			sin( samplePos.x.mul( 1.9 ).add( t.mul( 0.17 ) ) ).mul( cos( samplePos.y.mul( 2.1 ).add( t.mul( 0.12 ) ) ) ).mul( 0.08 )
-				.add( sin( samplePos.y.mul( 5.5 ).add( t.mul( 0.21 ) ) ).mul( 0.03 ) )
-		);
-		samplePos.addAssign( warp );
-		const density = volTex.sample( samplePos ).r.toVar();
-		density.assign( smoothstep( 0.35, 0.75, density ) );
+		const shell = crescent ? sampleCrescent(volTex, samplePos, t).toVar() : null;
+		let density;
+		if (shell) {
+			density = shell.x.toVar();
+		} else {
+			/* Reduced Y warp keeps the billows in the disk plane. */
+			const warp = vec3(
+				sin( samplePos.y.mul( 2.0 ).add( t.mul( 0.15 ) ) ).mul( cos( samplePos.z.mul( 1.7 ).add( t.mul( 0.11 ) ) ) ).mul( 0.08 )
+					.add( sin( samplePos.z.mul( 5.1 ).add( t.mul( 0.23 ) ) ).mul( 0.03 ) ),
+				sin( samplePos.z.mul( 2.3 ).add( t.mul( 0.13 ) ) ).mul( cos( samplePos.x.mul( 1.5 ).add( t.mul( 0.09 ) ) ) ).mul( 0.05 )
+					.add( cos( samplePos.x.mul( 4.7 ).add( t.mul( 0.19 ) ) ).mul( 0.02 ) ),
+				sin( samplePos.x.mul( 1.9 ).add( t.mul( 0.17 ) ) ).mul( cos( samplePos.y.mul( 2.1 ).add( t.mul( 0.12 ) ) ) ).mul( 0.08 )
+					.add( sin( samplePos.y.mul( 5.5 ).add( t.mul( 0.21 ) ) ).mul( 0.03 ) )
+			);
+			density = smoothstep(0.35, 0.75, volTex.sample(samplePos.add(warp).add(noiseOffset)).r).toVar();
+		}
 
 		/* Radial + Y edge fade: softens sphere boundary, keeps volumes flat in disk plane */
 
@@ -86,9 +101,9 @@ export const main = /*@__PURE__*/ Fn( ( [ volTex, seedVal, color1, color2, densi
 		density.mulAssign( densityVal );
 		const transmittance = exp( accumDensity.negate() );
 
-		/* Center-to-edge color gradient */
-
-		const localColor = mix( color1, color2, smoothstep( 0.2, 0.8, radialDist ) );
+		const localColor = shell
+			? mix(vec3(0.20, 0.035, 0.38), vec3(1.12, 0.25, 0.66), shell.y)
+			: mix(color1, color2, smoothstep(0.2, 0.8, radialDist));
 		accumColor.addAssign( localColor.mul( density ).mul( transmittance ).mul( stepSize ).mul( brightnessVal ) );
 		accumDensity.addAssign( density.mul( stepSize ) );
 
@@ -121,3 +136,6 @@ export const main = /*@__PURE__*/ Fn( ( [ volTex, seedVal, color1, color2, densi
 	return finalColor;
 
 } );
+
+export const main = makeMarch(false);
+export const crescentMain = makeMarch(true);

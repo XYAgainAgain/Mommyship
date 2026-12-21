@@ -3,9 +3,10 @@ import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { uniform, texture3D, float, Fn, Discard, If, length, smoothstep, exp, sub, uv, vec2, vec3, vec4, mix } from 'three/tsl';
 import { createRng } from './rng.js';
 import { bakeVolumeTexture } from './volume-bake.js';
+import { bakeCloudVolume } from '../javascripts/osminok/sky/cloud-bake.js';
 
 import { main as volVert } from './tsl/vert/volumetric.tsl.js';
-import { main as volFrag, uTime } from './tsl/frag/volumetric.tsl.js';
+import { crescentMain, main as volFrag, uTime } from './tsl/frag/volumetric.tsl.js';
 
 /* Scratch vector for per-sphere world→local camera transforms */
 const _tmpCamLocal = new THREE.Vector3();
@@ -139,6 +140,30 @@ function armPos(r, armIdx) {
   return { x: r * Math.cos(theta), z: r * Math.sin(theta), radius: r, theta };
 }
 
+async function bakeCrescentTexture() {
+  const size = 64;
+  let worker;
+  let data;
+  try {
+    worker = new Worker(new URL('../javascripts/osminok/sky/cloud-bake.js', import.meta.url), { type: 'module' });
+    data = await new Promise((resolve, reject) => {
+      worker.onmessage = (event) => resolve(event.data);
+      worker.onerror = reject;
+      worker.onmessageerror = reject;
+      worker.postMessage({ size, seed: 7 });
+    });
+  } catch {
+    data = bakeCloudVolume(size, 7);
+  } finally {
+    worker?.terminate();
+  }
+  const texture = new THREE.Data3DTexture(data, size, size, size);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export async function createVolumetric(scene, renderer) {
   const rng = createRng(VOLUMETRIC_SEED);
 
@@ -183,7 +208,7 @@ export async function createVolumetric(scene, renderer) {
     { ...armPos(310, 2), y: -1, scale: 140,
       color: new THREE.Color(0.90, 0.30, 0.58),
       color2: new THREE.Color(0.25, 0.30, 0.70),
-      seed: 0.101, density: 2.0, absorption: 0.0, brightness: 1.4, isDark: false },
+      seed: 0.101, density: 2.0, absorption: 0.0, brightness: 1.4, isDark: false, crescent: true },
     { ...armPos(325, 2), y: 1, scale: 120,
       color: new THREE.Color(0.85, 0.25, 0.55),
       color2: new THREE.Color(0.35, 0.12, 0.50),
@@ -221,21 +246,23 @@ export async function createVolumetric(scene, renderer) {
   const volumes = [];
   let buildPromise = null;
 
-  /* The two 128^3 bakes block the main thread for ~1.5s on a cache miss, so they wait
-     until Fancy Nebulae is actually switched on instead of taxing every page load. */
+  /* Defer the volume bakes until Fancy Nebulae is enabled to keep ordinary galaxy boot fast. */
   async function buildVolumes() {
-    const [volumeTex1, volumeTex2] = await Promise.all([
-      bakeVolumeTexture({ seed: 31337, frequency: 4.0, octaves: 5 }),
-      bakeVolumeTexture({ seed: 80085, frequency: 3.0, octaves: 4 }),
+    const [crescentTexture, ...volumeTextures] = await Promise.all([
+      bakeCrescentTexture(),
+      bakeVolumeTexture({ seed: 31337, frequency: 4.0, octaves: 5, tileable: true }),
+      bakeVolumeTexture({ seed: 80085, frequency: 3.0, octaves: 4, tileable: true }),
     ]);
 
     for (let i = 0; i < allPlacements.length; i++) {
       const p = allPlacements[i];
-      const tex = (i % 2 === 0) ? volumeTex1 : volumeTex2;
+      const tex = p.crescent ? crescentTexture : volumeTextures[i % 2];
 
       /* Per-sphere uniform nodes for the raymarch material */
       const pVolTex = texture3D(tex);
       const pSeed = uniform(float(p.seed));
+      const noiseRng = createRng(p.seed * 0x100000000);
+      const pNoiseOffset = uniform(vec3(noiseRng.next(), noiseRng.next(), noiseRng.next()));
       const pColor = uniform(vec3(p.color.r, p.color.g, p.color.b));
       const pColor2 = uniform(vec3(p.color2.r, p.color2.g, p.color2.b));
       const pDensity = uniform(float(p.density));
@@ -250,10 +277,11 @@ export async function createVolumetric(scene, renderer) {
 
       const mat = new MeshBasicNodeMaterial();
       mat.positionNode = volVert( pLocalCam );
-      mat.fragmentNode = volFrag(
+      const fragment = p.crescent ? crescentMain : volFrag;
+      mat.fragmentNode = fragment(
         pVolTex, pSeed, pColor, pColor2,
         pDensity, pAbsorption, pBrightness,
-        pCameraDist, pOpacity
+        pCameraDist, pOpacity, pNoiseOffset
       );
       mat.side = THREE.BackSide;
       mat.transparent = true;
