@@ -8729,7 +8729,9 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "color": "#cbc6d4"
+        "color": "#cbc6d4",
+        "stationDesignId": "cholyoke-station",
+        "stationAxisToward": "padania"
       },
       "spectralClass": null,
       "luminosity": null,

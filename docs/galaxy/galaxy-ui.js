@@ -702,6 +702,31 @@ document.getElementById('btn-2d').addEventListener('click', () => {
   setViewMode('2d');
 });
 
+const STATIONS_3D_KEY = 'mommyship-galaxy-stations-3d';
+
+function bindStationSettings(systems) {
+  const grid = document.querySelector('#settings-dropdown .gx-settings-grid');
+  if (!grid) return;
+  let cb = document.getElementById('stations-3d');
+  if (!cb) {
+    const row = document.createElement('label');
+    row.className = 'gx-settings-row';
+    cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.id = 'stations-3d';
+    row.append(cb, document.createTextNode(' 3D Stations'));
+    grid.appendChild(row);
+  }
+  const initial = lsGet(STATIONS_3D_KEY) !== 'false';
+  cb.checked = initial;
+  systems?.setStations3DEnabled?.(initial);
+  cb.addEventListener('change', () => {
+    lsSet(STATIONS_3D_KEY, String(cb.checked));
+    systems?.setStations3DEnabled?.(cb.checked);
+    callbacks.onWake2D?.();
+  });
+}
+
 /* App settings: on-open page and the galaxy offline download */
 function bindAppSettings() {
   const sel = document.getElementById('open-page-select');
@@ -794,6 +819,7 @@ export function init(data, cbs, systems) {
   if (wanted !== viewMode) setViewMode(wanted);
   else map2dView.setActive(viewMode === '2d');
   bindAppSettings();
+  bindStationSettings(systems);
   keepAwake();
 
   wireExportNav();

@@ -4,8 +4,11 @@ import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Line2 } from 'three/addons/lines/webgpu/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
-import { NodeMaterial, Line2NodeMaterial } from 'three/webgpu';
-import { uniform, Fn, float, int, vec3, mat3, uv, abs, mix } from 'three/tsl';
+import { NodeMaterial, Line2NodeMaterial, MeshBasicNodeMaterial } from 'three/webgpu';
+import {
+  uniform, Fn, float, int, vec3, mat3, uv, abs, mix,
+  attribute, varying, fract, screenCoordinate, If, Discard, output,
+} from 'three/tsl';
 import { main as orbitVertFn } from './tsl/vert/orbit.tsl.js';
 import { main as orbitFragFn } from './tsl/frag/orbit.tsl.js';
 import { main as starAtlasVertFn, uVisualScale as starVisualScale } from './tsl/vert/star-atlas.tsl.js';
@@ -27,6 +30,7 @@ import { parseMK } from './star-params.js';
 import { bakePlanetAtlas, buildParamTexture } from './planet-bake.js';
 import { createPlanetDetail, SIZE_RELEASE as PLANET_SIZE_RELEASE, LOD_REF_RADIUS } from './planet-detail.js';
 import { parsePlanetType, findParentStar } from './planet-params.js';
+import { createStationDetail } from './station-detail.js';
 
 const STORAGE_KEY = 'mommyship-galaxy-data';
 /* Blocked storage throws on every touch — never let that reject createSystems and kill boot */
@@ -174,8 +178,19 @@ export async function createSystems(scene, camera, renderer) {
   /* Three InstancedMesh groups: stars (atlas shader), other spheres (basic), cubes (GnGs) */
   const starGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
   const sphereGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
+  /* Separate geometry from planetMarkers so per-instance fade buffers match sphereIds.length */
+  const markerSphereGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
   const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
-  const markerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const markerMat = new MeshBasicNodeMaterial({ color: 0xffffff });
+  const vMarkerDetailFade = varying(attribute('aDetailFade', 'float'), 'vMarkerDetailFade');
+  markerMat.outputNode = Fn(() => {
+    const ign = fract(float(52.9829189).mul(
+      fract(float(0.06711056).mul(screenCoordinate.x)
+        .add(float(0.00583715).mul(screenCoordinate.y)))
+    ));
+    If(ign.lessThan(vMarkerDetailFade), () => { Discard(); });
+    return output;
+  })();
 
   /* Muse gravitational color shift: faction markers redden as you pull out, blueshift as you fall
      in. Snapshot/lerp/restore the instanceColor buffers directly (sphere + cube markers). */
@@ -232,8 +247,15 @@ export async function createSystems(scene, camera, renderer) {
   let planetSpins = [];
   let starDetail = null;
   let planetDetail = null;
+  let stationDetail = null;
   let detailActiveIds = new Set();
   let planetDetailActiveIds = new Map();
+  let stationDetailActiveIds = new Map();
+  let sphereFadeAttr = null;
+  let cubeFadeAttr = null;
+  let hadStationSphereFades = false;
+  let hadStationCubeFades = false;
+  let stationsDirty = false;
   const pulsarFarTori = [];
   let pulsarTorusGeoFar = null;
   let allPositionedIds = [];
@@ -418,9 +440,13 @@ export async function createSystems(scene, camera, renderer) {
   /* Lightweight single-body rebake — invalidates detail mesh so it re-reads fresh params.
      Skips the full atlas rebuild (8–12s), detail mesh re-activates in ~1 frame. */
   function rebakeSinglePlanet(bodyId) {
-    if (!planetDetail) return;
     const body = galaxyData.bodies[bodyId];
     if (!body) return;
+    if (stationDetail && (body.type === 'station' || body.visual?.stationDesignId)) {
+      stationDetail.invalidateBody(bodyId);
+      stationsDirty = true;
+    }
+    if (!planetDetail) return;
     const parentStar = findParentStar(bodyId, galaxyData.bodies);
     const params = parsePlanetType(body, bodyId, parentStar, galaxyData.bodies);
     /* Invalidate FIRST (deletes old cache entry), then write fresh params */
@@ -428,6 +454,12 @@ export async function createSystems(scene, camera, renderer) {
     if (planetAtlasData?.paramsCache) planetAtlasData.paramsCache.set(bodyId, params);
     if (planetAtlasData?.churnMap) planetAtlasData.churnMap.set(bodyId, params.churn || 0);
     refreshPlanetParamTexture();
+  }
+
+  function rebakeSingleStation(bodyId) {
+    if (!stationDetail) return;
+    stationDetail.invalidateBody(bodyId);
+    stationsDirty = true;
   }
 
   /* Lightweight single-star rebake — same pattern as planets */
@@ -746,6 +778,10 @@ export async function createSystems(scene, camera, renderer) {
     planetMarkers = null;
     crossfadeAttr = null;
     starFadeAttr = null;
+    sphereFadeAttr = null;
+    cubeFadeAttr = null;
+    hadStationSphereFades = false;
+    hadStationCubeFades = false;
     planetPackedAttr = null;
     planetLightDirAttr = null;
     planetIds = [];
@@ -845,7 +881,7 @@ export async function createSystems(scene, camera, renderer) {
 
     /* Non-star sphere InstancedMesh (planets, moons, stations) */
     if (sphereIds.length > 0) {
-      sphereMarkers = new THREE.InstancedMesh(sphereGeo, markerMat, sphereIds.length);
+      sphereMarkers = new THREE.InstancedMesh(markerSphereGeo, markerMat, sphereIds.length);
       sphereMarkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       sphereMarkers.renderOrder = 5;
       sphereMarkers.frustumCulled = false;
@@ -862,6 +898,9 @@ export async function createSystems(scene, camera, renderer) {
         _color.set(getBodyColor(body));
         sphereMarkers.setColorAt(i, _color);
       }
+      sphereFadeAttr = new THREE.InstancedBufferAttribute(new Float32Array(sphereIds.length), 1);
+      sphereFadeAttr.setUsage(THREE.DynamicDrawUsage);
+      sphereMarkers.geometry.setAttribute('aDetailFade', sphereFadeAttr);
       sphereMarkers.instanceMatrix.needsUpdate = true;
       if (sphereMarkers.instanceColor) sphereMarkers.instanceColor.needsUpdate = true;
       markerScene.add(sphereMarkers);
@@ -971,6 +1010,9 @@ export async function createSystems(scene, camera, renderer) {
         const speed = (0.2 + spinRng.next() * 0.15) * (spinRng.next() > 0.5 ? 1 : -1) * coreBoost;
         cubeSpins.push({ axis, speed });
       }
+      cubeFadeAttr = new THREE.InstancedBufferAttribute(new Float32Array(cubeIds.length), 1);
+      cubeFadeAttr.setUsage(THREE.DynamicDrawUsage);
+      cubeMarkers.geometry.setAttribute('aDetailFade', cubeFadeAttr);
       cubeMarkers.instanceMatrix.needsUpdate = true;
       if (cubeMarkers.instanceColor) cubeMarkers.instanceColor.needsUpdate = true;
       markerScene.add(cubeMarkers);
@@ -1073,6 +1115,11 @@ export async function createSystems(scene, camera, renderer) {
     /* Every add/remove/edit funnels through here, so this is the one place the
        star caches must drop (a deleted star otherwise crashes the render loop) */
     if (starDetail) starDetail.invalidateCaches();
+    if (stationDetail) {
+      stationDetail.invalidateCaches();
+      stationDetailActiveIds = new Map();
+      stationsDirty = true;
+    }
 
     /* Restore orbit visibility if a body was being tracked */
     if (trackedOrbitId) showOrbitsForBody(trackedOrbitId);
@@ -1244,7 +1291,7 @@ export async function createSystems(scene, camera, renderer) {
     if (!hasStars && !hasSpheres && !hasCubes) return;
 
     /* When nothing has moved, only refresh label styling if selection/hover changed */
-    if (!worldDirty) {
+    if (!worldDirty && !stationsDirty) {
       if (labelsDirty) {
         labelsDirty = false;
         needsLabelRender = true;
@@ -1253,6 +1300,7 @@ export async function createSystems(scene, camera, renderer) {
       }
       return;
     }
+    stationsDirty = false;
 
     /* Compute world positions in depth order */
     for (const id of depthBuckets[0]) {
@@ -1352,15 +1400,50 @@ export async function createSystems(scene, camera, renderer) {
       }
     }
 
+    if (stationDetail) {
+      stationDetailActiveIds = stationDetail.update(
+        trackedId || null, camera.position, bodyWorldPos, galaxyData,
+        rotationTime, bodyMeta, cinemaMode, camera
+      );
+    }
+    /* Only the detail model zeroes a marker's scale; the far LOD dithers it out at full size, so picking still lands on it. */
+    const hasStationFades = stationDetailActiveIds.size > 0;
+    const stationDetailFades = stationDetail?.detailFades;
+
     /* Write non-star sphere instance matrices */
     if (hasSpheres) {
       _dummy.quaternion.identity();
-      for (let i = 0; i < sphereIds.length; i++) {
-        const wp = bodyWorldPos.get(sphereIds[i]);
-        _dummy.position.set(wp.x, wp.y, wp.z);
-        _dummy.scale.setScalar(bodyMeta.get(sphereIds[i]).instanceScale);
-        _dummy.updateMatrix();
-        sphereMarkers.setMatrixAt(i, _dummy.matrix);
+      if (!hasStationFades && !hadStationSphereFades) {
+        for (let i = 0; i < sphereIds.length; i++) {
+          const wp = bodyWorldPos.get(sphereIds[i]);
+          _dummy.position.set(wp.x, wp.y, wp.z);
+          _dummy.scale.setScalar(bodyMeta.get(sphereIds[i]).instanceScale);
+          _dummy.updateMatrix();
+          sphereMarkers.setMatrixAt(i, _dummy.matrix);
+        }
+      } else {
+        let sFadeDirty = false;
+        for (let i = 0; i < sphereIds.length; i++) {
+          const id = sphereIds[i];
+          const fade = hasStationFades ? (stationDetailActiveIds.get(id) ?? 0) : 0;
+          if (sphereFadeAttr.array[i] !== fade) {
+            sphereFadeAttr.array[i] = fade;
+            sFadeDirty = true;
+          }
+          if (fade >= 1 && stationDetailFades.get(id) >= 1) {
+            _dummy.scale.setScalar(0);
+            _dummy.updateMatrix();
+            sphereMarkers.setMatrixAt(i, _dummy.matrix);
+            continue;
+          }
+          const wp = bodyWorldPos.get(id);
+          _dummy.position.set(wp.x, wp.y, wp.z);
+          _dummy.scale.setScalar(bodyMeta.get(id).instanceScale);
+          _dummy.updateMatrix();
+          sphereMarkers.setMatrixAt(i, _dummy.matrix);
+        }
+        if (sFadeDirty) sphereFadeAttr.needsUpdate = true;
+        hadStationSphereFades = hasStationFades;
       }
       sphereMarkers.instanceMatrix.needsUpdate = true;
     }
@@ -1453,14 +1536,41 @@ export async function createSystems(scene, camera, renderer) {
     }
 
     if (hasCubes) {
-      for (let i = 0; i < cubeIds.length; i++) {
-        const wp = bodyWorldPos.get(cubeIds[i]);
-        _dummy.position.set(wp.x, wp.y, wp.z);
-        _dummy.scale.setScalar(bodyMeta.get(cubeIds[i]).instanceScale);
-        const spin = cubeSpins[i];
-        if (spin) _dummy.quaternion.setFromAxisAngle(spin.axis, spin.speed * rotationTime);
-        _dummy.updateMatrix();
-        cubeMarkers.setMatrixAt(i, _dummy.matrix);
+      if (!hasStationFades && !hadStationCubeFades) {
+        for (let i = 0; i < cubeIds.length; i++) {
+          const wp = bodyWorldPos.get(cubeIds[i]);
+          _dummy.position.set(wp.x, wp.y, wp.z);
+          _dummy.scale.setScalar(bodyMeta.get(cubeIds[i]).instanceScale);
+          const spin = cubeSpins[i];
+          if (spin) _dummy.quaternion.setFromAxisAngle(spin.axis, spin.speed * rotationTime);
+          _dummy.updateMatrix();
+          cubeMarkers.setMatrixAt(i, _dummy.matrix);
+        }
+      } else {
+        let cFadeDirty = false;
+        for (let i = 0; i < cubeIds.length; i++) {
+          const id = cubeIds[i];
+          const fade = hasStationFades ? (stationDetailActiveIds.get(id) ?? 0) : 0;
+          if (cubeFadeAttr.array[i] !== fade) {
+            cubeFadeAttr.array[i] = fade;
+            cFadeDirty = true;
+          }
+          if (fade >= 1 && stationDetailFades.get(id) >= 1) {
+            _dummy.scale.setScalar(0);
+            _dummy.updateMatrix();
+            cubeMarkers.setMatrixAt(i, _dummy.matrix);
+            continue;
+          }
+          const wp = bodyWorldPos.get(id);
+          _dummy.position.set(wp.x, wp.y, wp.z);
+          _dummy.scale.setScalar(bodyMeta.get(id).instanceScale);
+          const spin = cubeSpins[i];
+          if (spin) _dummy.quaternion.setFromAxisAngle(spin.axis, spin.speed * rotationTime);
+          _dummy.updateMatrix();
+          cubeMarkers.setMatrixAt(i, _dummy.matrix);
+        }
+        if (cFadeDirty) cubeFadeAttr.needsUpdate = true;
+        hadStationCubeFades = hasStationFades;
       }
       cubeMarkers.instanceMatrix.needsUpdate = true;
     }
@@ -1667,6 +1777,13 @@ export async function createSystems(scene, camera, renderer) {
             allHits.push({ distance: h.distance, bodyId: child.userData.bodyId });
         }
       }
+      if (stationDetailActiveIds.size > 0 && stationDetail) {
+        for (const child of stationDetail.container.children) {
+          if (!child.visible || !child.userData.bodyId) continue;
+          for (const h of raycaster.intersectObject(child, true))
+            allHits.push({ distance: h.distance, bodyId: child.userData.bodyId });
+        }
+      }
       if (starMarkers) {
         for (const h of raycaster.intersectObject(starMarkers))
           allHits.push({ distance: h.distance, bodyId: starIds[h.instanceId] });
@@ -1747,6 +1864,8 @@ export async function createSystems(scene, camera, renderer) {
 
   function resize() {
     labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    /* Far-LOD thresholds read drawing-buffer height, so a resize must re-evaluate them. */
+    stationsDirty = true;
   }
 
   /* Body CRUD (triggers visual rebuild) */
@@ -1853,6 +1972,15 @@ export async function createSystems(scene, camera, renderer) {
     console.warn('Planet atlas bake failed, falling back to basic material:', e);
   }
 
+  try {
+    stationDetail = await createStationDetail(renderer, galaxyData.bodies, () => {
+      stationsDirty = true;
+    });
+    markerScene.add(stationDetail.container);
+  } catch (e) {
+    console.warn('Station detail init failed, falling back to basic markers:', e);
+  }
+
   initLabelPool();
   initZoneLabels();
   rebuildMarkers();
@@ -1881,6 +2009,13 @@ export async function createSystems(scene, camera, renderer) {
     rebakeStarAtlas,
     rebakeSinglePlanet,
     rebakeSingleStar,
+    rebakeSingleStation,
+    setStations3DEnabled: (v) => {
+      if (stationDetail) {
+        stationDetail.setEnabled(v);
+        stationsDirty = true;
+      }
+    },
     angularSpeed,
     canonicalToRotated,
     canonicalToRotatedInto,
@@ -1920,6 +2055,9 @@ export async function createSystems(scene, camera, renderer) {
             if (!gc.visible) { gc.visible = true; targets.push(gc); }
           }
         }
+      }
+      for (const warm of [stationDetail?.warmMesh, stationDetail?.warmLodMesh]) {
+        if (warm && !warm.visible) { warm.visible = true; targets.push(warm); }
       }
       /* Orbit lines and pulsar far-tori start hidden — one visible instance per
          material compiles the pipeline all clones share */

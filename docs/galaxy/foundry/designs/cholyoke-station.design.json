@@ -1,0 +1,2034 @@
+{
+ "schemaVersion": 1,
+ "generatorVersion": "foundry-0.1.0",
+ "id": "cholyoke",
+ "name": "Cholyoke Station",
+ "factionId": null,
+ "family": null,
+ "seed": 21079,
+ "budget": 1,
+ "slot": 0,
+ "derelict": null,
+ "nodes": {
+  "root": {
+   "origin": "authored",
+   "seed": 553455173,
+   "primitive": "lathe",
+   "params": {
+    "seg": 6,
+    "thetaStart": 0.5235987755982988,
+    "faceted": true,
+    "profile": [
+     {
+      "y": -2.34,
+      "r": 0.84
+     },
+     {
+      "y": -2.34,
+      "r": 1.72
+     },
+     {
+      "y": -2.05,
+      "r": 2
+     },
+     {
+      "y": 0.14,
+      "r": 2
+     },
+     {
+      "y": 0.44,
+      "r": 1.69
+     },
+     {
+      "y": 0.44,
+      "r": 0.84
+     },
+     {
+      "y": -2.34,
+      "r": 0.84
+     }
+    ]
+   },
+   "role": "hull",
+   "parentId": null,
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {
+    "style": 2,
+    "weather": 0.08,
+    "metalness": 0.35,
+    "roughness": 0.55,
+    "hullBase": "#566c77",
+    "hullAccent": "#ff570b",
+    "winCol": "#ffd9a0",
+    "engCol": "#ffcf65",
+    "winDensity": 0.55,
+    "hex": 0,
+    "metricUV": true
+   },
+   "spin": {
+    "axis": "y",
+    "speed": 0.045
+   },
+   "symmetry": null
+  },
+  "shoulder": {
+   "origin": "authored",
+   "seed": -1308222979,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": -0.6,
+      "r": 1.17
+     },
+     {
+      "y": 0.44,
+      "r": 1.17
+     },
+     {
+      "y": 0.63,
+      "r": 0.99
+     },
+     {
+      "y": 0.63,
+      "r": 0.63
+     },
+     {
+      "y": -0.6,
+      "r": 0.63
+     }
+    ],
+    "seg": 6,
+    "thetaStart": 0.5235987755982988,
+    "faceted": true
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "socket": {
+   "origin": "authored",
+   "seed": -1877838228,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": 0.42,
+      "r": 0.83
+     },
+     {
+      "y": 0.86,
+      "r": 0.83
+     },
+     {
+      "y": 0.98,
+      "r": 0.69
+     },
+     {
+      "y": 0.98,
+      "r": 0.49
+     },
+     {
+      "y": 0.42,
+      "r": 0.49
+     }
+    ],
+    "seg": 6,
+    "thetaStart": 0.5235987755982988,
+    "faceted": true
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "rim": {
+   "origin": "authored",
+   "seed": 1242735643,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": -2.52,
+      "r": 1.61
+     },
+     {
+      "y": -2.46,
+      "r": 1.83
+     },
+     {
+      "y": -2.32,
+      "r": 1.97
+     },
+     {
+      "y": -2.13,
+      "r": 1.96
+     },
+     {
+      "y": -1.99,
+      "r": 1.8
+     }
+    ],
+    "seg": 18,
+    "thetaStart": 0.17453292519943295,
+    "faceted": false
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "bell": {
+   "origin": "authored",
+   "seed": -2106714568,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": -3.32,
+      "r": 0.52
+     },
+     {
+      "y": -3.06,
+      "r": 1.13
+     },
+     {
+      "y": -2.72,
+      "r": 1.54
+     },
+     {
+      "y": -2.41,
+      "r": 1.76
+     }
+    ],
+    "seg": 18,
+    "thetaStart": 0.17453292519943295,
+    "faceted": false
+   },
+   "role": "solar",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "collar": {
+   "origin": "authored",
+   "seed": 2067289152,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": -3.51,
+      "r": 0.66
+     },
+     {
+      "y": -3.46,
+      "r": 0.78
+     },
+     {
+      "y": -3.18,
+      "r": 0.84
+     },
+     {
+      "y": -3.12,
+      "r": 0.74
+     }
+    ],
+    "seg": 12,
+    "thetaStart": 0.2617993877991494,
+    "faceted": false
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "spike": {
+   "origin": "authored",
+   "seed": -1143507947,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": -4.24,
+      "r": 0.008
+     },
+     {
+      "y": -4.06,
+      "r": 0.26
+     },
+     {
+      "y": -3.7,
+      "r": 0.54
+     },
+     {
+      "y": -3.44,
+      "r": 0.68
+     }
+    ],
+    "seg": 12,
+    "thetaStart": 0.2617993877991494,
+    "faceted": false
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "tentacle": {
+   "origin": "authored",
+   "seed": 1111712579,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      -0.28,
+      -3.31,
+      0.62,
+      0.085
+     ],
+     [
+      -0.53,
+      -3.03,
+      1.04,
+      0.093
+     ],
+     [
+      -0.63,
+      -2.78,
+      1.34,
+      0.093
+     ],
+     [
+      -0.47,
+      -2.61,
+      1.56,
+      0.09
+     ],
+     [
+      0,
+      -2.52,
+      1.72,
+      0.09
+     ],
+     [
+      0.47,
+      -2.61,
+      1.56,
+      0.09
+     ],
+     [
+      0.63,
+      -2.78,
+      1.34,
+      0.093
+     ],
+     [
+      0.53,
+      -3.03,
+      1.04,
+      0.093
+     ],
+     [
+      0.28,
+      -3.31,
+      0.62,
+      0.085
+     ]
+    ],
+    "seg": 4
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.5235987755982988,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 6
+   }
+  },
+  "cage": {
+   "origin": "authored",
+   "seed": -1694030947,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      -2.3,
+      1.84,
+      0.1
+     ],
+     [
+      0,
+      -1.95,
+      1.844,
+      0.11
+     ],
+     [
+      0,
+      0.11,
+      1.844,
+      0.09
+     ],
+     [
+      0,
+      0.52,
+      1.4,
+      0.11
+     ]
+    ],
+    "seg": 4
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 6
+   }
+  },
+  "curl": {
+   "origin": "authored",
+   "seed": -1799806693,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.63,
+      0.48,
+      0.25
+     ],
+     [
+      0,
+      0.98,
+      0.67,
+      0.31
+     ],
+     [
+      0,
+      1.06,
+      1.01,
+      0.28
+     ],
+     [
+      0,
+      1.02,
+      1.43,
+      0.25
+     ],
+     [
+      0,
+      0.74,
+      1.78,
+      0.2
+     ],
+     [
+      0,
+      0.343,
+      2,
+      0.128
+     ]
+    ],
+    "seg": 6
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {
+    "style": 0
+   },
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 6
+   }
+  },
+  "spine": {
+   "origin": "authored",
+   "seed": -942617804,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": 0.56,
+      "r": 0.52
+     },
+     {
+      "y": 4.04,
+      "r": 0.52
+     },
+     {
+      "y": 4.04,
+      "r": 0.43
+     },
+     {
+      "y": 3.95,
+      "r": 0.43
+     }
+    ],
+    "seg": 18,
+    "thetaStart": 0.17453292519943295,
+    "faceted": false
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "flute": {
+   "origin": "authored",
+   "seed": -1242740847,
+   "primitive": "box",
+   "params": {
+    "w": 0.087,
+    "h": 3.19,
+    "d": 0.13
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     2.45,
+     0.55
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 18
+   }
+  },
+  "inset": {
+   "origin": "authored",
+   "seed": 2135852838,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": 3.94,
+      "r": 0.43
+     },
+     {
+      "y": 3.99,
+      "r": 0.43
+     },
+     {
+      "y": 3.99,
+      "r": 0.21
+     },
+     {
+      "y": 4.02,
+      "r": 0.21
+     },
+     {
+      "y": 4.02,
+      "r": 0.15
+     },
+     {
+      "y": 3.94,
+      "r": 0.15
+     }
+    ],
+    "seg": 12,
+    "thetaStart": 0.2617993877991494,
+    "faceted": false
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "halo": {
+   "origin": "authored",
+   "seed": -809583201,
+   "primitive": "lathe",
+   "params": {
+    "profile": [
+     {
+      "y": 4.026,
+      "r": 0.213
+     },
+     {
+      "y": 4.026,
+      "r": 0.148
+     }
+    ],
+    "seg": 16,
+    "thetaStart": 0.19634954084936207,
+    "faceted": false
+   },
+   "role": "engine",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "hub": {
+   "origin": "authored",
+   "seed": -460495636,
+   "primitive": "cyl",
+   "params": {
+    "r0": 0.15,
+    "r1": 0.12,
+    "h": 0.07,
+    "seg": 10
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     3.994,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "face": {
+   "origin": "authored",
+   "seed": 292255708,
+   "primitive": "box",
+   "params": {
+    "w": 0.175,
+    "h": 0.031,
+    "d": 0.118
+   },
+   "role": "engine",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     3.995,
+     0.335
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 8
+   }
+  },
+  "aerial": {
+   "origin": "authored",
+   "seed": -1031275045,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      3.76,
+      0.68,
+      0.047
+     ],
+     [
+      0,
+      4.09,
+      0.68,
+      0.042
+     ],
+     [
+      0,
+      4.86,
+      0.68,
+      0.015
+     ]
+    ],
+    "seg": 5
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "receiver": {
+   "origin": "authored",
+   "seed": 1789683312,
+   "primitive": "box",
+   "params": {
+    "w": 0.055,
+    "h": 0.15,
+    "d": 0.055
+   },
+   "role": "sensor",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     4.83,
+     0.68
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "beacon": {
+   "origin": "authored",
+   "seed": 1568825369,
+   "primitive": "box",
+   "params": {
+    "w": 0.046,
+    "h": 0.06,
+    "d": 0.046
+   },
+   "role": "blinker",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     4.93,
+     0.68
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {
+    "alternate": true
+   },
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "shaft": {
+   "origin": "authored",
+   "seed": -1432854273,
+   "primitive": "group",
+   "params": {},
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     2.62,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "tier": {
+   "origin": "authored",
+   "seed": 1548858633,
+   "primitive": "group",
+   "params": {},
+   "role": "hull",
+   "parentId": "shaft",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.72,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "x",
+    "count": 2
+   }
+  },
+  "band": {
+   "origin": "authored",
+   "seed": 815078726,
+   "primitive": "group",
+   "params": {},
+   "role": "hull",
+   "parentId": "tier",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.36,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "x",
+    "count": 2
+   }
+  },
+  "bank": {
+   "origin": "authored",
+   "seed": 999632535,
+   "primitive": "group",
+   "params": {},
+   "role": "hull",
+   "parentId": "band",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.076,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "x",
+    "count": 2
+   }
+  },
+  "hoop": {
+   "origin": "authored",
+   "seed": -1278406929,
+   "primitive": "cyl",
+   "params": {
+    "r0": 0.57,
+    "r1": 0.57,
+    "h": 0.047,
+    "seg": 6,
+    "open": true
+   },
+   "role": "accent",
+   "parentId": "bank",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.029,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "z",
+    "count": 2
+   }
+  },
+  "spoke": {
+   "origin": "authored",
+   "seed": 711335983,
+   "primitive": "box",
+   "params": {
+    "w": 0.13,
+    "h": 0.11,
+    "d": 0.25
+   },
+   "role": "accent",
+   "parentId": "bank",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0.584
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 3
+   }
+  },
+  "clamp": {
+   "origin": "authored",
+   "seed": -1473315652,
+   "primitive": "box",
+   "params": {
+    "w": 0.25,
+    "h": 0.107,
+    "d": 0.21
+   },
+   "role": "dock",
+   "parentId": "hoop",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.024,
+     0.7
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 3
+   }
+  },
+  "lock": {
+   "origin": "authored",
+   "seed": -284329918,
+   "primitive": "cyl",
+   "params": {
+    "r0": 0.125,
+    "r1": 0.09,
+    "h": 0.082,
+    "seg": 6,
+    "omitBase": true
+   },
+   "role": "dock",
+   "parentId": "spoke",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0.25
+    ],
+    "rot": [
+     1.5707963267948966,
+     0,
+     0
+    ]
+   },
+   "overrides": {
+    "style": 0,
+    "litCap": true
+   },
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "arm": {
+   "origin": "authored",
+   "seed": 946808757,
+   "primitive": "box",
+   "params": {
+    "w": 0.29,
+    "h": 0.24,
+    "d": 0.92
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.48,
+     1.33
+    ],
+    "rot": [
+     0.25,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 6
+   }
+  },
+  "hinge": {
+   "origin": "authored",
+   "seed": -115959412,
+   "primitive": "cyl",
+   "params": {
+    "r0": 0.15,
+    "r1": 0.15,
+    "h": 0.78,
+    "seg": 4
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.46,
+     1.7
+    ],
+    "rot": [
+     0,
+     0,
+     1.5707963267948966
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 6
+   }
+  },
+  "petal": {
+   "origin": "authored",
+   "seed": -1307826317,
+   "primitive": "panel",
+   "params": {
+    "path": [
+     [
+      0,
+      0,
+      -0.27,
+      0.19
+     ],
+     [
+      0,
+      0,
+      0.12,
+      0.41
+     ],
+     [
+      0,
+      0,
+      0.87,
+      0.79
+     ],
+     [
+      0,
+      0,
+      1.39,
+      0.89
+     ],
+     [
+      0,
+      0,
+      1.77,
+      0.79
+     ],
+     [
+      0,
+      0,
+      2.07,
+      0.54
+     ],
+     [
+      0,
+      0,
+      2.24,
+      0.18
+     ],
+     [
+      0,
+      0,
+      2.45,
+      0.065
+     ]
+    ],
+    "thickness": 0.095
+   },
+   "role": "hull",
+   "parentId": "root",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0.52,
+     1.7
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "x",
+    "speed": 0,
+    "track": "sun"
+   },
+   "symmetry": {
+    "op": "radialN",
+    "axis": "y",
+    "count": 6
+   }
+  },
+  "foil": {
+   "origin": "authored",
+   "seed": 1095498983,
+   "primitive": "panel",
+   "params": {
+    "path": [
+     [
+      0,
+      0,
+      -0.2619,
+      0.1729
+     ],
+     [
+      0,
+      0,
+      0.11639999999999999,
+      0.3731
+     ],
+     [
+      0,
+      0,
+      0.8439,
+      0.7189000000000001
+     ],
+     [
+      0,
+      0,
+      1.3482999999999998,
+      0.8099000000000001
+     ],
+     [
+      0,
+      0,
+      1.7168999999999999,
+      0.7189000000000001
+     ],
+     [
+      0,
+      0,
+      2.0079,
+      0.49140000000000006
+     ],
+     [
+      0,
+      0,
+      2.1728,
+      0.1638
+     ],
+     [
+      0,
+      0,
+      2.3765,
+      0.05915
+     ]
+    ],
+    "thickness": 0.11
+   },
+   "role": "solar",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {
+    "style": 0
+   },
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "clasp": {
+   "origin": "authored",
+   "seed": -1405219438,
+   "primitive": "panel",
+   "params": {
+    "path": [
+     [
+      0,
+      0.112,
+      -0.21,
+      0.07
+     ],
+     [
+      0,
+      0.112,
+      0.065,
+      0.49
+     ],
+     [
+      0,
+      0.112,
+      0.54,
+      0.04
+     ]
+    ],
+    "thickness": 0.13
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "inlay": {
+   "origin": "authored",
+   "seed": -1492913628,
+   "primitive": "panel",
+   "params": {
+    "path": [
+     [
+      0,
+      0.173,
+      -0.14,
+      0.04
+     ],
+     [
+      0,
+      0.173,
+      0.07,
+      0.405
+     ],
+     [
+      0,
+      0.173,
+      0.47,
+      0.025
+     ]
+    ],
+    "thickness": 0.035
+   },
+   "role": "solar",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "tip": {
+   "origin": "authored",
+   "seed": -1156912246,
+   "primitive": "box",
+   "params": {
+    "w": 0.16,
+    "h": 0.15,
+    "d": 0.13
+   },
+   "role": "blinker",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     2.41
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {
+    "chase": true
+   },
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "bracket": {
+   "origin": "authored",
+   "seed": 1869916019,
+   "primitive": "box",
+   "params": {
+    "w": 0.32,
+    "h": 0.18,
+    "d": 1.03
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     -0.12,
+     0.37
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "fan-1": {
+   "origin": "authored",
+   "seed": -1195032332,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.063,
+      0.45,
+      0.036
+     ],
+     [
+      -0.385,
+      0.063,
+      0.21,
+      0.036
+     ],
+     [
+      -0.25,
+      0.063,
+      0.61,
+      0.036
+     ],
+     [
+      -0.49,
+      0.063,
+      1.24,
+      0.036
+     ]
+    ],
+    "seg": 3
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "vein-1": {
+   "origin": "authored",
+   "seed": -1608875799,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.063,
+      0.48,
+      0.036
+     ],
+     [
+      -0.39,
+      0.063,
+      1.32,
+      0.036
+     ],
+     [
+      -0.22,
+      0.063,
+      1.71,
+      0.036
+     ],
+     [
+      0,
+      0.063,
+      1.77,
+      0.036
+     ]
+    ],
+    "seg": 3
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "arc-1": {
+   "origin": "authored",
+   "seed": -50452471,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.063,
+      1.98,
+      0.036
+     ],
+     [
+      -0.4,
+      0.063,
+      1.88,
+      0.036
+     ],
+     [
+      -0.64,
+      0.063,
+      1.6,
+      0.036
+     ],
+     [
+      -0.48,
+      0.063,
+      1.25,
+      0.036
+     ],
+     [
+      -0.24,
+      0.063,
+      1.62,
+      0.036
+     ],
+     [
+      -0.48,
+      0.063,
+      2.07,
+      0.036
+     ]
+    ],
+    "seg": 3
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "fan1": {
+   "origin": "authored",
+   "seed": 1096742777,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.063,
+      0.45,
+      0.036
+     ],
+     [
+      0.385,
+      0.063,
+      0.21,
+      0.036
+     ],
+     [
+      0.25,
+      0.063,
+      0.61,
+      0.036
+     ],
+     [
+      0.49,
+      0.063,
+      1.24,
+      0.036
+     ]
+    ],
+    "seg": 3
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "vein1": {
+   "origin": "authored",
+   "seed": -1186603458,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.063,
+      0.48,
+      0.036
+     ],
+     [
+      0.39,
+      0.063,
+      1.32,
+      0.036
+     ],
+     [
+      0.22,
+      0.063,
+      1.71,
+      0.036
+     ],
+     [
+      0,
+      0.063,
+      1.77,
+      0.036
+     ]
+    ],
+    "seg": 3
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "arc1": {
+   "origin": "authored",
+   "seed": -419393954,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.063,
+      1.98,
+      0.036
+     ],
+     [
+      0.4,
+      0.063,
+      1.88,
+      0.036
+     ],
+     [
+      0.64,
+      0.063,
+      1.6,
+      0.036
+     ],
+     [
+      0.48,
+      0.063,
+      1.25,
+      0.036
+     ],
+     [
+      0.24,
+      0.063,
+      1.62,
+      0.036
+     ],
+     [
+      0.48,
+      0.063,
+      2.07,
+      0.036
+     ]
+    ],
+    "seg": 3
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  },
+  "keel": {
+   "origin": "authored",
+   "seed": -629443380,
+   "primitive": "tube",
+   "params": {
+    "path": [
+     [
+      0,
+      0.061,
+      0.49,
+      0.035
+     ],
+     [
+      0,
+      0.061,
+      1.72,
+      0.035
+     ]
+    ],
+    "seg": 3
+   },
+   "role": "hull",
+   "parentId": "petal",
+   "anchor": {
+    "type": "free",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0
+    ]
+   },
+   "overrides": {},
+   "spin": {
+    "axis": "y",
+    "speed": 0
+   },
+   "symmetry": null
+  }
+ }
+}
