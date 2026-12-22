@@ -1,4 +1,4 @@
-/* TSL material for instanced 3D asteroids (6 vertex buffers). */
+/* TSL material for instanced 3D asteroids (5 vertex buffers). */
 
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
@@ -21,6 +21,7 @@ const rotateAxis = (v, axis, angle) => {
   return v.mul(c).add(cross(axis, v).mul(s)).add(axis.mul(dot(axis, v)).mul(sub(float(1.0), c)));
 };
 
+// Per-archetype values must stay uniforms: a baked-in constant would give every archetype a separate pipeline.
 export function createRockMaterial({
   lightmap,
   gritTexture,
@@ -34,6 +35,7 @@ export function createRockMaterial({
   hashSeed = 1,
   impostorTumble = false,
   poseSeed = 0,
+  axis = [0, 1, 0],
 } = {}) {
   const pLightmap = texture(lightmap);
   const pGrit = texture(gritTexture);
@@ -42,14 +44,16 @@ export function createRockMaterial({
   const uGrainFar = uniform(float(grainDistFar));
   const uGrainNear = uniform(float(grainDistNear));
   const uToVolume = uniform(float(1.0 - 0.5 / Math.max(1, shadowSide)));
-  const archPhase = (((hashSeed >>> 0) * 0.0001373) % 1 + 1) % 1;
+  const uArchPhase = uniform(float((((hashSeed >>> 0) * 0.0001373) % 1 + 1) % 1));
+  const uAxis = uniform(new THREE.Vector3(...axis).normalize());
+  const uPoseA = uniform(float(poseSeed * 6.2831853));
+  const uPoseB = uniform(float(((poseSeed * 13.37) % 1) * 6.2831853));
   const uShadowVol = withShadow && shadowTexture ? texture3D(shadowTexture, vec3(0.5), int(0)) : null;
 
   const surfaceAttr = attribute('surface', 'vec4');
   const aOffsetScale = attribute('aOffsetScale', 'vec4');
-  const aShapeScale = attribute('aShapeScale', 'vec4');
+  const aFadeSeed = attribute('aFadeSeed', 'vec3');
   const aSpinParams = attribute('aSpinParams', 'vec4');
-  const aTumble = attribute('aTumble', 'vec4');
 
   const vRockPoint = varying(vec3(), 'vRockPoint');
   const vRockNormal = varying(vec3(), 'vRockNormal');
@@ -59,7 +63,7 @@ export function createRockMaterial({
   const vTintColor = varying(vec3(), 'vTintColor');
   const vRimColor = varying(vec3(), 'vRimColor');
   const vTint = varying(float(), 'vTint');
-  const vFade = varying(float(), 'vFade');
+  const vFade = varying(vec2(), 'vFade');
   const vSurfDist = varying(float(), 'vSurfDist');
   const vGritXform = varying(vec4(), 'vGritXform');
   const vGritStyle = varying(vec4(), 'vGritStyle');
@@ -72,14 +76,13 @@ export function createRockMaterial({
 
   mat.positionNode = Fn(() => {
     const offset = aOffsetScale.xyz;
-    const shapeScale = aShapeScale.xyz;
-    const fade = aShapeScale.w;
+    const rockScale = aOffsetScale.w;
     const timeOffset = aSpinParams.x;
     const radius = aSpinParams.y;
     const tint = aSpinParams.z;
     const animDir = aSpinParams.w;
-    const mainAxis = normalize(aTumble.xyz).toVar();
-    const seedHash = aTumble.w;
+    const mainAxis = uAxis;
+    const seedHash = aFadeSeed.z;
 
     const refAxis = select(abs(mainAxis.y).lessThan(float(0.9)), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0));
     const across = normalize(cross(mainAxis, refAxis)).toVar();
@@ -88,14 +91,12 @@ export function createRockMaterial({
     // Matches flipAnimDir() continuity formula (-2 × rotationTime - oldOffset).
     const spinPhase = uRockTime.add(timeOffset).mul(uSpinRate).mul(speed).mul(animDir).toVar();
 
-    const scaled = positionLocal.xyz.mul(shapeScale).toVar();
+    const scaled = positionLocal.xyz.mul(rockScale).toVar();
     let p4;
     let toRockSpaceBase;
     if (impostorTumble) {
-      const poseInitA = float(poseSeed * 6.2831853);
-      const poseInitB = float(((poseSeed * 13.37) % 1) * 6.2831853);
-      const p1 = rotateAxis(scaled, mainAxis, poseInitA);
-      const p2 = rotateAxis(p1, across, poseInitB);
+      const p1 = rotateAxis(scaled, mainAxis, uPoseA);
+      const p2 = rotateAxis(p1, across, uPoseB);
       const cS = cos(spinPhase).toVar();
       const sS = sin(spinPhase).toVar();
       p4 = vec3(
@@ -109,8 +110,8 @@ export function createRockMaterial({
           r0.y,
           r0.x.mul(sS).add(r0.z.mul(cS)),
         );
-        const r2 = rotateAxis(r1, across, poseInitB.negate());
-        return rotateAxis(r2, mainAxis, poseInitA.negate());
+        const r2 = rotateAxis(r1, across, uPoseB.negate());
+        return rotateAxis(r2, mainAxis, uPoseA.negate());
       };
     } else {
       const initA = seedHash.mul(float(6.2831853)).toVar();
@@ -145,24 +146,23 @@ export function createRockMaterial({
     const coreKey = normalize(worldCenter.negate().add(vec3(0.0, 45.0, 0.0)));
     const worldView = normalize(cameraPosition.sub(worldPos)).toVar();
 
-    // Rotate light and view into cube space for shadow marches and triplanar slopes.
+    // Rotate light and view into rock space for shadow marches and triplanar slopes.
     const invGal = (v) => vec3(v.x.mul(cosA).add(v.z.mul(sinA)), v.y, v.x.negate().mul(sinA).add(v.z.mul(cosA)));
     const toRockSpace = (v) => toRockSpaceBase(invGal(v));
 
     const rockPoint = positionLocal.toVar();
     vRockPoint.assign(rockPoint.xyz);
-    vRockNormal.assign(normalize(surfaceAttr.xyz.div(shapeScale)));
+    vRockNormal.assign(normalize(surfaceAttr.xyz));
     vRockLightDir.assign(normalize(toRockSpace(coreKey)));
     vRockViewDir.assign(normalize(toRockSpace(worldView)));
     vCavity.assign(surfaceAttr.w);
     vTint.assign(tint);
-    vFade.assign(fade);
+    vFade.assign(aFadeSeed.xy);
     vSurfDist.assign(length(cameraPosition.sub(worldPos)));
 
-    const avgShapeScale = shapeScale.x.add(shapeScale.y).add(shapeScale.z).mul(float(0.3333));
-    const invRockScale = float(1.0).div(max(avgShapeScale, float(0.25)));
+    const invRockScale = float(1.0).div(max(rockScale, float(0.25)));
 
-    const gritSeed = fract(seedHash.add(float(archPhase)));
+    const gritSeed = fract(seedHash.add(uArchPhase));
     const skewUp = (r) => r.mul(float(1.65).sub(r.mul(float(0.65))));
     const gAngle = gritSeed.mul(float(6.2831853));
     const gScale = float(0.65).add(fract(gritSeed.mul(float(17.31))).mul(float(0.90)));
@@ -190,7 +190,7 @@ export function createRockMaterial({
     const ign = fract(float(52.9829189).mul(
       fract(float(0.06711056).mul(screenCoordinate.x)
         .add(float(0.00583715).mul(screenCoordinate.y)))));
-    If(vFade.lessThan(float(1.0)).and(ign.greaterThanEqual(vFade)), () => {
+    If(ign.lessThan(vFade.x).or(ign.greaterThanEqual(vFade.y)), () => {
       Discard();
     });
 
@@ -298,7 +298,7 @@ export function createRockMaterial({
     const fillN = clamp(dot(n, counterDir), float(0.0), float(1.0)).mul(float(0.095)).mul(ao);
     const floorAmt = mix(float(0.025), float(0.085), ao).mul(wrapDiff).add(fillN);
     const lit = smoothstep(float(0.03), float(0.76), dot(n, lightDir)).mul(float(1.0).sub(shadow.mul(float(0.92)))).mul(mix(float(0.42), float(1.0), ao));
-    // Keeps crater interiors legible without lifting dark shadows.
+    // View-facing fill, scaled by AO, keeps crater interiors legible.
     const bounce = ndotV.mul(float(0.048)).mul(ao);
     const ridgeLit = ridgeBase.mul(mix(float(0.22), float(1.35), lit));
     const shade = mix(floorAmt, float(1.36), lit).add(bounce).mul(mix(float(0.20), float(1.0), ao)).mul(microAO).add(ridgeLit);
@@ -311,9 +311,5 @@ export function createRockMaterial({
     return vec4(surfaceColor, float(1.0));
   })();
 
-  return {
-    material: mat,
-    uToVolume,
-    uShadowVol,
-  };
+  return mat;
 }

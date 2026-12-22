@@ -79,26 +79,30 @@ export async function createCompositor(renderer) {
   function render(scene, camera, bhScreenPos, lodFactor, markerScene, lensLod) {
     ensureRTs();
 
-    uBlackHolePosition.value.copy(bhScreenPos);
-    uDistortionStrength.value = lensLod ?? lodFactor;
+    /* facing: cosine of the angle between the view and the hole. Side-on, the hole's projection runs
+       off to infinity, and behind the camera it wraps back on-screen, so the lens fades out first. */
+    _camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate();
+    const facing = -_camFwd.dot(camera.position) / Math.max(camera.position.length(), 1e-6);
+    const sideOn = Math.abs(facing) < 0.02;
+    const fade = THREE.MathUtils.smoothstep(facing, 0.02, 0.12);
+    uDistortionStrength.value = (lensLod ?? lodFactor) * fade;
+    if (sideOn) uBlackHolePosition.value.set(0.5, 0.5);
+    else uBlackHolePosition.value.copy(bhScreenPos);
 
     /* Project the photon-ring radius to a screen-space (y-UV) radius so the lensing hugs the photon
        ring (not the disk's outer rim) and scales with distance. Clamped for the inside (Muse) case. */
     _camUp.setFromMatrixColumn(camera.matrixWorld, 1);
     _origin.set(0, 0, 0).project(camera);
     _edge.copy(_camUp).multiplyScalar(PHOTON_RING_RADIUS).project(camera);
-    uBHScreenRadius.value = Math.min(2.0, Math.max(0.02, Math.abs(_edge.y - _origin.y) * 0.5));
+    uBHScreenRadius.value = sideOn ? 0.02
+      : Math.min(2.0, Math.max(0.02, Math.abs(_edge.y - _origin.y) * 0.5));
     uAspect.value = renderer.domElement.width / renderer.domElement.height;
 
-    /* Inside the core: gate off (0 = lens everything). BH behind the camera: project()
-       wraps the origin back on-screen, so push the gate past the far plane instead. */
-    _camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate();
-    const bhBehind = _camFwd.dot(camera.position) > 0;
-    /* Gate one photon-ring radius IN FRONT of the hole: the depth occluder writes the centre's
+    /* Gate one photon-ring radius IN FRONT of the hole: the depth occluder writes the center's
        exact depth, so gating there is an equality test that strobes as the camera moves. */
     _gate.copy(camera.position).setLength(PHOTON_RING_RADIUS).project(camera);
-    uBHDepth.value = camera.position.lengthSq() < 64 ? 0
-      : bhBehind ? 2
+    uBHDepth.value = fade === 0 ? 2 // Past the far plane: lens nothing
+      : camera.position.lengthSq() < 64 ? 0 // Inside the core: lens everything
       : Math.min(1, Math.max(0, _gate.z));
 
     /* Pass 1: entire galaxy scene → spaceRT */

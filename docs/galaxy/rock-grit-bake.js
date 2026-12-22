@@ -1,6 +1,6 @@
 /* Toroidally tileable basalt and regolith texture baker (pure JS). */
 
-import { createRng } from './rock-field.js';
+import { createRng } from './rng.js';
 
 const wrapIdx = (i, n) => ((i % n) + n) % n;
 

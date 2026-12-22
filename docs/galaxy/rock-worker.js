@@ -3,7 +3,7 @@
 import { buildRock } from './rock-mesh.js';
 
 export function buildBatch(jobs) {
-  return jobs.map((job) => buildRock(job.spec, { grid: job.grid ?? 32, withShadow: Boolean(job.withShadow) }));
+  return jobs.map(({ spec, ...options }) => buildRock(spec, options));
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
@@ -12,7 +12,9 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     const rocks = buildBatch(jobs);
     const transfers = [];
     for (const rock of rocks) {
-      transfers.push(rock.positions.buffer, rock.surface.buffer, rock.index.buffer);
+      for (const mesh of rock.mid ? [rock, rock.mid] : [rock]) {
+        transfers.push(mesh.positions.buffer, mesh.surface.buffer, mesh.index.buffer);
+      }
       if (rock.shadow) transfers.push(rock.shadow.buffer);
     }
     self.postMessage({ id, rocks }, transfers);

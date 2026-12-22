@@ -1,22 +1,6 @@
-/* Mulberry32 PRNG and seed derivation. */
+/* Seeded asteroid distance fields. */
 
-export function createRng(seed) {
-  let s = seed | 0;
-  function next() {
-    s |= 0;
-    s = (s + 0x6D2B79F5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  }
-  function gauss() {
-    let u;
-    do { u = next(); } while (u === 0);
-    const v = next();
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-  }
-  return { next, gauss };
-}
+import { createRng } from './rng.js';
 
 export function deriveSeed(rootSeed, salt) {
   // XOR sees only the low 32 bits, so the high bits mix in separately.

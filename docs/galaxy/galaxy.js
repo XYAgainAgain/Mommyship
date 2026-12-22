@@ -162,7 +162,9 @@ async function init() {
   const adapterMaxTex = adapter?.limits.maxTextureDimension2D ?? 0;
   /* Asking for exactly what this adapter reports can't be refused; asking for nothing on
      8192 hardware keeps the default path untouched */
-  const requiredLimits = adapterMaxTex > 8192 ? { maxTextureDimension2D: adapterMaxTex } : undefined;
+  const requiredLimits = adapterMaxTex > 8192
+    ? { maxTextureDimension2D: adapterMaxTex, maxBufferSize: adapter.limits.maxBufferSize }
+    : undefined;
 
   const renderer = new WebGPURenderer({ antialias: true, requiredLimits, forceWebGL });
   /* All galaxy shaders are custom fragmentNode — bypass sRGB gamma encode to match
@@ -188,16 +190,18 @@ async function init() {
   const timer = new THREE.Timer();
   timer.connect(document);
 
-  /* 12k → 8k → 4k based on GPU max texture dimension. The WebGL2 fallback backend has no
+  /* 12k → 8k → 4k by GPU limits. The WebGL2 fallback backend has no
      device at all, so it answers from the live GL context instead. */
   const gl = renderer.backend?.gl;
   const maxTex = gl
     ? gl.getParameter(gl.MAX_TEXTURE_SIZE)
     : renderer.backend?.device?.limits?.maxTextureDimension2D ?? 8192;
+  /* Chrome on Linux uploads an image through one buffer, and an oversized one kills the device */
+  const fits12k = gl || (renderer.backend?.device?.limits?.maxBufferSize ?? 0) >= 12288 * 12288 * 4;
   /* ?lightmap=8k debug override — A/B the tier without a code edit */
   const tierParam = new URLSearchParams(location.search).get('lightmap');
   const tier = ['12k', '8k', '4k'].includes(tierParam) ? tierParam
-    : maxTex >= 16384 ? '12k' : maxTex >= 8192 ? '8k' : '4k';
+    : maxTex >= 16384 && fits12k ? '12k' : maxTex >= 8192 ? '8k' : '4k';
   const lightmapUrl = 'galaxy/textures/galaxy-lightmap-' + tier + '.webp';
   console.log('Galaxy renderer: ' + (gl ? 'WebGL2 fallback' : 'WebGPU') + ', maxTex ' + maxTex + ', lightmap ' + tier);
 
@@ -635,6 +639,7 @@ async function init() {
           cam.camera.position.x += wp.x - trackedLastPos.x;
           cam.camera.position.y += wp.y - trackedLastPos.y;
           cam.camera.position.z += wp.z - trackedLastPos.z;
+          cam.camera.updateMatrixWorld();
         }
         cam.controls.target.set(wp.x, wp.y, wp.z);
         trackedLastPos = { x: wp.x, y: wp.y, z: wp.z };

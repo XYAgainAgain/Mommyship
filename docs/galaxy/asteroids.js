@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { uniform, texture, float } from 'three/tsl';
-import { createRng } from './rng.js';
+import { createRng, hashString } from './rng.js';
 import {
   main as asteroidVert,
   uTime as asteroidUTime,
@@ -72,12 +72,6 @@ function noise3d(x, y, z) {
 
 function noise2d(x, y) { return noise3d(x, y, 0); }
 
-function hashString(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
-  return h >>> 0;
-}
-
 function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -108,12 +102,19 @@ const DRIFT_EASE_IN = 0.5;
 const DRIFT_EASE_OUT = 2.0;
 const DRIFT_REBUILD_INTERVAL = 30;
 const COLL_RESTITUTION = 0.65;
-const COLL_GRID_SIZE = 14;
+// Must exceed the widest pair contact, 2 × 4.0 × BIG_COLL_R.
+const COLL_GRID_SIZE = 4;
+// Half the neighborhood, so each pair of cells meets once.
+const COLL_NEIGHBORS = [[0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const COLL_MAX_PER_FRAME = 4;
 const MEGA_COLL_R = 0.47;
 const BIG_COLL_R = 0.39;
 const LIL_COLL_R = 0.29;
-const COLL_RADIUS_MAP = { mega: MEGA_COLL_R, big: BIG_COLL_R, lil: LIL_COLL_R };
+const COLL_RADIUS_MAP = { big: BIG_COLL_R, lil: LIL_COLL_R };
+const MEGA_CLEAR_R = 0.56;
+const STEER_REACH = 1.35;
+const STEER_INTERVAL = 12;
+const STEER_MIN_STEP = 0.02;
 const ANIM_REVERSE_CHANCE_LIGHT = 0.6;
 const ANIM_REVERSE_CHANCE_HEAVY = 0.3;
 const COLLISION_COOLDOWN = 5.0;
@@ -123,17 +124,10 @@ const SPLIT_MAX = 5;
 const LILGUY_SPARES = 200;
 const SHARD_MAX_AGE = 28.0;
 const SHARD_MAX_DIST = 130.0;
+const SHARD_SCATTER = 1.8;
+const SHARD_RESERVE = 25;
 
-export const ASTEROID_MASS_MODEL = {
-  lil: { density: 1.0, immovable: false },
-  big: { density: 2.5, immovable: false },
-  mega: { density: 12.0, immovable: true },
-};
-
-export function computeAsteroidMass(popKey, scale) {
-  const tier = ASTEROID_MASS_MODEL[popKey] || ASTEROID_MASS_MODEL.lil;
-  return tier.density * scale * scale * scale;
-}
+const ROCK_DENSITY = { big: 2.5, lil: 1.0 };
 
 export const QUALITY_TIERS = {
   cinema: { limit: 500, allowLil: true },
@@ -143,10 +137,16 @@ export const QUALITY_TIERS = {
   q3: { limit: 0, allowLil: false },
 };
 
-const BIG_PROMO_R = 115;
-const BIG_FULL_R = 85;
-const LIL_PROMO_R = 55;
-const LIL_FULL_R = 38;
+const PROMOTION = {
+  big: { promoR: 115, fullR: 85, sizeLo: 0.022, sizeHi: 0.052, weight: 1 },
+  lil: { promoR: 55, fullR: 38, sizeLo: 0.016, sizeHi: 0.038, weight: 1.15 },
+};
+const NEARBY_MARGIN = 10;
+const DRIFT_SLACK = 6; // Covers drift and steering between rebuilds
+const BELT_SPEED = 14; // World units per unit of rotation time at the outer edge
+// scale / distance × focal length: a big rock is about 70 and 100 px across at 1440p.
+const MID_BELOW = 0.12;
+const FULL_ABOVE = 0.17;
 const LIL_SPARE_PROMO_R = 85;
 const FADE_IN_RATE = 2.8;
 const FADE_OUT_RATE = 3.2;
@@ -348,39 +348,6 @@ function generateMegaPositions(count, rng, exclusionZones) {
   return { offsets, radii, tints, timeOffsets, placed };
 }
 
-function clearMegaOverlaps(offsets, radii, scales, placed, megaSpheres, targetRadiusFactor) {
-  if (!megaSpheres || megaSpheres.length === 0) return;
-  for (let i = 0; i < placed; i++) {
-    let x = offsets[i * 3];
-    let y = offsets[i * 3 + 1];
-    let z = offsets[i * 3 + 2];
-    const rockR = scales[i] * targetRadiusFactor;
-    let moved = false;
-    for (const m of megaSpheres) {
-      const dx = x - m.x;
-      const dy = y - m.y;
-      const dz = z - m.z;
-      const minDist = m.r + rockR + 1.2;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 >= minDist * minDist) continue;
-      const dist = Math.sqrt(d2);
-      const nx = dist > 1e-4 ? dx / dist : 1;
-      const ny = dist > 1e-4 ? dy / dist : 0;
-      const nz = dist > 1e-4 ? dz / dist : 0;
-      x = m.x + nx * minDist;
-      y = m.y + ny * minDist;
-      z = m.z + nz * minDist;
-      moved = true;
-    }
-    if (moved) {
-      offsets[i * 3] = x;
-      offsets[i * 3 + 1] = y;
-      offsets[i * 3 + 2] = z;
-      radii[i] = Math.hypot(x, z);
-    }
-  }
-}
-
 let sceneRef = null;
 let lightmapRef = null;
 let gritTexture = null;
@@ -395,11 +362,11 @@ let lilEntries = [];
 
 const populations = {};
 const activeSet = new Map();
-const deadSet = new Set();
 const spareIndices = [];
 const spareSet = new Set();
 let driftActive = false;
 let rebuildCounter = 0;
+let steerFrame = 0;
 
 let qualityTier = 'q0';
 let buildGen = 0;
@@ -407,14 +374,15 @@ let ready3D = false;
 let lastRotationTime = 0;
 let lastCameraPos = null;
 const lastCamFwd = new THREE.Vector3(0, 0, -1);
-let prevBigFades = new Map();
-let prevLilFades = new Map();
-let bigFadeState = new Map();
-let lilFadeState = new Map();
+let lastFocal = 1;
+let viewCos = 0;
+let viewSin = 1;
+let bigFades = new Map();
+let lilFades = new Map();
 let smoothedCutScore = 0;
 let lastLodMs = 0;
 
-function createPopData(cfg, rng, exclusionZones, megaMode, spareCount, archCount, megaSpheres, targetRadiusFactor) {
+function createPopData(cfg, rng, exclusionZones, megaMode, spareCount, archCount) {
   const { offsets, radii, tints, timeOffsets, placed } = megaMode
     ? generateMegaPositions(cfg.count, rng, exclusionZones)
     : generatePositions(cfg.count, rng, exclusionZones);
@@ -424,13 +392,9 @@ function createPopData(cfg, rng, exclusionZones, megaMode, spareCount, archCount
   for (let i = 0; i < placed; i++) {
     scaleArr[i] = cfg.sizeMin + (cfg.sizeMax - cfg.sizeMin) * rng.next();
   }
-  if (!megaMode && megaSpheres) {
-    clearMegaOverlaps(offsets, radii, scaleArr, placed, megaSpheres, targetRadiusFactor);
-  }
 
   const offsetScaleArr = new Float32Array(total * 4);
   const animParamsArr = new Float32Array(total * 4);
-  const fadeArr = new Float32Array(total);
   const angSpeedArr = new Float32Array(total);
   for (let i = 0; i < placed; i++) {
     offsetScaleArr[i * 4] = offsets[i * 3];
@@ -451,28 +415,25 @@ function createPopData(cfg, rng, exclusionZones, megaMode, spareCount, archCount
     angSpeedArr[i] = asteroidAngularSpeed(160);
   }
 
-  // Uniform scale keeps every 3D rock aligned with its baked archetype impostor.
   const archetypeIdx = new Uint8Array(total);
-  const stretchArr = new Float32Array(total * 3);
   const seedHashArr = new Float32Array(total);
   const varRng = createRng((typeof cfg.seed === 'number' ? cfg.seed : hashString(cfg.seed)) ^ 0x51A7C31B);
   for (let i = 0; i < total; i++) {
     archetypeIdx[i] = megaMode ? i % archCount : Math.floor(varRng.next() * archCount);
-    stretchArr[i * 3] = 1.0;
-    stretchArr[i * 3 + 1] = 1.0;
-    stretchArr[i * 3 + 2] = 1.0;
     seedHashArr[i] = varRng.next();
   }
 
   return {
     count: placed,
+    homes: offsets,
+    steeredBy: new Uint8Array(placed),
     scales: scaleArr,
     offsetScaleAttr: new THREE.InstancedBufferAttribute(offsetScaleArr, 4),
     animParamsAttr: new THREE.InstancedBufferAttribute(animParamsArr, 4),
-    fadeAttr: new THREE.InstancedBufferAttribute(fadeArr, 1),
+    detail: new Float32Array(total),
+    nearby: { rocks: [], from: new THREE.Vector3(Infinity, 0, 0), time: 0 },
     angSpeedArr,
     archetypeIdx,
-    stretchArr,
     seedHashArr,
     spareStart: placed,
     spareCount: spareCount || 0,
@@ -498,7 +459,6 @@ function createAsteroidQuadGroups(pop, { prefix, archCount, quadSize, fps, light
   const entries = [];
   const srcOS = pop.offsetScaleAttr.array;
   const srcAP = pop.animParamsAttr.array;
-  const srcFade = pop.fadeAttr.array;
 
   for (let m = 0; m < archCount; m++) {
     const count = counts[m];
@@ -565,7 +525,6 @@ function createAsteroidQuadGroups(pop, { prefix, archCount, quadSize, fps, light
     apDst[s * 4 + 1] = srcAP[i * 4 + 1];
     apDst[s * 4 + 2] = srcAP[i * 4 + 2];
     apDst[s * 4 + 3] = srcAP[i * 4 + 3];
-    e.fadeAttr.array[s] = srcFade[i];
   }
 
   pop.quadEntries = entries;
@@ -598,67 +557,54 @@ function createShadowTexture(data, side) {
   return tex;
 }
 
-function createRockInstancedEntry(rock, maxInstances, {
-  spinRate, grainDistFar, grainDistNear, withShadow, hashSeed, targetMeanRadius,
-  gritBaseFreq, impostorTumble, poseSeed,
-}) {
-  const instGeo = new THREE.InstancedBufferGeometry();
-  instGeo.setAttribute('position', new THREE.BufferAttribute(rock.positions, 3));
-  instGeo.setAttribute('surface', new THREE.BufferAttribute(rock.surface, 4));
-  instGeo.setIndex(new THREE.BufferAttribute(rock.index, 1));
+function createRockLod({ positions, surface, index }, material, maxInstances) {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('surface', new THREE.BufferAttribute(surface, 4));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  geometry.instanceCount = 0;
 
-  const offsetScaleAttr = new THREE.InstancedBufferAttribute(new Float32Array(maxInstances * 4), 4);
-  const shapeScaleAttr = new THREE.InstancedBufferAttribute(new Float32Array(maxInstances * 4), 4);
-  const spinParamsAttr = new THREE.InstancedBufferAttribute(new Float32Array(maxInstances * 4), 4);
-  const tumbleAttr = new THREE.InstancedBufferAttribute(new Float32Array(maxInstances * 4), 4);
-  offsetScaleAttr.setUsage(THREE.DynamicDrawUsage);
-  shapeScaleAttr.setUsage(THREE.DynamicDrawUsage);
-  spinParamsAttr.setUsage(THREE.DynamicDrawUsage);
-  tumbleAttr.setUsage(THREE.DynamicDrawUsage);
+  const instanced = (name, size) => {
+    const attr = new THREE.InstancedBufferAttribute(new Float32Array(maxInstances * size), size);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute(name, attr);
+    return attr;
+  };
+  const attrs = [instanced('aOffsetScale', 4), instanced('aFadeSeed', 3), instanced('aSpinParams', 4)];
 
-  instGeo.setAttribute('aOffsetScale', offsetScaleAttr);
-  instGeo.setAttribute('aShapeScale', shapeScaleAttr);
-  instGeo.setAttribute('aSpinParams', spinParamsAttr);
-  instGeo.setAttribute('aTumble', tumbleAttr);
-  instGeo.instanceCount = 0;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  return { mesh, geometry, attrs, maxInstances, count: 0 };
+}
 
-  const shadowTexture = withShadow && rock.shadow ? createShadowTexture(rock.shadow, rock.shadowSide) : null;
-  const { material } = createRockMaterial({
+function createRockEntry(rock, maxInstances, targetMeanRadius, look) {
+  const shadowTexture = rock.shadow ? createShadowTexture(rock.shadow, rock.shadowSide) : null;
+  const material = createRockMaterial({
+    ...look,
     lightmap: lightmapRef,
     gritTexture,
-    gritBaseFreq,
-    spinRate,
-    grainDistFar,
-    grainDistNear,
     withShadow: Boolean(shadowTexture),
     shadowTexture,
     shadowSide: rock.shadowSide || 1,
-    hashSeed,
-    impostorTumble,
-    poseSeed,
-  });
-
-  const mesh = new THREE.Mesh(instGeo, material);
-  mesh.frustumCulled = false;
-  mesh.visible = false;
-
-  const meanRadius = rock.meanRadius || (rock.reach * 0.72);
-  const sizeScale = Math.min(targetMeanRadius / meanRadius, rock.fit * 1.65);
-
-  return {
-    mesh, instGeo, material, shadowTexture,
-    offsetScaleAttr, shapeScaleAttr, spinParamsAttr, tumbleAttr,
-    maxInstances,
-    sizeScale,
     axis: rock.axis,
-    count: 0,
+  });
+  const lods = [createRockLod(rock, material, maxInstances)];
+  if (rock.mid) lods.push(createRockLod(rock.mid, material, maxInstances));
+  return {
+    material,
+    shadowTexture,
+    lods,
+    sizeScale: Math.min(targetMeanRadius / rock.meanRadius, rock.fit * 1.65),
   };
 }
 
 function disposeGroupEntries(group, entries) {
   for (const e of entries) {
-    if (group) group.remove(e.mesh);
-    e.instGeo.dispose();
+    for (const lod of e.lods) {
+      if (group) group.remove(lod.mesh);
+      lod.geometry.dispose();
+    }
     e.material.dispose();
     if (e.shadowTexture) e.shadowTexture.dispose();
   }
@@ -694,78 +640,61 @@ async function runWorkerJobs(jobs, reqId) {
   }
 }
 
-async function buildAll3D(bigGrid) {
-  if (!sceneRef || !lightmapRef) return;
+async function buildAll3D() {
   const myGen = ++buildGen;
-  const jobs = [];
-  for (const seed of MEGA_SEEDS) {
-    jobs.push({ spec: { seed, ...MEGA_SPEC }, grid: 64, withShadow: true, tier: 'mega', seed });
-  }
-  for (const seed of BIG_SEEDS) {
-    jobs.push({ spec: { seed, ...CRAGGY_SPEC }, grid: bigGrid, withShadow: false, tier: 'big', seed });
-  }
-  for (const seed of LIL_SEEDS) {
-    jobs.push({ spec: { seed, ...CRAGGY_SPEC }, grid: 24, lowPoly: false, withShadow: false, tier: 'lil', seed });
-  }
+  const jobs = [
+    ...MEGA_SEEDS.map((seed) => ({ spec: { seed, ...MEGA_SPEC }, grid: 64, withShadow: true })),
+    ...BIG_SEEDS.map((seed) => ({ spec: { seed, ...CRAGGY_SPEC }, grid: 48, withMid: true })),
+    ...LIL_SEEDS.map((seed) => ({ spec: { seed, ...CRAGGY_SPEC }, grid: 24 })),
+  ];
 
   try {
     const { reqId, rocks } = await runWorkerJobs(jobs, myGen);
     if (reqId !== buildGen || !megaGroup || !bigGroup || !lilGroup) return;
 
     let cursor = 0;
-    disposeGroupEntries(megaGroup, megaEntries);
-    for (let i = 0; i < MEGA_SEEDS.length; i++) {
-      const entry = createRockInstancedEntry(rocks[cursor++], 1, {
-        spinRate: 0.22,
-        grainDistFar: 130.0,
-        grainDistNear: 26.0,
-        withShadow: true,
-        hashSeed: MEGA_SEEDS[i] * 7919,
-        targetMeanRadius: MEGA_MEAN_TARGET,
-        gritBaseFreq: 3.4 + (i % 3) * 0.42,
-        impostorTumble: false,
-        poseSeed: 0,
+    const fill = (group, entries, seeds, maxInstances, targetMeanRadius, lookOf) => {
+      seeds.forEach((seed, i) => {
+        const entry = createRockEntry(rocks[cursor++], maxInstances, targetMeanRadius, lookOf(seed, i));
+        for (const lod of entry.lods) group.add(lod.mesh);
+        entries.push(entry);
       });
-      megaGroup.add(entry.mesh);
-      megaEntries.push(entry);
-    }
+    };
+    fill(megaGroup, megaEntries, MEGA_SEEDS, 1, MEGA_MEAN_TARGET, (seed, i) => ({
+      spinRate: 0.22,
+      grainDistFar: 130.0,
+      grainDistNear: 26.0,
+      hashSeed: seed * 7919,
+      gritBaseFreq: 3.4 + (i % 3) * 0.42,
+    }));
+    fill(bigGroup, bigEntries, BIG_SEEDS, MAX_CAP_BIG, BIG_MEAN_TARGET, (seed, i) => ({
+      spinRate: (BIG_QUAD_FPS * Math.PI * 2) / QUAD_ATLAS.totalFrames,
+      grainDistFar: 85.0,
+      grainDistNear: 18.0,
+      hashSeed: seed * 3571,
+      gritBaseFreq: 2.3 + ((i * 3) % 8) * 0.13,
+      impostorTumble: true,
+      poseSeed: (seed * 0.6180339887) % 1,
+    }));
+    fill(lilGroup, lilEntries, LIL_SEEDS, MAX_CAP_LIL, LIL_MEAN_TARGET, (seed, i) => ({
+      spinRate: (LIL_QUAD_FPS * Math.PI * 2) / QUAD_ATLAS.totalFrames,
+      grainDistFar: 44.0,
+      grainDistNear: 10.0,
+      hashSeed: seed * 1237,
+      gritBaseFreq: 1.9 + i * 0.20,
+      impostorTumble: true,
+      poseSeed: (seed * 0.6180339887) % 1,
+    }));
 
-    disposeGroupEntries(bigGroup, bigEntries);
-    for (let i = 0; i < BIG_SEEDS.length; i++) {
-      const entry = createRockInstancedEntry(rocks[cursor++], MAX_CAP_BIG, {
-        spinRate: (BIG_QUAD_FPS * Math.PI * 2) / QUAD_ATLAS.totalFrames,
-        grainDistFar: 85.0,
-        grainDistNear: 18.0,
-        withShadow: false,
-        hashSeed: BIG_SEEDS[i] * 3571,
-        targetMeanRadius: BIG_MEAN_TARGET,
-        gritBaseFreq: 2.3 + ((i * 3) % 8) * 0.13,
-        impostorTumble: true,
-        poseSeed: (BIG_SEEDS[i] * 0.6180339887) % 1,
-      });
-      bigGroup.add(entry.mesh);
-      bigEntries.push(entry);
+    ready3D = true;
+    refresh3DPromotion(lastCameraPos, lastRotationTime);
+    // One instance per mesh lets the warm-up frames compile its pipeline; the next update resets the counts.
+    for (const { lods } of [...megaEntries, ...bigEntries, ...lilEntries]) {
+      for (const lod of lods) {
+        lod.geometry.instanceCount = 1;
+        lod.mesh.visible = true;
+      }
     }
-
-    disposeGroupEntries(lilGroup, lilEntries);
-    for (let i = 0; i < LIL_SEEDS.length; i++) {
-      const entry = createRockInstancedEntry(rocks[cursor++], MAX_CAP_LIL, {
-        spinRate: (LIL_QUAD_FPS * Math.PI * 2) / QUAD_ATLAS.totalFrames,
-        grainDistFar: 44.0,
-        grainDistNear: 10.0,
-        withShadow: false,
-        hashSeed: LIL_SEEDS[i] * 1237,
-        targetMeanRadius: LIL_MEAN_TARGET,
-        gritBaseFreq: 1.9 + i * 0.20,
-        impostorTumble: true,
-        poseSeed: (LIL_SEEDS[i] * 0.6180339887) % 1,
-      });
-      lilGroup.add(entry.mesh);
-      lilEntries.push(entry);
-    }
-
-    ready3D = megaEntries.length === MEGA_SEEDS.length && bigEntries.length === BIG_SEEDS.length;
-    if (ready3D) refresh3DPromotion(lastCameraPos, lastRotationTime);
   } catch (err) {
     if (myGen !== buildGen) return;
     console.error('Failed building 3D asteroids:', err);
@@ -775,14 +704,12 @@ async function buildAll3D(bigGrid) {
 export async function init(scene, data, lightmap) {
   spareIndices.length = 0;
   activeSet.clear();
-  deadSet.clear();
   spareSet.clear();
-  prevBigFades.clear();
-  prevLilFades.clear();
-  bigFadeState.clear();
-  lilFadeState.clear();
+  bigFades.clear();
+  lilFades.clear();
   driftActive = false;
   rebuildCounter = 0;
+  steerFrame = 0;
   smoothedCutScore = 0;
   lastLodMs = 0;
   ready3D = false;
@@ -793,27 +720,16 @@ export async function init(scene, data, lightmap) {
   initPerlin(42069);
   const exclusionZones = buildExclusionZones(data);
 
-  // Build Megas first so BigBoi and LilGuy spawns clear Mega spheres.
   const megaRng = createRng(hashString(MEGA.seed));
   const mega = createPopData(MEGA, megaRng, exclusionZones, true, 0, MEGA_SEEDS.length);
   populations.mega = mega;
 
-  const megaSpheres = [];
-  for (let i = 0; i < mega.count; i++) {
-    megaSpheres.push({
-      x: mega.offsetScaleAttr.getX(i),
-      y: mega.offsetScaleAttr.getY(i),
-      z: mega.offsetScaleAttr.getZ(i),
-      r: mega.scales[i] * 0.56,
-    });
-  }
-
   const bigRng = createRng(hashString(BIGBOI.seed));
-  const big = createPopData(BIGBOI, bigRng, exclusionZones, false, 0, BIG_SEEDS.length, megaSpheres, BIG_COLL_R);
+  const big = createPopData(BIGBOI, bigRng, exclusionZones, false, 0, BIG_SEEDS.length);
   populations.big = big;
 
   const lilRng = createRng(LILGUY.seed);
-  const lil = createPopData(LILGUY, lilRng, exclusionZones, false, LILGUY_SPARES, LIL_SEEDS.length, megaSpheres, LIL_COLL_R);
+  const lil = createPopData(LILGUY, lilRng, exclusionZones, false, LILGUY_SPARES, LIL_SEEDS.length);
   populations.lil = lil;
   for (let i = lil.spareStart; i < lil.spareStart + lil.spareCount; i++) spareIndices.push(i);
 
@@ -832,6 +748,7 @@ export async function init(scene, data, lightmap) {
     lightmap,
   });
   scene.add(bigQuadGroup, lilQuadGroup);
+  for (let m = 0; m < mega.count; m++) steerAroundMega(m, 0);
 
   megaGroup = new THREE.Group();
   bigGroup = new THREE.Group();
@@ -840,19 +757,23 @@ export async function init(scene, data, lightmap) {
 
   if (gritTexture) gritTexture.dispose();
   gritTexture = createRockGritTexture(THREE, 512, 69420);
-  await buildAll3D(48);
+  await buildAll3D();
 }
 
-function getWorldXZ(pop, index, rotationTime) {
-  const os = pop.offsetScaleAttr;
-  const ap = pop.animParamsAttr;
-  const cx = os.getX(index);
-  const cz = os.getZ(index);
-  const speed = pop.angSpeedArr ? pop.angSpeedArr[index] : asteroidAngularSpeed(ap.getY(index));
-  const angle = rotationTime * speed;
+const worldPos = { x: 0, y: 0, z: 0 };
+
+// Returns one shared object, overwritten by the next call.
+function worldOf(pop, index, rotationTime) {
+  const os = pop.offsetScaleAttr.array;
+  const cx = os[index * 4];
+  const cz = os[index * 4 + 2];
+  const angle = rotationTime * pop.angSpeedArr[index];
   const cosA = Math.cos(angle);
   const sinA = Math.sin(angle);
-  return [cx * cosA - cz * sinA, os.getY(index), cx * sinA + cz * cosA];
+  worldPos.x = cx * cosA - cz * sinA;
+  worldPos.y = os[index * 4 + 1];
+  worldPos.z = cx * sinA + cz * cosA;
+  return worldPos;
 }
 
 function getCandidates(popKey, camX, camZ, rotationTime) {
@@ -860,11 +781,9 @@ function getCandidates(popKey, camX, camZ, rotationTime) {
   const r2 = DRIFT_ACTIVATION_R * DRIFT_ACTIVATION_R;
   const candidates = [];
   for (let i = 0; i < pop.count; i++) {
-    if (popKey === 'big' && deadSet.has(i)) continue;
-    const [wx, , wz] = getWorldXZ(pop, i, rotationTime);
-    const dx = wx - camX;
-    const dz = wz - camZ;
-    const d2 = dx * dx + dz * dz;
+    if (pop.scales[i] === 0) continue;
+    const { x, z } = worldOf(pop, i, rotationTime);
+    const d2 = (x - camX) ** 2 + (z - camZ) ** 2;
     if (d2 < r2) candidates.push({ pop: popKey, index: i, distSq: d2 });
   }
   return candidates;
@@ -889,9 +808,8 @@ function ensureActiveRec(popKey, index, now) {
     vx: Math.cos(angle) * speed,
     vy: (rng.next() - 0.5) * 0.6 * speed,
     vz: Math.sin(angle) * speed,
-    radius: scale * (COLL_RADIUS_MAP[popKey] || LIL_COLL_R),
-    mass: computeAsteroidMass(popKey, scale),
-    immovable: Boolean(ASTEROID_MASS_MODEL[popKey]?.immovable),
+    radius: scale * COLL_RADIUS_MAP[popKey],
+    mass: ROCK_DENSITY[popKey] * scale ** 3,
     activationTime: now,
     lastCollisionTime: 0,
     easeComplete: false,
@@ -905,15 +823,10 @@ function ensureActiveRec(popKey, index, now) {
 
 function rebuildActiveSet(camX, camZ, now, rotationTime) {
   const candidates = [
-    ...getCandidates('mega', camX, camZ, rotationTime),
     ...getCandidates('big', camX, camZ, rotationTime),
     ...getCandidates('lil', camX, camZ, rotationTime),
   ];
-  candidates.sort((a, b) => {
-    if (a.pop === 'mega' && b.pop !== 'mega') return -1;
-    if (b.pop === 'mega' && a.pop !== 'mega') return 1;
-    return a.distSq - b.distSq;
-  });
+  candidates.sort((a, b) => a.distSq - b.distSq);
 
   const desired = new Set();
   for (const c of candidates.slice(0, DRIFT_MAX_ACTIVE)) {
@@ -931,25 +844,90 @@ function rebuildActiveSet(camX, camZ, now, rotationTime) {
   }
 }
 
-function returnSpareShard(idx) {
-  const pop = populations.lil;
-  if (pop) {
-    pop.offsetScaleAttr.setW(idx, 0);
-    pop.offsetScaleAttr.needsUpdate = true;
-    pop.fadeAttr.setX(idx, 0);
-    pop.fadeAttr.needsUpdate = true;
-    pop.scales[idx] = 0;
-    if (pop.quadEntries) {
-      const qe = pop.quadEntries[pop.quadMeshIdx[idx]];
-      const qs = pop.quadSlot[idx];
-      qe.offsetScaleAttr.setW(qs, 0);
-      qe.offsetScaleAttr.needsUpdate = true;
-      qe.fadeAttr.setX(qs, 0);
-      qe.fadeAttr.needsUpdate = true;
+function writePosition(pop, idx, x, y, z) {
+  pop.offsetScaleAttr.setXYZ(idx, x, y, z);
+  const qe = pop.quadEntries[pop.quadMeshIdx[idx]];
+  qe.offsetScaleAttr.setXYZ(pop.quadSlot[idx], x, y, z);
+  qe.offsetScaleAttr.needsUpdate = true;
+}
+
+function moveHome(popKey, idx, x, y, z) {
+  const rec = activeSet.get(popKey + '-' + idx);
+  if (rec) {
+    rec.origX = x;
+    rec.origY = y;
+    rec.origZ = z;
+    return;
+  }
+  const pop = populations[popKey];
+  const os = pop.offsetScaleAttr;
+  const step = Math.abs(os.getX(idx) - x) + Math.abs(os.getY(idx) - y) + Math.abs(os.getZ(idx) - z);
+  if (step > STEER_MIN_STEP) writePosition(pop, idx, x, y, z);
+}
+
+// Inner radii orbit faster, so rocks slip past the Megas over time. Homes near one bend around its hull.
+function steerAroundMega(m, rotationTime) {
+  const mega = populations.mega;
+  const mx = mega.offsetScaleAttr.getX(m);
+  const my = mega.offsetScaleAttr.getY(m);
+  const mz = mega.offsetScaleAttr.getZ(m);
+  const orbitR = Math.hypot(mx, mz);
+  for (const popKey of ['big', 'lil']) {
+    const pop = populations[popKey];
+    const { homes, steeredBy, scales, angSpeedArr } = pop;
+    for (let i = 0; i < pop.count; i++) {
+      if (scales[i] === 0) continue;
+      const x = homes[i * 3];
+      const y = homes[i * 3 + 1];
+      const z = homes[i * 3 + 2];
+      const clear = mega.scales[m] * MEGA_CLEAR_R + scales[i] * COLL_RADIUS_MAP[popKey];
+      const reach = clear * STEER_REACH;
+      let dist = Infinity;
+      if (Math.abs(pop.animParamsAttr.getY(i) - orbitR) < reach && Math.abs(y - my) < reach) {
+        const turn = rotationTime * (mega.angSpeedArr[m] - angSpeedArr[i]);
+        const cosT = Math.cos(turn);
+        const sinT = Math.sin(turn);
+        const cx = mx * cosT - mz * sinT;
+        const cz = mx * sinT + mz * cosT;
+        dist = Math.max(1e-3, Math.hypot(x - cx, y - my, z - cz));
+        if (dist < reach) {
+          const push = (clear + dist * (1 - clear / reach)) / dist;
+          steeredBy[i] = m + 1;
+          moveHome(popKey, i, cx + (x - cx) * push, my + (y - my) * push, cz + (z - cz) * push);
+        }
+      }
+      if (dist >= reach && steeredBy[i] === m + 1) {
+        steeredBy[i] = 0;
+        moveHome(popKey, i, x, y, z);
+      }
     }
   }
-  prevLilFades.delete(idx);
-  lilFadeState.delete(idx);
+}
+
+function setShardScale(idx, scale) {
+  const pop = populations.lil;
+  pop.offsetScaleAttr.setW(idx, scale);
+  pop.quadEntries[pop.quadMeshIdx[idx]].offsetScaleAttr.setW(pop.quadSlot[idx], scale);
+}
+
+function retireOldestShards(count, now) {
+  const live = [...activeSet.values()].filter((r) => r.isSpare && !r.deactivating);
+  live.sort((a, b) => a.spawnTime - b.spawnTime);
+  for (const rec of live.slice(0, count)) {
+    rec.deactivating = true;
+    rec.deactivationTime = now;
+  }
+}
+
+function returnSpareShard(idx) {
+  const pop = populations.lil;
+  const qe = pop.quadEntries[pop.quadMeshIdx[idx]];
+  setShardScale(idx, 0);
+  pop.scales[idx] = 0;
+  qe.offsetScaleAttr.needsUpdate = true;
+  qe.fadeAttr.setX(pop.quadSlot[idx], 0);
+  qe.fadeAttr.needsUpdate = true;
+  lilFades.delete(idx);
   spareSet.delete(idx);
   activeSet.delete('lil-' + idx);
   spareIndices.push(idx);
@@ -985,9 +963,15 @@ function stepDrift(delta, now, rotationTime) {
       }
     }
 
-    if (rec.deactivating) {
-      const t = Math.min(1, (now - rec.deactivationTime) / DRIFT_EASE_OUT);
-      const e = Math.min(1, easeOutQuad(t) * delta * 3);
+    const retire = rec.deactivating ? Math.min(1, (now - rec.deactivationTime) / DRIFT_EASE_OUT) : 0;
+    if (retire > 0 && rec.isSpare) setShardScale(rec.index, rec.scale * (1 - easeInQuad(retire)));
+    if (retire >= 1 && rec.isSpare) {
+      keysToRemove.push(key);
+      continue;
+    }
+
+    if (rec.deactivating && !rec.isSpare) {
+      const e = Math.min(1, easeOutQuad(retire) * delta * 3);
       rec.x += (rec.origX - rec.x) * e;
       rec.y += (rec.origY - rec.y) * e;
       rec.z += (rec.origZ - rec.z) * e;
@@ -997,14 +981,14 @@ function stepDrift(delta, now, rotationTime) {
       const dx = rec.x - rec.origX;
       const dy = rec.y - rec.origY;
       const dz = rec.z - rec.origZ;
-      if (t >= 1 || (!rec.isSpare && (dx * dx + dy * dy + dz * dz) < 0.001)) {
+      if (retire >= 1 || dx * dx + dy * dy + dz * dz < 0.001) {
         rec.x = rec.origX;
         rec.y = rec.origY;
         rec.z = rec.origZ;
         keysToRemove.push(key);
         continue;
       }
-    } else if (!rec.immovable) {
+    } else {
       const springK = DRIFT_RESTORE_K * delta * 60;
       rec.vx -= (rec.x - rec.origX) * springK;
       rec.vy -= (rec.y - rec.origY) * springK;
@@ -1043,14 +1027,7 @@ function stepDrift(delta, now, rotationTime) {
     if (rec.isSpare) {
       returnSpareShard(rec.index);
     } else {
-      const pop = populations[rec.pop];
-      pop.offsetScaleAttr.setXYZ(rec.index, rec.origX, rec.origY, rec.origZ);
-      pop.offsetScaleAttr.needsUpdate = true;
-      if (pop.quadEntries) {
-        const qe = pop.quadEntries[pop.quadMeshIdx[rec.index]];
-        qe.offsetScaleAttr.setXYZ(pop.quadSlot[rec.index], rec.origX, rec.origY, rec.origZ);
-        qe.offsetScaleAttr.needsUpdate = true;
-      }
+      writePosition(populations[rec.pop], rec.index, rec.origX, rec.origY, rec.origZ);
       activeSet.delete(key);
     }
   }
@@ -1073,20 +1050,16 @@ function splitBigBoi(rec, now) {
   const available = Math.min(count, spareIndices.length);
   if (available === 0) return false;
 
+  if (spareIndices.length - available < SHARD_RESERVE) retireOldestShards(SPLIT_MAX, now);
+
   const bigPop = populations.big;
   bigPop.offsetScaleAttr.setW(rec.index, 0);
-  bigPop.offsetScaleAttr.needsUpdate = true;
-  if (bigPop.quadEntries) {
-    const be = bigPop.quadEntries[bigPop.quadMeshIdx[rec.index]];
-    be.offsetScaleAttr.setW(bigPop.quadSlot[rec.index], 0);
-    be.offsetScaleAttr.needsUpdate = true;
-  }
+  const be = bigPop.quadEntries[bigPop.quadMeshIdx[rec.index]];
+  be.offsetScaleAttr.setW(bigPop.quadSlot[rec.index], 0);
+  be.offsetScaleAttr.needsUpdate = true;
   bigPop.scales[rec.index] = 0;
-  bigFadeState.delete(rec.index);
-  deadSet.add(rec.index);
 
   const pop = populations.lil;
-  const touchedLilQuads = new Set();
   for (let i = 0; i < available; i++) {
     const si = spareIndices.pop();
     const angle = (i / available) * Math.PI * 2 + Math.random() * 0.5;
@@ -1104,30 +1077,27 @@ function splitBigBoi(rec, now) {
     ap.setZ(si, 0.7 + Math.random() * 0.3);
     ap.setW(si, Math.random() < 0.5 ? -1.0 : 1.0);
     pop.angSpeedArr[si] = asteroidAngularSpeed(rec.origR || 160);
-    pop.fadeAttr.setX(si, 0);
-    prevLilFades.delete(si);
-    lilFadeState.delete(si);
-    if (pop.quadEntries) {
-      const qe = pop.quadEntries[pop.quadMeshIdx[si]];
-      const qs = pop.quadSlot[si];
-      qe.offsetScaleAttr.setXYZW(qs, fx, fy, fz, fragScale);
-      qe.animParamsAttr.setXYZW(qs, ap.getX(si), ap.getY(si), ap.getZ(si), ap.getW(si));
-      qe.fadeAttr.setX(qs, 0);
-      touchedLilQuads.add(qe);
-    }
+    const qe = pop.quadEntries[pop.quadMeshIdx[si]];
+    const qs = pop.quadSlot[si];
+    qe.offsetScaleAttr.setXYZW(qs, fx, fy, fz, fragScale);
+    qe.offsetScaleAttr.needsUpdate = true;
+    qe.animParamsAttr.setXYZW(qs, ap.getX(si), ap.getY(si), ap.getZ(si), ap.getW(si));
+    qe.animParamsAttr.needsUpdate = true;
     spareSet.add(si);
 
     activeSet.set('lil-' + si, {
       pop: 'lil', index: si,
-      origX: rec.x, origY: rec.y, origZ: rec.z,
+      origX: rec.x + (fx - rec.x) * SHARD_SCATTER,
+      origY: rec.y + (fy - rec.y) * SHARD_SCATTER,
+      origZ: rec.z + (fz - rec.z) * SHARD_SCATTER,
       origR: rec.origR || 160,
       x: fx, y: fy, z: fz,
       vx: Math.cos(angle) * speed * 1.4 + rec.vx * 0.5,
       vy: (Math.random() - 0.5) * speed * 0.6 + rec.vy * 0.5,
       vz: Math.sin(angle) * speed * 1.4 + rec.vz * 0.5,
       radius: fragScale * LIL_COLL_R,
-      mass: computeAsteroidMass('lil', fragScale),
-      immovable: false,
+      mass: ROCK_DENSITY.lil * fragScale ** 3,
+      scale: fragScale,
       activationTime: now,
       spawnTime: now,
       lastCollisionTime: 0,
@@ -1139,14 +1109,6 @@ function splitBigBoi(rec, now) {
     });
   }
 
-  pop.offsetScaleAttr.needsUpdate = true;
-  pop.animParamsAttr.needsUpdate = true;
-  pop.fadeAttr.needsUpdate = true;
-  for (const qe of touchedLilQuads) {
-    qe.offsetScaleAttr.needsUpdate = true;
-    qe.animParamsAttr.needsUpdate = true;
-    qe.fadeAttr.needsUpdate = true;
-  }
   return true;
 }
 
@@ -1157,14 +1119,19 @@ function flipAnimDir(popKey, index, rotationTime) {
   const newDir = -ap.getW(index);
   ap.setX(index, newOffset);
   ap.setW(index, newDir);
-  ap.needsUpdate = true;
-  if (pop.quadEntries) {
-    const qe = pop.quadEntries[pop.quadMeshIdx[index]];
-    const qs = pop.quadSlot[index];
-    qe.animParamsAttr.setX(qs, newOffset);
-    qe.animParamsAttr.setW(qs, newDir);
-    qe.animParamsAttr.needsUpdate = true;
-  }
+  const qe = pop.quadEntries[pop.quadMeshIdx[index]];
+  const qs = pop.quadSlot[index];
+  qe.animParamsAttr.setX(qs, newOffset);
+  qe.animParamsAttr.setW(qs, newDir);
+  qe.animParamsAttr.needsUpdate = true;
+}
+
+function turnRec(rec, cosT, sinT) {
+  const { x, z, vx, vz } = rec;
+  rec.x = x * cosT - z * sinT;
+  rec.z = x * sinT + z * cosT;
+  rec.vx = vx * cosT - vz * sinT;
+  rec.vz = vx * sinT + vz * cosT;
 }
 
 function resolveCollisions(now, rotationTime) {
@@ -1173,46 +1140,58 @@ function resolveCollisions(now, rotationTime) {
   const inv = 1 / COLL_GRID_SIZE;
   const megaPop = populations.mega;
 
-  // Uncapped Mega collision pass keeps drifting rocks outside landmark hulls.
-  if (megaPop) {
-    for (const [, rec] of activeSet) {
-      if (rec.immovable || rec.deactivating) continue;
-      for (let m = 0; m < megaPop.count; m++) {
-        const mx = megaPop.offsetScaleAttr.getX(m);
-        const my = megaPop.offsetScaleAttr.getY(m);
-        const mz = megaPop.offsetScaleAttr.getZ(m);
-        const megaR = megaPop.scales[m] * MEGA_COLL_R;
-        const ex = rec.x - mx;
-        const ey = rec.y - my;
-        const ez = rec.z - mz;
-        const minDist = rec.radius + megaR;
-        const distSq = ex * ex + ey * ey + ez * ez;
-        if (distSq >= minDist * minDist) continue;
-        const dist = Math.sqrt(distSq);
-        const nx = dist > 1e-4 ? ex / dist : 1;
-        const ny = dist > 1e-4 ? ey / dist : 0;
-        const nz = dist > 1e-4 ? ez / dist : 0;
-        const overlap = minDist - dist;
-        rec.x += nx * overlap;
-        rec.y += ny * overlap;
-        rec.z += nz * overlap;
-        const relVn = rec.vx * nx + rec.vy * ny + rec.vz * nz;
-        if (relVn < 0) {
-          rec.vx -= (1 + COLL_RESTITUTION) * relVn * nx;
-          rec.vy -= (1 + COLL_RESTITUTION) * relVn * ny;
-          rec.vz -= (1 + COLL_RESTITUTION) * relVn * nz;
-        }
-        if ((now - rec.lastCollisionTime) > COLLISION_COOLDOWN) {
-          rec.lastCollisionTime = now;
-          if (Math.random() < ANIM_REVERSE_CHANCE_LIGHT) flipAnimDir(rec.pop, rec.index, rotationTime);
-          if (rec.pop === 'big' && Math.random() < SPLIT_CHANCE) pendingSplits.push(rec);
-        }
+  // Rocks at different radii only line up as drawn once turned into one shared rotating frame.
+  const frameSpeed = asteroidAngularSpeed(Math.hypot(lastCameraPos.x, lastCameraPos.z));
+  for (const rec of activeSet.values()) {
+    const turn = rotationTime * (populations[rec.pop].angSpeedArr[rec.index] - frameSpeed);
+    rec.cosT = Math.cos(turn);
+    rec.sinT = Math.sin(turn);
+    turnRec(rec, rec.cosT, rec.sinT);
+  }
+
+  // Uncapped, so drifting rocks always stay outside the Mega hulls.
+  for (let m = 0; m < megaPop.count; m++) {
+    const turn = rotationTime * (megaPop.angSpeedArr[m] - frameSpeed);
+    const cosT = Math.cos(turn);
+    const sinT = Math.sin(turn);
+    const homeX = megaPop.offsetScaleAttr.getX(m);
+    const homeZ = megaPop.offsetScaleAttr.getZ(m);
+    const mx = homeX * cosT - homeZ * sinT;
+    const my = megaPop.offsetScaleAttr.getY(m);
+    const mz = homeX * sinT + homeZ * cosT;
+    const megaR = megaPop.scales[m] * MEGA_COLL_R;
+    for (const rec of activeSet.values()) {
+      if (rec.deactivating) continue;
+      const ex = rec.x - mx;
+      const ey = rec.y - my;
+      const ez = rec.z - mz;
+      const minDist = rec.radius + megaR;
+      const distSq = ex * ex + ey * ey + ez * ez;
+      if (distSq >= minDist * minDist) continue;
+      const dist = Math.sqrt(distSq);
+      const nx = dist > 1e-4 ? ex / dist : 1;
+      const ny = dist > 1e-4 ? ey / dist : 0;
+      const nz = dist > 1e-4 ? ez / dist : 0;
+      const overlap = minDist - dist;
+      rec.x += nx * overlap;
+      rec.y += ny * overlap;
+      rec.z += nz * overlap;
+      const relVn = rec.vx * nx + rec.vy * ny + rec.vz * nz;
+      if (relVn < 0) {
+        rec.vx -= (1 + COLL_RESTITUTION) * relVn * nx;
+        rec.vy -= (1 + COLL_RESTITUTION) * relVn * ny;
+        rec.vz -= (1 + COLL_RESTITUTION) * relVn * nz;
+      }
+      if ((now - rec.lastCollisionTime) > COLLISION_COOLDOWN) {
+        rec.lastCollisionTime = now;
+        if (Math.random() < ANIM_REVERSE_CHANCE_LIGHT) flipAnimDir(rec.pop, rec.index, rotationTime);
+        if (rec.pop === 'big' && Math.random() < SPLIT_CHANCE) pendingSplits.push(rec);
       }
     }
   }
 
   for (const [, rec] of activeSet) {
-    if (rec.immovable || rec.deactivating || !rec.easeComplete) continue;
+    if (rec.deactivating || !rec.easeComplete) continue;
     const cellKey = (Math.floor(rec.x * inv) << 16) | (Math.floor(rec.z * inv) & 0xFFFF);
     if (!grid.has(cellKey)) grid.set(cellKey, []);
     grid.get(cellKey).push(rec);
@@ -1221,79 +1200,68 @@ function resolveCollisions(now, rotationTime) {
   for (const [cellKey, cell] of grid) {
     const cx = cellKey >> 16;
     const cz = (cellKey << 16) >> 16;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const neighbor = grid.get(((cx + dx) << 16) | ((cz + dz) & 0xFFFF));
-        if (!neighbor) continue;
-        const isSelf = dx === 0 && dz === 0;
-        for (let i = 0; i < cell.length; i++) {
-          const a = cell[i];
-          if (a.collisionsThisFrame >= COLL_MAX_PER_FRAME) continue;
-          const jStart = isSelf ? i + 1 : 0;
-          for (let j = jStart; j < neighbor.length; j++) {
-            const b = neighbor[j];
-            if (b.collisionsThisFrame >= COLL_MAX_PER_FRAME) continue;
-            if (a.immovable && b.immovable) continue;
-            const ex = b.x - a.x;
-            const ey = b.y - a.y;
-            const ez = b.z - a.z;
-            const distSq = ex * ex + ey * ey + ez * ez;
-            const minDist = a.radius + b.radius;
-            if (distSq >= minDist * minDist || distSq < 0.0001) continue;
+    for (const [dx, dz] of COLL_NEIGHBORS) {
+      const neighbor = grid.get(((cx + dx) << 16) | ((cz + dz) & 0xFFFF));
+      if (!neighbor) continue;
+      const isSelf = dx === 0 && dz === 0;
+      for (let i = 0; i < cell.length; i++) {
+        const a = cell[i];
+        if (a.collisionsThisFrame >= COLL_MAX_PER_FRAME) continue;
+        const jStart = isSelf ? i + 1 : 0;
+        for (let j = jStart; j < neighbor.length; j++) {
+          const b = neighbor[j];
+          if (b.collisionsThisFrame >= COLL_MAX_PER_FRAME) continue;
+          const ex = b.x - a.x;
+          const ey = b.y - a.y;
+          const ez = b.z - a.z;
+          const distSq = ex * ex + ey * ey + ez * ez;
+          const minDist = a.radius + b.radius;
+          if (distSq >= minDist * minDist || distSq < 0.0001) continue;
 
-            const dist = Math.sqrt(distSq);
-            const nx = ex / dist;
-            const ny = ey / dist;
-            const nz = ez / dist;
-            const overlap = minDist - dist;
+          const dist = Math.sqrt(distSq);
+          const nx = ex / dist;
+          const ny = ey / dist;
+          const nz = ez / dist;
+          const overlap = minDist - dist;
 
-            if (a.immovable) {
-              b.x += nx * overlap; b.y += ny * overlap; b.z += nz * overlap;
-            } else if (b.immovable) {
-              a.x -= nx * overlap; a.y -= ny * overlap; a.z -= nz * overlap;
-            } else {
-              const total = a.mass + b.mass;
-              const aS = b.mass / total;
-              const bS = a.mass / total;
-              a.x -= nx * overlap * aS; a.y -= ny * overlap * aS; a.z -= nz * overlap * aS;
-              b.x += nx * overlap * bS; b.y += ny * overlap * bS; b.z += nz * overlap * bS;
-            }
+          const total = a.mass + b.mass;
+          const aS = b.mass / total;
+          const bS = a.mass / total;
+          a.x -= nx * overlap * aS; a.y -= ny * overlap * aS; a.z -= nz * overlap * aS;
+          b.x += nx * overlap * bS; b.y += ny * overlap * bS; b.z += nz * overlap * bS;
 
-            const relVn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny + (a.vz - b.vz) * nz;
-            if (relVn <= 0) { a.collisionsThisFrame++; b.collisionsThisFrame++; continue; }
+          const relVn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny + (a.vz - b.vz) * nz;
+          if (relVn <= 0) { a.collisionsThisFrame++; b.collisionsThisFrame++; continue; }
 
-            const invA = a.immovable ? 0 : 1 / a.mass;
-            const invB = b.immovable ? 0 : 1 / b.mass;
-            const impulse = relVn * (1 + COLL_RESTITUTION) / (invA + invB);
-            if (!a.immovable) {
-              a.vx -= impulse * invA * nx; a.vy -= impulse * invA * ny; a.vz -= impulse * invA * nz;
-            }
-            if (!b.immovable) {
-              b.vx += impulse * invB * nx; b.vy += impulse * invB * ny; b.vz += impulse * invB * nz;
-            }
-            a.collisionsThisFrame++;
-            b.collisionsThisFrame++;
+          const impulse = relVn * (1 + COLL_RESTITUTION) / (1 / a.mass + 1 / b.mass);
+          const kickA = impulse / a.mass;
+          const kickB = impulse / b.mass;
+          a.vx -= kickA * nx; a.vy -= kickA * ny; a.vz -= kickA * nz;
+          b.vx += kickB * nx; b.vy += kickB * ny; b.vz += kickB * nz;
+          a.collisionsThisFrame++;
+          b.collisionsThisFrame++;
 
-            const aReady = (now - a.lastCollisionTime) > COLLISION_COOLDOWN;
-            const bReady = (now - b.lastCollisionTime) > COLLISION_COOLDOWN;
-            if (!aReady && !bReady) continue;
-            if (aReady) a.lastCollisionTime = now;
-            if (bReady) b.lastCollisionTime = now;
+          const aReady = (now - a.lastCollisionTime) > COLLISION_COOLDOWN;
+          const bReady = (now - b.lastCollisionTime) > COLLISION_COOLDOWN;
+          if (!aReady && !bReady) continue;
+          if (aReady) a.lastCollisionTime = now;
+          if (bReady) b.lastCollisionTime = now;
 
-            const aLighter = a.mass <= b.mass;
-            if (aReady && !a.immovable && Math.random() < (aLighter ? ANIM_REVERSE_CHANCE_LIGHT : ANIM_REVERSE_CHANCE_HEAVY)) {
-              flipAnimDir(a.pop, a.index, rotationTime);
-            }
-            if (bReady && !b.immovable && Math.random() < (aLighter ? ANIM_REVERSE_CHANCE_HEAVY : ANIM_REVERSE_CHANCE_LIGHT)) {
-              flipAnimDir(b.pop, b.index, rotationTime);
-            }
-            if (a.pop === 'big' && aReady && Math.random() < SPLIT_CHANCE) pendingSplits.push(a);
-            if (b.pop === 'big' && bReady && Math.random() < SPLIT_CHANCE) pendingSplits.push(b);
+          const aLighter = a.mass <= b.mass;
+          if (aReady && Math.random() < (aLighter ? ANIM_REVERSE_CHANCE_LIGHT : ANIM_REVERSE_CHANCE_HEAVY)) {
+            flipAnimDir(a.pop, a.index, rotationTime);
           }
+          if (bReady && Math.random() < (aLighter ? ANIM_REVERSE_CHANCE_HEAVY : ANIM_REVERSE_CHANCE_LIGHT)) {
+            flipAnimDir(b.pop, b.index, rotationTime);
+          }
+          if (a.pop === 'big' && aReady && Math.random() < SPLIT_CHANCE) pendingSplits.push(a);
+          if (b.pop === 'big' && bReady && Math.random() < SPLIT_CHANCE) pendingSplits.push(b);
         }
       }
     }
   }
+
+  for (const rec of activeSet.values()) turnRec(rec, rec.cosT, -rec.sinT);
 
   for (const rec of pendingSplits) {
     const key = 'big-' + rec.index;
@@ -1303,287 +1271,198 @@ function resolveCollisions(now, rotationTime) {
 }
 
 function flushBuffers() {
-  const dirty = { big: false, lil: false, mega: false };
-  const dirtyQuads = new Set();
-  for (const [, rec] of activeSet) {
-    const pop = populations[rec.pop];
-    pop.offsetScaleAttr.setXYZ(rec.index, rec.x, rec.y, rec.z);
-    dirty[rec.pop] = true;
-    if (pop.quadEntries) {
-      const qe = pop.quadEntries[pop.quadMeshIdx[rec.index]];
-      qe.offsetScaleAttr.setXYZ(pop.quadSlot[rec.index], rec.x, rec.y, rec.z);
-      dirtyQuads.add(qe);
-    }
-  }
-  for (const popKey of ['big', 'lil', 'mega']) {
-    if (dirty[popKey]) populations[popKey].offsetScaleAttr.needsUpdate = true;
-  }
-  for (const qe of dirtyQuads) qe.offsetScaleAttr.needsUpdate = true;
+  for (const rec of activeSet.values()) writePosition(populations[rec.pop], rec.index, rec.x, rec.y, rec.z);
 }
 
-function syncPopFade(pop, prevMap, nextMap) {
-  let dirty = false;
-  const dirtyQuads = new Set();
-  const fadeAttr = pop.fadeAttr;
-  const entries = pop.quadEntries;
-  for (const idx of prevMap.keys()) {
-    if (!nextMap.has(idx)) {
-      fadeAttr.setX(idx, 0);
-      dirty = true;
-      if (entries) {
-        const qe = entries[pop.quadMeshIdx[idx]];
-        qe.fadeAttr.setX(pop.quadSlot[idx], 0);
-        dirtyQuads.add(qe);
-      }
-    }
+function syncPopFade(pop, prev, next) {
+  const setFade = (idx, value) => {
+    const qe = pop.quadEntries[pop.quadMeshIdx[idx]];
+    qe.fadeAttr.setX(pop.quadSlot[idx], value);
+    qe.fadeAttr.needsUpdate = true;
+  };
+  for (const idx of prev.keys()) if (!next.has(idx)) setFade(idx, 0);
+  for (const [idx, value] of next) {
+    if (Math.abs((prev.get(idx) ?? -1) - value) > 1e-4) setFade(idx, value);
   }
-  for (const [idx, nextVal] of nextMap) {
-    const prevVal = prevMap.get(idx);
-    if (prevVal === undefined || Math.abs(prevVal - nextVal) > 1e-4) {
-      fadeAttr.setX(idx, nextVal);
-      dirty = true;
-      if (entries) {
-        const qe = entries[pop.quadMeshIdx[idx]];
-        qe.fadeAttr.setX(pop.quadSlot[idx], nextVal);
-        dirtyQuads.add(qe);
-      }
-    }
-  }
-  if (dirty) fadeAttr.needsUpdate = true;
-  for (const qe of dirtyQuads) qe.fadeAttr.needsUpdate = true;
 }
 
-function writeInstance(entry, slot, pop, idx, fadeVal) {
+// Draws the dither range from–to, so meshes given touching ranges fill each other's holes.
+function writeInstance(lod, sizeScale, pop, idx, from, to) {
+  if (lod.count >= lod.maxInstances) return false;
+  const slot = lod.count++;
   const os = pop.offsetScaleAttr;
   const ap = pop.animParamsAttr;
-  const baseScale = os.getW(idx);
-  const s = baseScale * entry.sizeScale;
-  entry.offsetScaleAttr.setXYZW(slot, os.getX(idx), os.getY(idx), os.getZ(idx), baseScale);
-  entry.shapeScaleAttr.setXYZW(
-    slot,
-    s * pop.stretchArr[idx * 3],
-    s * pop.stretchArr[idx * 3 + 1],
-    s * pop.stretchArr[idx * 3 + 2],
-    fadeVal,
-  );
-  entry.spinParamsAttr.setXYZW(slot, ap.getX(idx), ap.getY(idx), ap.getZ(idx), ap.getW(idx));
-  entry.tumbleAttr.setXYZW(slot, entry.axis[0], entry.axis[1], entry.axis[2], pop.seedHashArr[idx]);
+  const [offsetScale, fadeSeed, spin] = lod.attrs;
+  offsetScale.setXYZW(slot, os.getX(idx), os.getY(idx), os.getZ(idx), os.getW(idx) * sizeScale);
+  fadeSeed.setXYZ(slot, from, to >= 1 ? 2 : to, pop.seedHashArr[idx]);
+  spin.setXYZW(slot, ap.getX(idx), ap.getY(idx), ap.getZ(idx), ap.getW(idx));
+  return true;
+}
+
+function inView(pop, idx) {
+  if (!lastCameraPos) return true;
+  const at = worldOf(pop, idx, lastRotationTime);
+  const dx = at.x - lastCameraPos.x;
+  const dy = at.y - lastCameraPos.y;
+  const dz = at.z - lastCameraPos.z;
+  const ahead = dx * lastCamFwd.x + dy * lastCamFwd.y + dz * lastCamFwd.z;
+  const aside = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - ahead * ahead));
+  return aside * viewCos - ahead * viewSin < pop.offsetScaleAttr.getW(idx);
+}
+
+// False only when the instance buffers are full. An off-screen rock counts as placed and keeps its fade.
+function placeRock(entries, pop, idx, fade) {
+  if (!inView(pop, idx)) return true;
+  const { lods: [full, mid], sizeScale } = entries[pop.archetypeIdx[idx]];
+  const split = mid ? fade * pop.detail[idx] : fade;
+  if (split >= fade) return writeInstance(full, sizeScale, pop, idx, 0, fade);
+  if (split > 0 && !writeInstance(full, sizeScale, pop, idx, 0, split)) return false;
+  return writeInstance(mid, sizeScale, pop, idx, split, fade);
+}
+
+function clearCounts(entries) {
+  for (const e of entries) for (const lod of e.lods) lod.count = 0;
 }
 
 function commitEntries(entries) {
   for (const e of entries) {
-    if (e.count > 0) {
-      e.instGeo.instanceCount = e.count;
-      e.offsetScaleAttr.needsUpdate = true;
-      e.shapeScaleAttr.needsUpdate = true;
-      e.spinParamsAttr.needsUpdate = true;
-      e.tumbleAttr.needsUpdate = true;
-      e.mesh.visible = true;
-    } else {
-      e.mesh.visible = false;
+    for (const lod of e.lods) {
+      lod.mesh.visible = lod.count > 0;
+      if (lod.count === 0) continue;
+      lod.geometry.instanceCount = lod.count;
+      for (const attr of lod.attrs) attr.needsUpdate = true;
     }
   }
 }
 
-function refresh3DPromotion(cameraPos, rotationTime) {
-  if (!ready3D || !populations.mega || !populations.big || !populations.lil) return;
-
-  const megaPop = populations.mega;
-  for (let i = 0; i < megaEntries.length; i++) {
-    const e = megaEntries[i];
-    if (i < megaPop.count) {
-      writeInstance(e, 0, megaPop, i, 1.0);
-      e.count = 1;
-    } else {
-      e.count = 0;
-    }
-  }
-  commitEntries(megaEntries);
-
-  const bigPop = populations.big;
-  const lilPop = populations.lil;
-  const nextBigFades = new Map();
-  const nextLilFades = new Map();
-  for (const e of bigEntries) e.count = 0;
-  for (const e of lilEntries) e.count = 0;
-
-  const tier = QUALITY_TIERS[qualityTier] || QUALITY_TIERS.q0;
-  if (!cameraPos || tier.limit === 0) {
-    bigFadeState.clear();
-    lilFadeState.clear();
-    smoothedCutScore = 0;
-    lastLodMs = 0;
-    syncPopFade(bigPop, prevBigFades, nextBigFades);
-    syncPopFade(lilPop, prevLilFades, nextLilFades);
-    prevBigFades = nextBigFades;
-    prevLilFades = nextLilFades;
-    commitEntries(bigEntries);
-    commitEntries(lilEntries);
-    return;
-  }
-
-  const nextBigState = new Map();
-  const nextLilState = new Map();
-  const selectedBig = new Set();
-  const selectedLil = new Set();
-  const nowMs = performance.now();
-  const lodDt = lastLodMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastLodMs) / 1000)) : 0.016;
-  lastLodMs = nowMs;
-
-  const candidates = [];
+// Lists rocks a little past promotion range, reused until the camera or the belt has moved that margin.
+function nearbyRocks(pop, promoR, cameraPos, rotationTime) {
+  const { nearby } = pop;
+  const moved = nearby.from.distanceTo(cameraPos) + Math.abs(rotationTime - nearby.time) * BELT_SPEED;
+  if (moved < NEARBY_MARGIN) return nearby.rocks;
+  nearby.from.copy(cameraPos);
+  nearby.time = rotationTime;
+  nearby.rocks.length = 0;
+  const reach = promoR + NEARBY_MARGIN + DRIFT_SLACK;
   const camR = Math.hypot(cameraPos.x, cameraPos.z);
-  const fwdX = lastCamFwd.x;
-  const fwdY = lastCamFwd.y;
-  const fwdZ = lastCamFwd.z;
+  for (let i = 0; i < pop.count; i++) {
+    if (Math.abs(pop.animParamsAttr.getY(i) - camR) > reach + 14) continue;
+    const { x, y, z } = worldOf(pop, i, rotationTime);
+    const d2 = (x - cameraPos.x) ** 2 + (y - cameraPos.y) ** 2 + (z - cameraPos.z) ** 2;
+    if (d2 < reach * reach) nearby.rocks.push(i);
+  }
+  return nearby.rocks;
+}
 
-  const bigR2 = BIG_PROMO_R * BIG_PROMO_R;
-  const bigOS = bigPop.offsetScaleAttr;
-  const bigAP = bigPop.animParamsAttr;
-  for (let i = 0; i < bigPop.count; i++) {
-    if (deadSet.has(i)) continue;
-    if (Math.abs(bigAP.getY(i) - camR) > BIG_PROMO_R + 24) continue;
-    if (Math.abs(bigOS.getY(i) - cameraPos.y) > BIG_PROMO_R + 12) continue;
-    const [wx, wy, wz] = getWorldXZ(bigPop, i, rotationTime);
-    const dx = wx - cameraPos.x;
-    const dy = wy - cameraPos.y;
-    const dz = wz - cameraPos.z;
+function gatherRocks(popKey, cameraPos, rotationTime, out) {
+  const pop = populations[popKey];
+  const { promoR, fullR, sizeLo, sizeHi, weight } = PROMOTION[popKey];
+  for (const i of nearbyRocks(pop, promoR, cameraPos, rotationTime)) {
+    const scale = pop.scales[i];
+    if (scale === 0) continue;
+    const at = worldOf(pop, i, rotationTime);
+    const dx = at.x - cameraPos.x;
+    const dy = at.y - cameraPos.y;
+    const dz = at.z - cameraPos.z;
     const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 > bigR2) continue;
+    if (d2 > promoR * promoR) continue;
     const dist = Math.sqrt(d2);
-    const scale = bigPop.scales[i];
-    const cosAngle = (dx * fwdX + dy * fwdY + dz * fwdZ) / Math.max(dist, 0.001);
+    const cosAngle = (dx * lastCamFwd.x + dy * lastCamFwd.y + dz * lastCamFwd.z) / Math.max(dist, 0.001);
     const nearBlend = 1.0 - smoothstep(14, 26, dist);
     const coneBase = 0.22 + 0.78 * smoothstep(-0.20, 0.40, cosAngle);
     const coneWeight = coneBase + (1.0 - coneBase) * nearBlend;
     const appSize = scale / Math.max(dist, 0.5);
-    const baseFade = Math.min(
-      1.0 - smoothstep(BIG_FULL_R, BIG_PROMO_R, dist),
-      smoothstep(0.022, 0.052, appSize),
-    );
-    candidates.push({ popKey: 'big', pop: bigPop, i, baseFade, score: appSize * coneWeight, spare: false });
+    const baseFade = Math.min(1.0 - smoothstep(fullR, promoR, dist), smoothstep(sizeLo, sizeHi, appSize));
+    pop.detail[i] = smoothstep(MID_BELOW, FULL_ABOVE, appSize * lastFocal);
+    out.push({ big: popKey === 'big', i, baseFade, score: appSize * weight * coneWeight, spare: false });
   }
+}
 
-  const spareR2 = LIL_SPARE_PROMO_R * LIL_SPARE_PROMO_R;
-  for (const si of spareSet) {
-    const scale = lilPop.offsetScaleAttr.getW(si);
+function gatherShards(cameraPos, rotationTime, out) {
+  const pop = populations.lil;
+  for (const i of spareSet) {
+    const scale = pop.offsetScaleAttr.getW(i);
     if (scale <= 0) continue;
-    const [wx, wy, wz] = getWorldXZ(lilPop, si, rotationTime);
-    const dx = wx - cameraPos.x;
-    const dy = wy - cameraPos.y;
-    const dz = wz - cameraPos.z;
-    const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 > spareR2) continue;
-    const dist = Math.sqrt(d2);
-    const appSize = scale / Math.max(dist, 0.5);
-    candidates.push({ popKey: 'lil', pop: lilPop, i: si, baseFade: 1.0, score: 1000 + appSize, spare: true });
+    const at = worldOf(pop, i, rotationTime);
+    const dist = Math.hypot(at.x - cameraPos.x, at.y - cameraPos.y, at.z - cameraPos.z);
+    if (dist > LIL_SPARE_PROMO_R) continue;
+    out.push({ big: false, i, baseFade: 1.0, score: 1000 + scale / Math.max(dist, 0.5), spare: true });
   }
+}
 
-  if (tier.allowLil && lilEntries.length > 0) {
-    const lilR2 = LIL_PROMO_R * LIL_PROMO_R;
-    const lilOS = lilPop.offsetScaleAttr;
-    const lilAP = lilPop.animParamsAttr;
-    for (let i = 0; i < lilPop.count; i++) {
-      if (Math.abs(lilAP.getY(i) - camR) > LIL_PROMO_R + 24) continue;
-      if (Math.abs(lilOS.getY(i) - cameraPos.y) > LIL_PROMO_R + 12) continue;
-      const [wx, wy, wz] = getWorldXZ(lilPop, i, rotationTime);
-      const dx = wx - cameraPos.x;
-      const dy = wy - cameraPos.y;
-      const dz = wz - cameraPos.z;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > lilR2) continue;
-      const dist = Math.sqrt(d2);
-      const scale = lilPop.scales[i];
-      const cosAngle = (dx * fwdX + dy * fwdY + dz * fwdZ) / Math.max(dist, 0.001);
-      const nearBlend = 1.0 - smoothstep(14, 26, dist);
-      const coneBase = 0.22 + 0.78 * smoothstep(-0.20, 0.40, cosAngle);
-      const coneWeight = coneBase + (1.0 - coneBase) * nearBlend;
-      const appSize = scale / Math.max(dist, 0.5);
-      const baseFade = Math.min(
-        1.0 - smoothstep(LIL_FULL_R, LIL_PROMO_R, dist),
-        smoothstep(0.016, 0.038, appSize),
-      );
-      candidates.push({ popKey: 'lil', pop: lilPop, i, baseFade, score: appSize * 1.15 * coneWeight, spare: false });
-    }
+// Uncapped by the tier limit, so demoted rocks never snap on fast camera pans.
+function fadeOutRest(entries, pop, prev, next, step) {
+  for (const [idx, cur] of prev) {
+    const fade = cur - step;
+    if (next.has(idx) || fade <= 0.001 || pop.offsetScaleAttr.getW(idx) <= 0) continue;
+    if (placeRock(entries, pop, idx, fade)) next.set(idx, fade);
   }
+}
 
-  candidates.sort((a, b) => b.score - a.score);
+function refresh3DPromotion(cameraPos, rotationTime) {
+  if (!ready3D) return;
+  const { mega: megaPop, big: bigPop, lil: lilPop } = populations;
 
-  const cutLerp = 1 - Math.exp(-lodDt * 8);
-  if (candidates.length > tier.limit) {
-    const rawCut = candidates[tier.limit].score;
-    smoothedCutScore = smoothedCutScore > 0
-      ? smoothedCutScore + (rawCut - smoothedCutScore) * cutLerp
-      : rawCut;
+  clearCounts(megaEntries);
+  for (let i = 0; i < megaPop.count; i++) placeRock(megaEntries, megaPop, i, 1.0);
+  commitEntries(megaEntries);
+
+  clearCounts(bigEntries);
+  clearCounts(lilEntries);
+  const nextBig = new Map();
+  const nextLil = new Map();
+  const tier = QUALITY_TIERS[qualityTier];
+  if (!cameraPos || tier.limit === 0) {
+    smoothedCutScore = 0;
+    lastLodMs = 0;
   } else {
-    smoothedCutScore *= Math.exp(-lodDt * 8);
-  }
+    const nowMs = performance.now();
+    const lodDt = lastLodMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastLodMs) / 1000)) : 0.016;
+    lastLodMs = nowMs;
 
-  let promoted = 0;
-  for (const c of candidates) {
-    if (promoted >= tier.limit) break;
-    let targetFade;
-    if (c.spare) {
-      targetFade = 1.0;
-    } else if (smoothedCutScore > 1e-5) {
-      const poolFade = smoothstep(smoothedCutScore * 0.94, smoothedCutScore * 1.55, c.score);
-      targetFade = Math.min(c.baseFade, poolFade);
+    const candidates = [];
+    gatherRocks('big', cameraPos, rotationTime, candidates);
+    gatherShards(cameraPos, rotationTime, candidates);
+    if (tier.allowLil) gatherRocks('lil', cameraPos, rotationTime, candidates);
+    candidates.sort((a, b) => b.score - a.score);
+
+    const cutLerp = 1 - Math.exp(-lodDt * 8);
+    if (candidates.length > tier.limit) {
+      const rawCut = candidates[tier.limit].score;
+      smoothedCutScore = smoothedCutScore > 0
+        ? smoothedCutScore + (rawCut - smoothedCutScore) * cutLerp
+        : rawCut;
     } else {
-      targetFade = c.baseFade;
+      smoothedCutScore *= 1 - cutLerp;
     }
-    const state = c.popKey === 'big' ? bigFadeState : lilFadeState;
-    const cur = state.get(c.i) ?? 0;
-    if (cur <= 0 && !c.spare && targetFade < 0.03) continue;
-    const next = c.spare
-      ? 1.0
-      : cur + Math.max(-FADE_OUT_RATE * lodDt, Math.min(FADE_IN_RATE * lodDt, targetFade - cur));
-    if (next <= 0.001) continue;
-    const entries = c.popKey === 'big' ? bigEntries : lilEntries;
-    if (entries.length === 0) continue;
-    const entry = entries[c.pop.archetypeIdx[c.i] % entries.length];
-    if (entry.count >= entry.maxInstances) continue;
-    writeInstance(entry, entry.count++, c.pop, c.i, next);
-    if (c.popKey === 'big') {
-      selectedBig.add(c.i);
-      nextBigState.set(c.i, next);
-      nextBigFades.set(c.i, next);
-    } else {
-      selectedLil.add(c.i);
-      nextLilState.set(c.i, next);
-      nextLilFades.set(c.i, next);
+
+    let promoted = 0;
+    for (const c of candidates) {
+      if (promoted >= tier.limit) break;
+      const cur = (c.big ? bigFades : lilFades).get(c.i) ?? 0;
+      let next = 1.0;
+      if (!c.spare) {
+        const poolFade = smoothedCutScore > 1e-5
+          ? smoothstep(smoothedCutScore * 0.94, smoothedCutScore * 1.55, c.score)
+          : 1.0;
+        const target = Math.min(c.baseFade, poolFade);
+        if (cur <= 0 && target < 0.03) continue;
+        next = cur + Math.max(-FADE_OUT_RATE * lodDt, Math.min(FADE_IN_RATE * lodDt, target - cur));
+        if (next <= 0.001) continue;
+      }
+      if (!placeRock(c.big ? bigEntries : lilEntries, c.big ? bigPop : lilPop, c.i, next)) continue;
+      (c.big ? nextBig : nextLil).set(c.i, next);
+      promoted++;
     }
-    promoted++;
+
+    fadeOutRest(bigEntries, bigPop, bigFades, nextBig, FADE_OUT_RATE * lodDt);
+    fadeOutRest(lilEntries, lilPop, lilFades, nextLil, FADE_OUT_RATE * lodDt);
   }
 
-  // Uncapped fade-out prevents demoted rocks from snapping on fast camera pans.
-  for (const [idx, cur] of bigFadeState) {
-    if (selectedBig.has(idx)) continue;
-    if (deadSet.has(idx) || bigPop.scales[idx] <= 0) continue;
-    const next = cur - FADE_OUT_RATE * lodDt;
-    if (next <= 0.001 || bigEntries.length === 0) continue;
-    const entry = bigEntries[bigPop.archetypeIdx[idx] % bigEntries.length];
-    if (entry.count >= entry.maxInstances) continue;
-    writeInstance(entry, entry.count++, bigPop, idx, next);
-    nextBigState.set(idx, next);
-    nextBigFades.set(idx, next);
-  }
-  for (const [idx, cur] of lilFadeState) {
-    if (selectedLil.has(idx)) continue;
-    if (lilPop.offsetScaleAttr.getW(idx) <= 0) continue;
-    const next = cur - FADE_OUT_RATE * lodDt;
-    if (next <= 0.001 || lilEntries.length === 0) continue;
-    const entry = lilEntries[lilPop.archetypeIdx[idx] % lilEntries.length];
-    if (entry.count >= entry.maxInstances) continue;
-    writeInstance(entry, entry.count++, lilPop, idx, next);
-    nextLilState.set(idx, next);
-    nextLilFades.set(idx, next);
-  }
-
-  bigFadeState = nextBigState;
-  lilFadeState = nextLilState;
-  syncPopFade(bigPop, prevBigFades, nextBigFades);
-  syncPopFade(lilPop, prevLilFades, nextLilFades);
-  prevBigFades = nextBigFades;
-  prevLilFades = nextLilFades;
+  syncPopFade(bigPop, bigFades, nextBig);
+  syncPopFade(lilPop, lilFades, nextLil);
+  bigFades = nextBig;
+  lilFades = nextLil;
   commitEntries(bigEntries);
   commitEntries(lilEntries);
 }
@@ -1608,9 +1487,18 @@ export function update(delta, rotationTime, cameraPos, camera) {
     if (uLen > 1e-6) asteroidUCamUp.value.set(m[4] / uLen, m[5] / uLen, m[6] / uLen);
     const fLen = Math.hypot(m[8], m[9], m[10]);
     if (fLen > 1e-6) lastCamFwd.set(-m[8] / fLen, -m[9] / fLen, -m[10] / fLen);
+    const p = camera.projectionMatrix.elements;
+    lastFocal = p[5];
+    // Half-angle of the cone through the screen corners.
+    const corner = Math.atan(Math.hypot(1 / p[0], 1 / p[5]));
+    viewCos = Math.cos(corner);
+    viewSin = Math.sin(corner);
   }
 
   if (!populations.big) return;
+
+  if (++steerFrame >= STEER_INTERVAL * populations.mega.count) steerFrame = 0;
+  if (steerFrame % STEER_INTERVAL === 0) steerAroundMega(steerFrame / STEER_INTERVAL, rotationTime);
 
   if (delta > 0 && cameraPos) {
     const camR = Math.sqrt(cameraPos.x * cameraPos.x + cameraPos.z * cameraPos.z);
@@ -1652,10 +1540,6 @@ export function update(delta, rotationTime, cameraPos, camera) {
 export function setQualityTier(tierKey) {
   qualityTier = Object.prototype.hasOwnProperty.call(QUALITY_TIERS, tierKey) ? tierKey : 'q0';
   smoothedCutScore = 0;
-  if (QUALITY_TIERS[qualityTier].limit === 0) {
-    bigFadeState.clear();
-    lilFadeState.clear();
-  }
   refresh3DPromotion(lastCameraPos, lastRotationTime);
 }
 
@@ -1676,16 +1560,14 @@ export function dispose() {
     gritTexture = null;
   }
   for (const key of Object.keys(populations)) delete populations[key];
-  prevBigFades.clear();
-  prevLilFades.clear();
-  bigFadeState.clear();
-  lilFadeState.clear();
+  bigFades.clear();
+  lilFades.clear();
   activeSet.clear();
-  deadSet.clear();
   spareSet.clear();
   spareIndices.length = 0;
   driftActive = false;
   rebuildCounter = 0;
+  steerFrame = 0;
   smoothedCutScore = 0;
   lastLodMs = 0;
   ready3D = false;
