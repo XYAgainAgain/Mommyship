@@ -1,109 +1,92 @@
-// Three.js Transpiler r183
+/* Azimuth-matched asteroid impostor quad vertex shader (5 vertex buffers). */
 
-import { add, attribute, cameraPosition, clamp, cos, cross, div, dot, exp, float, floor, Fn, fract, If, mix, mod, mul, normalize, positionLocal, sin, smoothstep, sub, varying, uniform, uv, vec2, vec3 } from 'three/tsl';
+import {
+  abs, add, atan, attribute, cameraPosition, clamp, cos, cross, div, dot, exp, float, floor,
+  Fn, fract, max, mix, mod, mul, normalize, positionLocal, select, sin, smoothstep, sqrt, sub,
+  uniform, uv, varying, vec2, vec3,
+} from 'three/tsl';
 
-/* Per-instance attributes (from InstancedBufferAttribute) */
+const aOffsetScale = attribute('aOffsetScale', 'vec4');
+const aAnimParams = attribute('aAnimParams', 'vec4');
+const aFade = attribute('aFade', 'float');
 
-const aOffset = attribute( 'aOffset', 'vec3' );
-const aScale = attribute( 'aScale', 'float' );
-const aTimeOffset = attribute( 'aTimeOffset', 'float' );
-const aRadius = attribute( 'aRadius', 'float' );
-const aTint = attribute( 'aTint', 'float' );
-const aAnimDir = attribute( 'aAnimDir', 'float' );
+export const uTime = uniform(float(0));
+export const uCamRight = uniform(vec3(1, 0, 0));
+export const uCamUp = uniform(vec3(0, 1, 0));
 
-/* Shared across all asteroid populations */
-export const uTime = uniform( float( 0 ) );
-const vUv0 = varying( vec2(), 'vUv0' );
-const vUv1 = varying( vec2(), 'vUv1' );
-const vBlend = varying( float(), 'vBlend' );
-const vTint = varying( float(), 'vTint' );
-const vRadius = varying( float(), 'vRadius' );
-const vTintColor = varying( vec3(), 'vTintColor' );
-const vRimColor = varying( vec3(), 'vRimColor' );
+const vUv0 = varying(vec2(), 'vUv0');
+const vUv1 = varying(vec2(), 'vUv1');
+const vBlend = varying(float(), 'vBlend');
+const vTint = varying(float(), 'vTint');
+const vFade = varying(float(), 'vFade');
+const vTintColor = varying(vec3(), 'vTintColor');
+const vRimColor = varying(vec3(), 'vRimColor');
 
-/* Map a frame index to sprite sheet UVs for this quad corner */
+export const frameUV = /*@__PURE__*/ Fn(([frameImmutable, corner, columns, rows]) => {
+  const frame = frameImmutable.toVar();
+  frame.assign(floor(frame.add(float(0.5))));
+  const col = mod(frame, columns);
+  const row = floor(frame.div(columns));
+  const inset = corner.mul(float(0.998)).add(float(0.001));
+  return vec2(col.add(inset.x).div(columns), sub(float(1.0), row.add(sub(float(1.0), inset.y)).div(rows)));
+});
 
-export const frameUV = /*@__PURE__*/ Fn( ( [ frame_immutable, corner, columns, rows ] ) => {
+export const main = /*@__PURE__*/ Fn(([columns, rows, totalFrames, fps, lightmapTex]) => {
+  const offset = aOffsetScale.xyz;
+  const scale = aOffsetScale.w;
+  const timeOffset = aAnimParams.x;
+  const radius = aAnimParams.y;
+  const tint = aAnimParams.z;
+  const animDir = aAnimParams.w;
 
-	const frame = frame_immutable.toVar();
-	frame.assign( floor( frame.add( 0.5 ) ) );
+  const coreBoost = mul(float(0.30), exp(radius.negate().mul(float(0.05))));
+  const angularSpeed = add(float(0.06), div(float(0.008), radius.add(float(60.0)))).add(coreBoost);
+  const angle = uTime.mul(angularSpeed);
+  const cosA = cos(angle);
+  const sinA = sin(angle);
+  const worldPos = offset.toVar();
+  worldPos.x.assign(offset.x.mul(cosA).sub(offset.z.mul(sinA)));
+  worldPos.z.assign(offset.x.mul(sinA).add(offset.z.mul(cosA)));
 
-	/* snap to integer — mod can return 119.999 on some GPUs */
+  const toCamRaw = cameraPosition.sub(worldPos);
+  const toCamera = normalize(toCamRaw);
+  // Guard length before dividing so normalize(0) never executes at the poles.
+  const rawRight = cross(vec3(0, 1, 0), toCamera);
+  const rawLenSq = dot(rawRight, rawRight);
+  const unitRight = rawRight.div(sqrt(max(rawLenSq, float(1e-8))));
+  const safeRight = select(rawLenSq.greaterThan(float(1e-4)), unitRight, uCamRight);
+  const safeUp = select(rawLenSq.greaterThan(float(1e-4)), cross(toCamera, safeRight), uCamUp);
+  const billboarded = worldPos
+    .add(safeRight.mul(positionLocal.x).mul(scale))
+    .add(safeUp.mul(positionLocal.y).mul(scale));
 
-	const col = mod( frame, columns );
-	const row = floor( frame.div( columns ) );
-	const inset = corner.mul( 0.998 ).add( 0.001 );
+  const speed = add(float(0.7), mul(float(0.6), fract(tint.mul(float(7.919)))));
+  // Matches Ry(S - G - α) in asteroid-rock.tsl.js for seamless impostor handoff.
+  const xzAbs = abs(toCamRaw.x).add(abs(toCamRaw.z));
+  const camAzim = select(xzAbs.greaterThan(float(1e-4)), atan(toCamRaw.x, toCamRaw.z), float(0.0));
+  const framesPerRad = totalFrames.div(float(6.2831853));
+  const spinFrames = uTime.add(timeOffset).mul(fps).mul(speed).mul(animDir);
+  const impostorFrame = spinFrames.sub(angle.mul(framesPerRad)).sub(camAzim.mul(framesPerRad));
 
-	/* prevent mipmap bleed at cell edges */
+  const wrapped = mod(impostorFrame, totalFrames);
+  const wrappedPos = select(wrapped.lessThan(float(0.0)), wrapped.add(totalFrames), wrapped);
+  const frame0 = mod(floor(wrappedPos), totalFrames);
+  const frame1 = mod(frame0.add(float(1.0)), totalFrames);
+  const t = fract(wrappedPos);
 
-	return vec2( col.add( inset.x ).div( columns ), sub( 1.0, row.add( sub( 1.0, inset.y ) ).div( rows ) ) );
+  vUv0.assign(frameUV(frame0, uv(), columns, rows));
+  vUv1.assign(frameUV(frame1, uv(), columns, rows));
 
-} );
+  vBlend.assign(clamp(t.mul(t).mul(t).mul(t.mul(t.mul(float(6.0)).sub(float(15.0))).add(float(10.0))), float(0.0), float(1.0)));
+  vTint.assign(tint);
+  vFade.assign(aFade);
 
-/* Per-population uniforms accepted as parameters (columns, rows, totalFrames, fps differ per population) */
+  const lmUV = offset.xz.div(float(1000.0)).add(float(0.5));
+  const illum = lightmapTex.sample(lmUV).level(0).rgb;
+  const illumBright = dot(illum, vec3(0.299, 0.587, 0.114));
+  const baseTint = vec3(0.78, 0.72, 0.88);
+  vTintColor.assign(mix(baseTint.mul(float(0.4)), illum.add(baseTint.mul(float(0.15))), smoothstep(float(0.02), float(0.15), illumBright)));
+  vRimColor.assign(illum.mul(float(0.25)).add(baseTint.mul(float(0.12))));
 
-export const main = /*@__PURE__*/ Fn( ( [ columns, rows, totalFrames, fps, lightmapTex ] ) => {
-
-	/* Differential rotation — matches disk.js core boost (0.30) */
-
-	const coreBoost = mul( 0.30, exp( aRadius.negate().mul( 0.05 ) ) );
-	const angularSpeed = add( 0.06, div( 0.008, aRadius.add( 60.0 ) ) ).add( coreBoost );
-	const angle = uTime.mul( angularSpeed );
-	const cosA = cos( angle );
-	const sinA = sin( angle );
-	const worldPos = aOffset.toVar();
-	worldPos.x.assign( aOffset.x.mul( cosA ).sub( aOffset.z.mul( sinA ) ) );
-	worldPos.z.assign( aOffset.x.mul( sinA ).add( aOffset.z.mul( cosA ) ) );
-
-	/* Billboard facing camera — computed from TSL cameraPosition built-in */
-
-	const toCamera = normalize( cameraPosition.sub( worldPos ) );
-	const camRight = normalize( cross( vec3( 0, 1, 0 ), toCamera ) );
-	const camUp = cross( toCamera, camRight );
-	const billboarded = worldPos.add( camRight.mul( positionLocal.x ).mul( aScale ) ).add( camUp.mul( positionLocal.y ).mul( aScale ) );
-
-	/* Per-instance speed variation — derived from tint to decouple from aTimeOffset */
-
-	const speed = add( 0.7, mul( 0.6, fract( aTint.mul( 7.919 ) ) ) );
-	const rawFrame = uTime.add( aTimeOffset ).mul( fps ).mul( speed ).mul( aAnimDir ).toVar();
-	rawFrame.addAssign( totalFrames.mul( 256.0 ) );
-
-	/* keep positive — some GPUs have fract/mod quirks with negatives */
-
-	const frame0 = mod( floor( rawFrame ), totalFrames );
-	const frame1 = mod( frame0.add( aAnimDir ), totalFrames );
-	vUv0.assign( frameUV( frame0, uv(), columns, rows ) );
-	vUv1.assign( frameUV( frame1, uv(), columns, rows ) );
-
-	/* Sharp crossfade: hold each frame ~85% of duration, transition over ~15% */
-
-	const t = fract( rawFrame ).toVar();
-
-	If( aAnimDir.lessThan( 0.0 ), () => {
-
-		t.assign( sub( 1.0, t ) );
-
-	} );
-
-	/* fract counts wrong way for reversed playback */
-
-	vBlend.assign( clamp( t.mul( t ).mul( t ).mul( t.mul( t.mul( 6.0 ).sub( 15.0 ) ).add( 10.0 ) ), 0.0, 1.0 ) );
-	vTint.assign( aTint );
-	vRadius.assign( aRadius );
-
-	/* Lightmap sampled at canonical XZ (+-500 map units -> 0-1 UV). Constant across the quad, so
-	   an explicit LOD-0 sample here is value-identical to the old per-fragment one. */
-
-	const lmUV = aOffset.xz.div( 1000.0 ).add( 0.5 );
-	const illum = lightmapTex.sample( lmUV ).level( 0 ).rgb;
-	const illumBright = dot( illum, vec3( 0.299, 0.587, 0.114 ) );
-	const baseTint = vec3( 0.78, 0.72, 0.88 );
-	vTintColor.assign( mix( baseTint.mul( 0.4 ), illum.add( baseTint.mul( 0.15 ) ), smoothstep( 0.02, 0.15, illumBright ) ) );
-	vRimColor.assign( illum.mul( 0.25 ).add( baseTint.mul( 0.12 ) ) );
-
-	return billboarded;
-
-} );
-
-// Wire to NodeMaterial:
-//   material.positionNode = main();
+  return billboarded;
+});

@@ -312,15 +312,16 @@ async function init() {
     }
     cinemaMode = cinemaCheckbox.checked;
     perfMonitor.setBypass(cinemaMode || museActive);
+    syncAsteroidTier();
   });
 
   fancyCheckbox.addEventListener('change', () => {
     volumetricActive = fancyCheckbox.checked;
     safeSet('mommyship-galaxy-volumetric', String(volumetricActive));
-    /* Turn off Cinema if Fancy is disabled */
     if (!volumetricActive && cinemaMode) {
       cinemaCheckbox.checked = false;
       cinemaMode = false;
+      syncAsteroidTier();
     }
     if (volumetricActive) {
       /* Billboards stay up until the volumes exist, so a first-enable bake leaves no gap */
@@ -333,7 +334,8 @@ async function init() {
     }
   });
 
-  /* Adaptive performance monitor — degrades quality settings when frame times spike */
+  /* Degrades quality when frame times spike. */
+  const ASTEROID_TIERS = ['q0', 'q1', 'q2', 'q3', 'q3'];
   let compositorForced = false;
   const perfMonitor = createPerfMonitor((level, direction, p95) => {
     const dpr = level >= 2 ? 1.0 : level >= 1 ? 1.5 : Math.min(window.devicePixelRatio, 2);
@@ -348,6 +350,7 @@ async function init() {
     }
 
     compositorForced = level >= 4;
+    asteroids.setQualityTier(cinemaMode || museActive ? 'cinema' : (ASTEROID_TIERS[level] || 'q3'));
 
     if (direction === 'degrade') {
       console.log('Perf watchdog: degraded to Q' + level + ' (p95: ' + p95.toFixed(1) + 'ms)');
@@ -355,8 +358,12 @@ async function init() {
       console.log('Perf watchdog: restored to Q' + level + ' (p95: ' + p95.toFixed(1) + 'ms)');
     }
   });
+  const syncAsteroidTier = () => {
+    const tier = cinemaMode || museActive ? 'cinema' : (ASTEROID_TIERS[perfMonitor.getLevel()] || 'q3');
+    asteroids.setQualityTier(tier);
+  };
 
-  /* Respect user overrides — if they re-enable Fancy after watchdog disabled it */
+  /* Re-enabling Fancy overrides the watchdog disable. */
   fancyCheckbox.addEventListener('change', () => {
     if (fancyCheckbox.checked && perfMonitor.getLevel() >= 3) perfMonitor.userOverride();
   });
@@ -451,6 +458,7 @@ async function init() {
     systems.setMuseActive(museActive);
     compositor.setMuseWarp(museActive ? 1 : 0);
     perfMonitor.setBypass(cinemaMode || museActive);
+    syncAsteroidTier();
   });
 
   /* FPS + coordinates readout in the status bar, gated by the settings checkboxes */
