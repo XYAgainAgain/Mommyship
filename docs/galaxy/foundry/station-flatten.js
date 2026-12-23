@@ -2,19 +2,20 @@
    emitting one merged BufferGeometry per spin group in the lab's aInfoA/aInfoB packing. Throws only on an invalid tree. */
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { resolve, childrenOf, validate, clampParams, createRng, ROLE_PART, VALID_STYLES } from './station-tree.js';
 
 const TAU = Math.PI * 2;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const STRUT_EPS = 0.04;
 const MAX_SPIN_GROUPS = 8;
-const TRI_BUDGET = 6000;
+const TRI_BUDGET = 7000;
 /* Far-LOD limits as fractions of the design radius, which spans about 31 px at the detail handoff. */
 const LOD_DROP_ROLES = new Set(['dock', 'blinker', 'sensor']);
 const LOD_MIN_SIZE = 0.06;
 const LOD_MIN_THICK = 0.04;
 const LOD_TOLERANCE = 0.03;
+const MESH_CREASE = 0.7; // rad
 const clampJS = (x, a, b) => (x < a ? a : x > b ? b : x);
 const lerp = (a, b, t) => a + (b - a) * t;
 const fin = (x, def) => (typeof x === 'number' && isFinite(x) ? x : def);
@@ -136,8 +137,22 @@ function mapLathe(geom, p) {
   return faces;
 }
 
+// Smoothed vertex normals can disagree on an axis within one triangle, so meshes pick it per face.
+function mapMesh(geom) {
+  const { position, uv } = geom.attributes;
+  const tri = new THREE.Triangle(), n = new THREE.Vector3();
+  for (let t = 0; t < position.count; t += 3) {
+    tri.setFromAttributeAndIndices(position, t, t + 1, t + 2).getNormal(n);
+    const x = Math.abs(n.x), y = Math.abs(n.y), z = Math.abs(n.z);
+    const ax = x > y && x > z ? 2 : 0, ay = y >= x && y >= z ? 2 : 1;
+    for (let k = t; k < t + 3; k++) uv.setXY(k, position.getComponent(k, ax), position.getComponent(k, ay));
+  }
+  return geom;
+}
+
 function mapSurface(geom, primitive, p) {
   if (primitive === 'lathe') return mapLathe(geom, p);
+  if (primitive === 'mesh') return mapMesh(geom);
   if (primitive === 'tube') splitTubeSeam(geom, p.seg, p.path.length);
   const { position, normal, uv } = geom.attributes;
   const profile = p.path;
@@ -200,7 +215,7 @@ function segmentDistance(p, a, b) {
 // Round sections lose about two thirds of their sides; hex and other low counts stay as authored.
 function lodParams(primitive, raw, R) {
   const out = { ...raw };
-  const tol = LOD_TOLERANCE * R;
+  const tol = raw.lod === true ? 0 : LOD_TOLERANCE * R;
   const cut = (n, def, min) => {
     const v = Math.round(fin(n, def));
     return v > 8 ? Math.max(min, Math.round(v * 0.35)) : v;
@@ -257,6 +272,16 @@ function buildGeometry(primitive, rawParams) {
     case 'torus':
       return new THREE.TorusGeometry(p.R, p.tube, p.tubeSeg, p.seg,
         rawParams.arc ?? TAU);
+    case 'mesh': {
+      const mesh = new THREE.BufferGeometry();
+      mesh.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3));
+      mesh.setIndex(p.idx);
+      const faces = toCreasedNormals(mesh, rawParams.crease ?? MESH_CREASE);
+      const count = faces.attributes.position.count;
+      faces.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      faces.setIndex(Array.from({ length: count }, (_, i) => i));
+      return faces;
+    }
     case 'lathe': {
       const lathe = new THREE.LatheGeometry(p.profile.map((q) => new THREE.Vector2(q.r, q.y)), p.seg, fin(p.thetaStart, 0));
       if (!p.faceted) return lathe;
@@ -438,6 +463,17 @@ function localEdge(geom) {
   return { edge, smallBias, partSize };
 }
 
+/* Null keeps the default bounding-box wear. */
+function authoredEdge(node, geom) {
+  const scale = node.params.wear ?? 1;
+  const { idx, edge } = node.primitive === 'mesh' ? clampParams('mesh', node.params) : {};
+  if (!edge && scale === 1) return null;
+  const data = localEdge(geom);
+  // Mesh geometry is unrolled in index order.
+  data.edge = data.edge.map((e, i) => (edge ? edge[idx[i]] : e) * scale);
+  return data;
+}
+
 /* A mirrored transform reverses winding; applyMatrix4 keeps normals outward. Runs last so every attribute swaps together. */
 function flipWinding(geom) {
   if (geom.index) {
@@ -485,6 +521,9 @@ function blinkerMeta(node, resolved, world) {
   return -1 - (phase + 1) % 1;
 }
 
+/* Panel parts share one draw and are posed on the CPU. */
+export const isPanelPart = (group) => !!group.spin.track?.startsWith('panel');
+
 function newBucket(spin, worldMatrix) {
   return { spin: { axis: spin.axis || 'y', speed: spin.speed || 0, ...(spin.track ? { track: spin.track } : {}) }, matrix: worldMatrix, geoms: [] };
 }
@@ -518,13 +557,13 @@ export function flatten(tree, opts = {}) {
         .multiply(localToParent);
       const off = metaOffset + (node.symmetry?.vary ? i : 0);
       let bucket = parentBucket;
-      if ((node.spin?.speed ?? 0) > 0 || node.spin?.track) {
+      if (node.spin?.speed || node.spin?.track) {
         bucket = newBucket(node.spin, world.clone());
         buckets.push(bucket);
       }
       const bucketLocal = new THREE.Matrix4().copy(bucket.matrix).invert().multiply(world);
       const meta = blinkerMeta(node, resolved, world) ?? createRng((node.seed + off) | 0).next();
-      if (node.primitive !== 'group') {
+      if (node.primitive !== 'group' && (lod || node.params.lod !== 'only')) {
         const params = lod ? lodParams(node.primitive, node.params, lodRadius) : node.params;
         const geom = buildGeometry(node.primitive, params);
         const mapped = resolved.metricUV ? mapSurface(geom, node.primitive, clampParams(node.primitive, params)) : geom;
@@ -532,7 +571,7 @@ export function flatten(tree, opts = {}) {
           mapped.dispose();
           dropped.add(id);
         } else {
-          emitGeometry(mapped, bucketLocal, partId, meta, style, null, slotId, bucket, null, resolved.litCap);
+          emitGeometry(mapped, bucketLocal, partId, meta, style, null, slotId, bucket, authoredEdge(node, mapped), resolved.litCap);
         }
       }
       if (strut && !(lod && 2 * strut.r < LOD_MIN_THICK * lodRadius)) emitStrut(strut, parentWorld, node.symmetry, i, bucket, meta, style, slotId);
@@ -551,13 +590,15 @@ export function flatten(tree, opts = {}) {
     tris += (idx ? idx.count : geometry.getAttribute('position').count) / 3;
     groups.push({ geometry, spin: b.spin, matrix: b.matrix.toArray() });
   }
-  if (groups.length > MAX_SPIN_GROUPS) warnings.push(`${groups.length} spin groups (> ${MAX_SPIN_GROUPS} draw calls)`);
+  const draws = groups.filter((g) => !isPanelPart(g)).length + (groups.some(isPanelPart) ? 1 : 0);
+  if (draws > MAX_SPIN_GROUPS) warnings.push(`${draws} spin groups (> ${MAX_SPIN_GROUPS} draw calls)`);
   if (tris > TRI_BUDGET) warnings.push(`${Math.round(tris)} tris (> ${TRI_BUDGET} budget)`);
   return lod ? { groups, warnings, dropped: [...dropped] } : { groups, warnings };
 }
 
 // Emissive parts stay however small, since their glow reads at any size.
 function lodDrops(node, p, geom, R) {
+  if (node.params.lod != null) return node.params.lod === false;
   if (LOD_DROP_ROLES.has(node.role)) return true;
   geom.computeBoundingBox();
   const extent = geom.boundingBox.getSize(new THREE.Vector3()).toArray().sort((a, b) => b - a);

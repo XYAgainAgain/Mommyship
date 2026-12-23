@@ -75,7 +75,8 @@
     "engCol": "#ffcf65",
     "winDensity": 0.55,
     "hex": 0,
-    "metricUV": true
+    "metricUV": true,
+    "painted": true
    },
    "spin": {
     "axis": "y",

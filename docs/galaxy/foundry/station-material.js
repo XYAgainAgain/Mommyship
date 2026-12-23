@@ -13,7 +13,7 @@ export const PARAM_TEXELS = 6;
 export const MAX_STATION_SLOTS = 8;
 
 const DEFAULT_SURF = { panel: 1.3, seam: 1.0, rivet: 0.5, relief: 0.95, contrast: 0.8, sub: 0.5, flat: 0 };
-const CHOLYOKE_SURF = { panel: 0.68, seam: 0.38, rivet: 0.15, relief: 0.18, contrast: 0.3, sub: 0, flat: 1 };
+const PAINTED_SURF = { panel: 0.68, seam: 0.38, rivet: 0.15, relief: 0.18, contrast: 0.3, sub: 0, flat: 1 };
 const FAMILY_SURF = {
   'corporate-showroom': { panel: 0.5, seam: 0.7, rivet: 0.1, relief: 0.7, contrast: 0.4, sub: 0.65, flat: 0 },
   'rustbelt-industrial': { panel: 1.8, seam: 1.3, rivet: 0.9, relief: 1.0, contrast: 0.9, sub: 0.3, flat: 0 },
@@ -178,6 +178,13 @@ const sharedW = triW(sharedNrm);
 const sharedPuv = mix(triPick(vLPos, sharedW), uv(), painted);
 /* Quantize flat meta varying so interpolator wobble is not amplified by the sin hash into speckle. */
 const sharedMeta = vMeta.mul(255.0).add(0.5).floor().div(255.0);
+
+// Painted habitats: style 3 is solid colored glass, 6 its bright trim, and any other style a lit window grid.
+const paintedHabitat = painted.mul(partIs(1));
+const tintedGlass = paintedHabitat.mul(max(styleIs(3), styleIs(6)));
+// Painted hull in style 3 is an opening: matte black, so holes never mirror the sun.
+const paintedVoid = painted.mul(partIs(0)).mul(styleIs(3));
+const grazing = float(1).sub(clamp(dot(normalView, normalize(positionView.negate())), float(0), float(1)));
 
 const wS1 = styleIs(1), wS2 = styleIs(2), wS3 = styleIs(3), wS5 = styleIs(5), wS6 = styleIs(6);
 const wS0 = clamp(float(1).sub(wS1).sub(wS2).sub(wS3).sub(wS5).sub(wS6), float(0), float(1));
@@ -363,12 +370,14 @@ const hullColor = Fn(() => {
   const orangeFoil = max(styleIs(2), step(vLNrm.y, float(-0.5)));
   const paintTint = mix(vec3(1.0, 1.1, 1.0), vec3(0.92, 0.62, 0.42), orangeFoil);
   // Grazing-angle gold lifts the albedo, so the sheen only shows where the key light reaches.
-  const fres = float(1).sub(clamp(dot(normalView, normalize(positionView.negate())), float(0), float(1))).pow(3.0);
+  const fres = grazing.pow(3.0);
   const foil = mix(solar, solar.mul(paintTint), painted).mul(mix(float(1.2), U.uSolarBright, painted))
     .add(U.uSolarFrame.mul(fres.mul(U.uSolarSheen)));
   const col = mix(styled, foil, partIs(4)).toVar();
   col.assign(mix(col, slotHullAccent.mul(float(0.75).add(pi.x.mul(0.25))), partIs(5)));
   col.assign(mix(col, vec3(0.03, 0.03, 0.035), clamp(partIs(2).add(partIs(3)), float(0), float(1))));
+
+  col.assign(mix(col, slotWinCol.mul(0.1), paintedHabitat).mul(float(1).sub(paintedVoid.mul(0.8))));
 
   const chip = smoothstep(float(0.4), float(0.85), vEdge).mul(clamp(effWeather.add(float(0.12)), float(0), float(1)));
   col.assign(mix(col, mix(col, vec3(0.72, 0.74, 0.78), float(0.7)), chip.mul(0.6)));
@@ -388,13 +397,14 @@ const hullRoughness = Fn(() => {
   const solarR = mix(mix(mix(mix(U.uSolarRough, float(0.55), sharedSolar.z), float(0.3), sharedSolar.y),
     float(0.22), sharedSolar.x), float(0.16), solarRim);
   const worn = mix(styled, solarR, partIs(4)).sub(vEdge.mul(0.3)).add(vCavity.mul(effWeather).mul(0.35));
-  return clamp(worn, float(0.05), float(1));
+  return clamp(mix(mix(worn, float(0.12), tintedGlass), float(1), paintedVoid), float(0.05), float(1));
 });
 
 const hullMetalness = Fn(() => {
   const m = mix(mix(U.uMetal, float(0.2), styleIs(1)), float(0.05), styleIs(3)).toVar();
   m.assign(mix(m, max(m, U.uPaintMetal), painted));
   m.assign(mix(m, float(0.12), styleIs(5).mul(effWeather).mul(0.8)));
+  m.assign(mix(m, float(0), max(paintedHabitat, paintedVoid)));
   m.assign(clamp(m.add(vEdge.mul(effWeather).mul(0.4)), float(0), float(1)));
   const solarM = mix(mix(mix(mix(U.uSolarMetal, float(0.15), sharedSolar.z), float(0.45), sharedSolar.y),
     float(0.5), sharedSolar.x), float(0.6), solarRim);
@@ -448,7 +458,20 @@ const hullEmissive = Fn(() => {
   const bcol = mix(U.uBlinkA, U.uBlinkB, pick);
   const blinkE = bcol.mul(U.uBlinkBright).mul(blink).mul(partIs(3));
 
-  return winE.add(glassE).add(engE).add(halfE).add(blinkE);
+  // Two panes per metric plate, so a one-by-two-plate panel shows a 2×4 window grid.
+  const pane = puv.mul(2 / METRIC_PLATE);
+  const paneF = abs(fract(pane).sub(0.5));
+  const paneGap = float(1).sub(smoothstep(float(0.4), float(0.5), max(paneF.x, paneF.y)));
+  const windows = slotWinCol.mul(paneGap.mul(0.75).add(0.25)).mul(hash2(floor(pane).add(17.0)).mul(0.5).add(0.6));
+  const cyan = slotWinCol.add(vec3(0.0, 0.35, 0.1));
+  // The edge channel runs 0 at a glass panel's center to 1 on its seams.
+  const seamW = fwidth(vEdge).max(float(0.004));
+  const seam = smoothstep(float(0.95).sub(seamW), float(0.95).add(seamW), vEdge);
+  const glassBody = mix(slotWinCol.mul(0.34).add(vec3(0, 0.03, 0)), slotWinCol.mul(0.24), smoothstep(float(0.25), float(0.85), vEdge));
+  const tinted = mix(mix(glassBody, cyan.mul(0.8), grazing.pow(2.5)), cyan.mul(0.8), max(styleIs(6), seam));
+  const paintedE = mix(windows.mul(U.uWinBright).mul(0.7), tinted, tintedGlass).mul(partIs(1));
+
+  return mix(winE.add(glassE), paintedE, painted).add(engE).add(halfE).add(blinkE);
 });
 
 /* IGN discard runs in outputNode after PBR derivatives so Firefox WGSL uniformity checks pass. */
@@ -497,14 +520,14 @@ export function setStationTime(t) {
   U.uTime.value = t;
 }
 
-export function writeStationSlot(slotIndex, { rootParams = DEFAULTS, family = null, designId = null, jitterSeed = 0 } = {}) {
+export function writeStationSlot(slotIndex, { rootParams = DEFAULTS, family = null, jitterSeed = 0 } = {}) {
   if (slotIndex < 0 || slotIndex >= MAX_STATION_SLOTS) return;
   const base = hexToRgb(rootParams.hullBase, DEFAULTS.hullBase);
   const acc = hexToRgb(rootParams.hullAccent, DEFAULTS.hullAccent);
   const win = hexToRgb(rootParams.winCol, DEFAULTS.winCol);
   const eng = hexToRgb(rootParams.engCol, DEFAULTS.engCol);
-  const isPainted = designId === 'cholyoke-station';
-  const surf = isPainted ? CHOLYOKE_SURF : (family && FAMILY_SURF[family]) || DEFAULT_SURF;
+  const isPainted = !!rootParams.painted;
+  const surf = isPainted ? PAINTED_SURF : (family && FAMILY_SURF[family]) || DEFAULT_SURF;
   const rng = createRng((jitterSeed ^ 0x9e37) | 0);
   const hueDrift = (rng.next() - 0.5) * 0.6;
   const wearBase = 0.7 + rng.next() * 0.6;

@@ -39,6 +39,9 @@ export const DEFAULTS = {
   winDensity: 0.55, hex: 0,
 };
 
+/* `params.lod`: false drops a node from the far LOD, true keeps it there with every profile or path row, and 'only'
+   keeps it there but not in the detail model. `params.wear` (0–1) scales edge polish; a mesh's `edge` is per vertex. */
+
 /* Per-primitive clamps: [min, max, fallback]. They keep any seed or hostile input in a sane range. */
 const CLAMP = {
   box:    { w: [0.02, 60, 2], h: [0.02, 60, 2], d: [0.02, 60, 2] },
@@ -63,6 +66,7 @@ function clampNum(x, spec) {
 export function clampParams(primitive, params = {}) {
   const spec = CLAMP[primitive];
   const out = { ...params };
+  if (primitive === 'mesh') return { ...out, ...sanitizeMesh(params) };
   if (primitive === 'lathe') {
     out.profile = sanitizeProfile(params.profile);
     out.seg = Math.round(clampNum(params.seg, [3, 64, 12]));
@@ -91,6 +95,21 @@ export function clampParams(primitive, params = {}) {
     out.thetaLength = clampNum(params.thetaLength, CLAMP.cyl_arc.thetaLength);
   }
   return out;
+}
+
+/* Drops triangles that name a missing vertex; an unusable mesh becomes one degenerate triangle. */
+function sanitizeMesh({ pos, idx, edge }) {
+  const p = (Array.isArray(pos) ? pos.slice(0, 6000) : []).map((v) => clampNum(v, [-60, 60, 0]));
+  const count = Math.floor(p.length / 3);
+  const i = Array.isArray(idx) ? idx.slice(0, 12000) : [];
+  const tris = [];
+  for (let t = 0; t + 2 < i.length; t += 3) {
+    const tri = i.slice(t, t + 3);
+    if (tri.every((v) => Number.isInteger(v) && v >= 0 && v < count)) tris.push(...tri);
+  }
+  if (!tris.length) return { pos: [0, 0, 0], idx: [0, 0, 0], edge: null };
+  const e = Array.isArray(edge) ? Array.from({ length: count }, (_, k) => clampNum(edge[k], [0, 1, 0])) : null;
+  return { pos: p.slice(0, count * 3), idx: tris, edge: e };
 }
 
 function sanitizeProfile(profile) {

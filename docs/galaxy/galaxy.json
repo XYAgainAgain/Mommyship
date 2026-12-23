@@ -8313,8 +8313,9 @@
       "type": "station",
       "subtype": "port",
       "name": "Pugiot \"The Pug\"",
-      "description": "",
-      "notes": "",
+      "subtitle": "Home of CHUM HQ",
+      "description": "The Pug is one of the galaxy's few truly independent city-states. It started life as a military outpost, built by a faction that didn't survive the most recent galactic war. A lot of its residents' parents didn't either. The Pug filled up with war orphans, who were allowed to keep both it and their independence afterward, provided they stay out of the way of the megacorps. They've since made the station invaluable to both the rim and the core, and it's a lot bigger and busier than it has any right to be.\n\nThe Pug, being neutral territory, is also home to CHUM HQ: the Charter-Hire Unionized Mercenaries, AKA licensed bounty hunters who often work as full crews of purpose-built ships. The rest of the galaxy obviously doesn't allow unions, so if you need a professional with a gun and a vetted reputation, you check the Pug.",
+      "notes": "The Pug has a long-standing rivalry with their neighbor, Cholyoke Station, just one jump rimward. The stations keep their eyes and scanners on each other just in case of another incident.",
       "class": "A",
       "position": {
         "x": 165,
@@ -8324,7 +8325,10 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "color": "#cbc6d4"
+        "color": "#cbc6d4",
+        "stationDesignId": "pugiot-station",
+        "stationFacing": "cholyoke",
+        "portrait": "textures/portraits/pugiot.webp"
       },
       "spectralClass": null,
       "luminosity": null,

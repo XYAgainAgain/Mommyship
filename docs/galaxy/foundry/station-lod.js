@@ -13,8 +13,8 @@ function hexToRgb(hex, fallback) {
   return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
 }
 
-/* Painted hulls and foil shine: diffuse-only tints need these gains to match the detail model's
-   total radiance (least-squares fit over eight lab views with the galaxy light rig). */
+/* Diffuse-only tints need these gains to match the detail model's radiance (least-squares fit over eight lab views
+   with the galaxy lights). A design's root `lodGain` trims the hull gain. */
 const PAINTED_GAIN = { hull: 2.57, solar: 3.35 };
 
 const mixRgb = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
@@ -24,6 +24,7 @@ const scaleRgb = (a, k) => a.map((x) => x * k);
    Alpha flags the tint: 1 emissive, -1 solar, 0 hull. */
 function lodTint(part, style, pal) {
   if (part === ROLE_PART.engine) return [...scaleRgb(pal.eng, 1.6), 1];
+  if (pal.painted && part === ROLE_PART.habitat) return [...scaleRgb(pal.win, style === 3 || style === 6 ? 0.4 : 0.75), 1];
   if (part === ROLE_PART.blinker) return [0.03, 0.03, 0.035, 0];
   if (part === ROLE_PART.solar) {
     const foil = mixRgb([0.7, 0.34, 0.05], [1.0, 0.68, 0.24], 0.3);
@@ -36,14 +37,13 @@ function lodTint(part, style, pal) {
   else if (style === 3) { albedo = [0.02, 0.03, 0.05]; metal = 0.05; }
   else if (style === 5) { albedo = mixRgb(mixRgb(pal.base, [0.93, 0.94, 0.97], 0.72), [0.3, 0.13, 0.05], 0.5); metal = 0.12; }
   else albedo = scaleRgb(pal.base, 0.9);
-  if (pal.painted) { albedo = scaleRgb(albedo, 3.45 * PAINTED_GAIN.hull); metal = Math.max(metal, 0.69); }
+  if (pal.painted) { albedo = scaleRgb(albedo, 3.45 * PAINTED_GAIN.hull * pal.lodGain); metal = Math.max(metal, 0.69); }
   return [...scaleRgb(albedo, 1 - metal), 0];
 }
 
-/* Merges flattened groups into one geometry in the first group's frame. pose(group) may return that
-   frame's matrix for a part the detail model re-poses, such as a sun-tracking petal; posed lists those
-   vertex ranges with their unposed data so poseLodParts can move them later. */
-export function buildLodGeometry(groups, { rootParams = DEFAULTS, painted = false, pose = null } = {}) {
+/* Merges flattened groups into one geometry in the first group's frame. pose(group) returns a moving part's matrix
+   in that frame, or a falsy value; posed lists those vertex ranges with unposed data for poseParts. */
+export function buildLodGeometry(groups, { rootParams = DEFAULTS, pose = null } = {}) {
   if (!groups.length) return null;
   const posed = [];
   let start = 0;
@@ -51,7 +51,9 @@ export function buildLodGeometry(groups, { rootParams = DEFAULTS, painted = fals
     base: hexToRgb(rootParams.hullBase, DEFAULTS.hullBase),
     accent: hexToRgb(rootParams.hullAccent, DEFAULTS.hullAccent),
     eng: hexToRgb(rootParams.engCol, DEFAULTS.engCol),
-    painted,
+    win: hexToRgb(rootParams.winCol, DEFAULTS.winCol),
+    painted: !!rootParams.painted,
+    lodGain: rootParams.lodGain ?? 1,
   };
   const tints = new Map();
   const toBase = new THREE.Matrix4().fromArray(groups[0].matrix).invert();
@@ -89,10 +91,32 @@ const _pm = new THREE.Matrix4();
 const _nm = new THREE.Matrix3();
 const _pv = new THREE.Vector3();
 
-/* Rewrites posed vertex ranges in place; matrixFor(group) gives each part's matrix in the first group's frame. */
-export function poseLodParts(geometry, posed, matrixFor) {
+/* Merges panel parts into one geometry for the detail model, unposed until poseParts runs. */
+export function mergePanels(groups, radius) {
+  if (!groups.length) return null;
+  let start = 0;
+  const posed = groups.map((group) => {
+    const { position, normal } = group.geometry.attributes;
+    const part = { group, start, count: position.count, position: position.array.slice(), normal: normal.array.slice() };
+    start += position.count;
+    return part;
+  });
+  const geometry = mergeGeometries(groups.map((g) => g.geometry), false);
+  for (const g of groups) g.geometry.dispose();
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
+  return { geometry, posed };
+}
+
+/* Rewrites posed vertex ranges in place; matrixFor(group) gives each part's matrix in the geometry's frame. */
+export function poseParts(geometry, posed, matrixFor) {
   const pos = geometry.getAttribute('position'), nrm = geometry.getAttribute('normal');
+  for (const attr of [pos, nrm]) attr.clearUpdateRanges();
+  // Adjacent parts share one range, since each range is a separate GPU write.
+  let from = 0, to = 0;
+  const flush = () => { if (to > from) for (const attr of [pos, nrm]) attr.addUpdateRange(from * 3, (to - from) * 3); };
   for (const p of posed) {
+    if (p.start !== to) { flush(); from = p.start; }
+    to = p.start + p.count;
     _pm.copy(matrixFor(p.group));
     _nm.getNormalMatrix(_pm);
     for (let i = 0; i < p.count; i++) {
@@ -102,6 +126,7 @@ export function poseLodParts(geometry, posed, matrixFor) {
       nrm.setXYZ(p.start + i, _pv.x, _pv.y, _pv.z);
     }
   }
+  flush();
   pos.needsUpdate = true;
   nrm.needsUpdate = true;
 }

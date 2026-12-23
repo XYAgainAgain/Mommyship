@@ -3,14 +3,15 @@ import { lights } from 'three/tsl';
 import { createRng, hashString } from './rng.js';
 import { parseMK } from './star-params.js';
 import { deserialize, resolve, SCHEMA_VERSION } from './foundry/station-tree.js';
-import { flatten } from './foundry/station-flatten.js';
+import { flatten, isPanelPart } from './foundry/station-flatten.js';
 import * as cholyokeHooks from './foundry/designs/cholyoke-station.hooks.js';
+import * as pugiotHooks from './foundry/designs/pugiot-station.hooks.js';
 import {
   getStationMaterial, setStationTime, writeStationSlot, disposeStationMaterial,
 } from './foundry/station-material.js';
 import {
   buildLodGeometry, createLodMesh, writeLodInstance, commitLodInstances, disposeStationLodMaterial, lodUniforms,
-  poseLodParts,
+  mergePanels, poseParts,
 } from './foundry/station-lod.js';
 
 const MARKER_RADIUS = 2.5;
@@ -47,6 +48,7 @@ const designHooks = new Map([
     },
     pivot: cholyokeHooks.pivotStation,
   }],
+  ['pugiot-station', pugiotHooks],
 ]);
 export function registerStationHooks(designId, hooks) {
   if (designId && hooks) designHooks.set(designId, hooks);
@@ -65,26 +67,48 @@ function stationGroupScale(markerR, body, design) {
   return markerR * STATION_SCALE_MUL * Math.max(body.visual?.stationScale ?? 1, 0.01) / design.boundingRadius;
 }
 
-/* Proxy hull and petals that run the design's tracking hooks for the far LOD, so its petals follow the
-   same eased pose as the detail model's. Starts aimed at a sun straight up the spine. */
+/* Holds the far LOD's petals, spinners, and panels in the detail model's pose. Petals start aimed up the spine. */
 function createLodRig(designId, groups) {
+  if (!groups.length) return null;
   const hooks = designHooks.get(designId);
-  if (!hooks?.mountPetal || !hooks.trackSun) return null;
-  const rig = { hull: new THREE.Object3D(), group: new THREE.Object3D(), petals: new Map(), trackTime: null, signature: NaN };
-  for (const g of groups) {
-    if (g.spin.track !== 'sun') continue;
+  const rig = {
+    hull: new THREE.Object3D(), group: new THREE.Object3D(), petals: new Map(), spinners: new Map(),
+    panels: new Set(), hooks, aim: { sun: new THREE.Vector3(0, 1, 0) }, base: groups[0], time: 0, trackTime: null, signature: NaN,
+  };
+  for (const g of groups.slice(1)) {
+    if (g.spin.speed !== 0) rig.spinners.set(g, new THREE.Matrix4());
+    if (hooks?.posePanel && isPanelPart(g)) rig.panels.add(g);
+    if (g.spin.track !== 'sun' || !hooks?.mountPetal || !hooks.trackSun) continue;
     const petal = new THREE.Object3D();
     new THREE.Matrix4().fromArray(g.matrix).decompose(petal.position, petal.quaternion, petal.scale);
     hooks.mountPetal(rig.hull, petal, g.matrix);
     rig.petals.set(g, petal);
   }
-  if (rig.petals.size === 0) return null;
-  hooks.trackSun(rig.group, Y_AXIS, rig.hull, -1);
-  return rig;
+  if (rig.petals.size > 0) hooks.trackSun(rig.group, Y_AXIS, rig.hull, -1);
+  return rig.petals.size + rig.spinners.size + rig.panels.size > 0 ? rig : null;
 }
 
+const _spinMat = new THREE.Matrix4();
+const _rigMat = new THREE.Matrix4();
+const _panelMat = new THREE.Matrix4();
+
+function spunMatrix(out, g, time) {
+  return out.fromArray(g.matrix).multiply(_spinMat.makeRotationAxis(AXIS_V[g.spin.axis] || AXIS_V.y, g.spin.speed * time));
+}
+
+/* A part's matrix in the first group's frame, or null when it never moves. The caller must not keep it. */
 function rigMatrix(rig, g) {
-  const petal = rig.petals.get(g);
+  const spinner = rig?.spinners.get(g);
+  if (spinner) {
+    // The LOD instance carries the first group's spin, which the detail model's other groups don't inherit.
+    spunMatrix(spinner, rig.base, rig.time).invert();
+    return spinner.multiply(spunMatrix(_rigMat, g, rig.time));
+  }
+  if (rig?.panels.has(g)) {
+    return spunMatrix(_rigMat, rig.base, rig.time).invert().multiply(rig.hooks.posePanel(_panelMat, g, rig.aim, rig.time));
+  }
+  const petal = rig?.petals.get(g);
+  if (!petal) return null;
   petal.updateMatrix();
   return petal.matrix;
 }
@@ -174,6 +198,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       rollSpeed: DEFAULT_ROLL_SPEED,
       sunDirWorld: new THREE.Vector3(0, 0.3, 1).normalize(),
       sunStarId: null,
+      aim: { sun: new THREE.Vector3(0, 1, 0) },
       trackTime: null,
       fade: 0,
     });
@@ -201,7 +226,8 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
         const { groups, warnings } = flatten(tree, { slotId: 0 });
         if (groups.length === 0) throw new Error('Design has no visible geometry');
         for (const w of warnings) console.warn('[foundry:' + designId + ']', w);
-        const buckets = groups.map((g) => {
+        const boundingRadius = computeDesignRadius(groups);
+        const buckets = groups.filter((g) => !isPanelPart(g)).map((g) => {
           const pos = new THREE.Vector3();
           const quat = new THREE.Quaternion();
           const scale = new THREE.Vector3();
@@ -209,11 +235,10 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
           return { geometry: g.geometry, spin: g.spin, matrix: g.matrix, pos, quat, scale };
         });
         const rootParams = resolve(tree, 'root');
-        const boundingRadius = computeDesignRadius(groups);
         const lodFlat = flatten(tree, { slotId: 0, lod: true, lodRadius: boundingRadius });
         const lodRig = createLodRig(designId, lodFlat.groups);
         const lod = buildLodGeometry(lodFlat.groups, {
-          rootParams, painted: designId === 'cholyoke-station', pose: (g) => (lodRig?.petals.has(g) ? rigMatrix(lodRig, g).clone() : null),
+          rootParams, pose: (g) => rigMatrix(lodRig, g)?.clone(),
         });
         for (const g of lodFlat.groups) g.geometry.dispose();
         const entry = {
@@ -221,6 +246,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
           tree,
           rootParams,
           buckets,
+          panels: mergePanels(groups.filter(isPanelPart), boundingRadius),
           boundingRadius,
           lodGeometry: lod?.geometry ?? null,
           lodPosed: lod?.posed ?? [],
@@ -276,6 +302,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
   const _bufSize = new THREE.Vector2();
   const _lodQuat = new THREE.Quaternion();
   const _lodLocal = new THREE.Quaternion();
+  const _panelQuat = new THREE.Quaternion();
   const _lodMat = new THREE.Matrix4();
   const _lodLocalMat = new THREE.Matrix4();
   const _lodPos = new THREE.Vector3();
@@ -319,7 +346,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     const tiltRad = ((body.axialTilt != null ? body.axialTilt : 8 + rng.next() * 20) * Math.PI) / 180;
     const az = rng.next() * Math.PI * 2;
     const hullSpin = design.buckets[0]?.spin;
-    const defaultRoll = hullSpin?.axis === 'y' && hullSpin.speed > 0 ? 0 : DEFAULT_ROLL_SPEED;
+    const defaultRoll = hullSpin?.axis === 'y' && hullSpin.speed !== 0 ? 0 : DEFAULT_ROLL_SPEED;
     frame = {
       designId: design.id,
       fallbackAxis: new THREE.Vector3(
@@ -334,8 +361,14 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     return frame;
   }
 
-  /* Align +Y spine toward stationAxisToward when configured, then roll slowly about +Y. */
+  /* stationFacing turns the design's +Z face toward that body, and its sway hook moves it from there. */
   function stationBaseQuat(out, body, wp, bodyWorldPos, fallbackAxis, rollSpeed, rotationTime) {
+    const facingWp = body.visual?.stationFacing ? bodyWorldPos.get(body.visual.stationFacing) : null;
+    if (facingWp) {
+      out.setFromAxisAngle(Y_AXIS, Math.atan2(facingWp.x - wp.x, facingWp.z - wp.z));
+      designHooks.get(body.visual.stationDesignId)?.sway?.(out, rotationTime);
+      return out;
+    }
     const towardId = body.visual?.stationAxisToward;
     const towardWp = towardId ? bodyWorldPos.get(towardId) : null;
     if (towardWp) {
@@ -368,7 +401,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       mesh.scale.copy(b.scale);
       mesh.userData.stationSlot = entry.slotIndex;
       mesh.userData.stationFade = 0;
-      if (b.spin.speed > 0) {
+      if (b.spin.speed !== 0) {
         entry.spinParts.push({
           mesh,
           baseQuat: b.quat,
@@ -384,6 +417,13 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       }
       entry.meshes.push(mesh);
     }
+    if (design.panels) {
+      const mesh = new THREE.Mesh(design.panels.geometry, hullMat);
+      mesh.userData.stationSlot = entry.slotIndex;
+      mesh.userData.stationFade = 0;
+      entry.holder.add(mesh);
+      entry.meshes.push(mesh);
+    }
     entry.mountedDesignId = design.id;
   }
 
@@ -393,7 +433,6 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     writeStationSlot(entry.slotIndex, {
       rootParams: design.rootParams,
       family: design.tree.family,
-      designId,
       jitterSeed: (seed ^ (design.tree.seed | 0)) | 0,
     });
 
@@ -495,11 +534,19 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     return design.lodMesh;
   }
 
-  // Hooks ease on sim time; a fresh activation passes dt = -1 so the pose snaps instead of sweeping in.
+  /* Hooks ease on sim time; -1 snaps the pose on a fresh activation or when the clock is reset. */
+  const trackStep = (last, now) => (last === null || now < last ? -1 : now - last);
+
   function applySunTracking(entry, sunDirWorld, rotationTime) {
-    const dt = entry.trackTime === null ? -1 : Math.max(0, rotationTime - entry.trackTime);
+    const dt = trackStep(entry.trackTime, rotationTime);
     entry.trackTime = rotationTime;
-    designHooks.get(entry.designId)?.trackSun?.(entry.group, sunDirWorld, entry.meshes[0], dt);
+    const hooks = designHooks.get(entry.designId);
+    hooks?.trackSun?.(entry.group, sunDirWorld, entry.meshes[0], dt);
+    const { panels } = entry.design;
+    if (!panels || !hooks?.posePanel) return;
+    // Two stations with one design share this geometry, so the last one updated sets both poses.
+    hooks.aimPanels(entry.aim, entry.group.quaternion, sunDirWorld, dt);
+    poseParts(panels.geometry, panels.posed, (g) => hooks.posePanel(_panelMat, g, entry.aim, rotationTime));
   }
 
   function updatePool(trackedId, bodyWorldPos, bodies, rotationTime, bodyMeta, cinemaSystem, trackedHasDesign) {
@@ -653,7 +700,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       _lodMat.compose(_lodPos.set(wp.x, wp.y, wp.z), _lodQuat, _lodScale.setScalar(scale));
       const b0 = design.buckets[0];
       _lodLocal.copy(b0.quat);
-      if (b0.spin.speed > 0) _lodLocal.multiply(_spinQuat.setFromAxisAngle(AXIS_V[b0.spin.axis] || AXIS_V.y, b0.spin.speed * rotationTime));
+      if (b0.spin.speed !== 0) _lodLocal.multiply(_spinQuat.setFromAxisAngle(AXIS_V[b0.spin.axis] || AXIS_V.y, b0.spin.speed * rotationTime));
       _lodMat.multiply(_lodLocalMat.compose(b0.pos, _lodLocal, b0.scale));
       _lodQuat.multiply(_lodLocal);
       _lodFill.set(-_lodSun.x, -_lodSun.y * 0.4 + 0.35, -_lodSun.z).normalize();
@@ -670,19 +717,27 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     }
   }
 
-  /* The rig follows a design's first LOD instance this frame; other instances of that design share its petal pose. */
+  /* The rig follows a design's first LOD instance this frame; other instances of that design share its pose. */
   function trackLodRig(design, mesh, rotationTime) {
     const rig = design.lodRig;
-    const dt = rig.trackTime === null ? -1 : Math.max(0, rotationTime - rig.trackTime);
+    const dt = trackStep(rig.trackTime, rotationTime);
     rig.trackTime = rotationTime;
-    rig.hull.quaternion.copy(_lodQuat);
-    rig.group.quaternion.identity();
-    designHooks.get(design.id).trackSun(rig.group, _lodSun, rig.hull, dt);
-    let signature = 0;
+    rig.time = rotationTime;
+    let signature = rig.spinners.size + rig.panels.size > 0 ? rotationTime : 0;
+    if (rig.petals.size > 0) {
+      rig.hull.quaternion.copy(_lodQuat);
+      rig.group.quaternion.identity();
+      designHooks.get(design.id).trackSun(rig.group, _lodSun, rig.hull, dt);
+    }
+    if (rig.panels.size > 0) {
+      // _lodQuat includes the first group's pose; the panels aim in the station's frame.
+      _panelQuat.copy(_lodLocal).invert().premultiply(_lodQuat);
+      rig.hooks.aimPanels(rig.aim, _panelQuat, _lodSun, dt);
+    }
     for (const petal of rig.petals.values()) signature += petal.rotation.x * 3.1 + petal.rotation.z * 7.3;
-    if (signature === rig.signature) return;
+    if (dt >= 0 && signature === rig.signature) return;
     rig.signature = signature;
-    poseLodParts(mesh.geometry, design.lodPosed, (g) => rigMatrix(rig, g));
+    poseParts(mesh.geometry, design.lodPosed, (g) => rigMatrix(rig, g));
   }
 
   function update(trackedId, cameraPos, bodyWorldPos, galaxyData, rotationTime, bodyMeta, cinemaMode, camera = null) {
@@ -776,6 +831,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     activeIds.clear();
     for (const design of designCache.values()) {
       for (const b of design.buckets) b.geometry.dispose();
+      design.panels?.geometry.dispose();
       design.lodGeometry?.dispose();
       if (design.lodMesh) {
         design.lodMesh.removeFromParent();
