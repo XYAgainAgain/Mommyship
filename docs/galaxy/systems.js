@@ -2056,7 +2056,7 @@ export async function createSystems(scene, camera, renderer) {
           }
         }
       }
-      for (const warm of [stationDetail?.warmMesh, stationDetail?.warmLodMesh]) {
+      for (const warm of [stationDetail?.warmMesh, stationDetail?.warmLodMesh, stationDetail?.warmBeamMesh]) {
         if (warm && !warm.visible) { warm.visible = true; targets.push(warm); }
       }
       /* Orbit lines and pulsar far-tori start hidden — one visible instance per

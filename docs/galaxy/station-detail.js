@@ -13,6 +13,7 @@ import {
   buildLodGeometry, createLodMesh, writeLodInstance, commitLodInstances, disposeStationLodMaterial, lodUniforms,
   mergePanels, poseParts,
 } from './foundry/station-lod.js';
+import { createBeamGeometry, createBeamMesh, setBeamTime, disposeBeamMaterial } from './foundry/tractor-beam.js';
 
 const MARKER_RADIUS = 2.5;
 const POOL_SIZE = 4;
@@ -169,6 +170,12 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
   warmLodMesh.visible = false;
   container.add(warmLodMesh);
 
+  const warmBeamMesh = createBeamMesh(createBeamGeometry([[0, 0, 0]], { radius: 1, flare: 1, height: 1, lift: 0, spark: 1 }));
+  warmBeamMesh.scale.setScalar(0);
+  warmBeamMesh.frustumCulled = false;
+  warmBeamMesh.visible = false;
+  container.add(warmBeamMesh);
+
   const hitboxGeo = new THREE.SphereGeometry(1, 8, 6);
   const hitboxMat = new THREE.MeshBasicMaterial({ visible: false, depthWrite: false });
 
@@ -241,6 +248,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
           rootParams, pose: (g) => rigMatrix(lodRig, g)?.clone(),
         });
         for (const g of lodFlat.groups) g.geometry.dispose();
+        const beams = designHooks.get(designId)?.beams;
         const entry = {
           id: designId,
           tree,
@@ -252,6 +260,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
           lodPosed: lod?.posed ?? [],
           lodRig,
           lodMesh: null,
+          beamGeometry: beams ? createBeamGeometry(beams.pads.map((id) => tree.nodes[id].anchor.pos), beams) : null,
         };
         designCache.set(designId, entry);
         if (onAsyncReady) onAsyncReady();
@@ -417,6 +426,12 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       }
       entry.meshes.push(mesh);
     }
+    if (design.beamGeometry) {
+      const mesh = createBeamMesh(design.beamGeometry);
+      mesh.userData.stationFade = 0;
+      entry.spinParts[0].mesh.add(mesh);
+      entry.meshes.push(mesh);
+    }
     if (design.panels) {
       const mesh = new THREE.Mesh(design.panels.geometry, hullMat);
       mesh.userData.stationSlot = entry.slotIndex;
@@ -551,6 +566,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
 
   function updatePool(trackedId, bodyWorldPos, bodies, rotationTime, bodyMeta, cinemaSystem, trackedHasDesign) {
     setStationTime(rotationTime);
+    setBeamTime(rotationTime);
 
     _desired.clear();
     if (cinemaSystem && cinemaSystem.size > 0) {
@@ -833,6 +849,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       for (const b of design.buckets) b.geometry.dispose();
       design.panels?.geometry.dispose();
       design.lodGeometry?.dispose();
+      design.beamGeometry?.dispose();
       if (design.lodMesh) {
         design.lodMesh.removeFromParent();
         design.lodMesh.geometry.dispose();
@@ -847,6 +864,9 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     hitboxMat.dispose();
     disposeStationMaterial();
     disposeStationLodMaterial();
+    warmBeamMesh.geometry.dispose();
+    warmBeamMesh.removeFromParent();
+    disposeBeamMaterial();
   }
 
   return {
@@ -854,6 +874,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     container,
     warmMesh,
     warmLodMesh,
+    warmBeamMesh,
     detailFades: _detailFadeMap,
     setEnabled,
     isEnabled: () => enabled,

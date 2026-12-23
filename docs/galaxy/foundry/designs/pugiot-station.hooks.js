@@ -11,6 +11,9 @@ export function sway(quat, time) {
   quat.multiply(_q.setFromEuler(_e));
 }
 
+/* Tractor beams on both faces of the landing pads, in design units. The pads ride the station's one spinning part. */
+export const beams = { pads: ['dishA', 'dishB', 'dishC'], radius: 0.4, flare: 0.52, height: 1.6, lift: 0.085, spark: 0.055 };
+
 // Design units. Two ARM links reach from a pivot DEPTH below the hull face to the back of a panel.
 const ARM = 0.6, DEPTH = 0.25;
 const HALF_W = 0.305, HALF_L = 1.22 / 2;
