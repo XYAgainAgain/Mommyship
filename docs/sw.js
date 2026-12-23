@@ -1,7 +1,7 @@
 /* Rules pages go network-first, so a fresh push isn't stuck behind a cached copy; big
-   galaxy files and fonts go cache-first, re-downloading only when the build's hash list changes. */
+   galaxy files and fonts go cache-first, and a new build replaces or evicts the ones that changed. */
 
-/* Stamped by .github/scripts/pwa-build.py at deploy; stays "dev" under zensical serve */
+/* Stamped by .github/scripts/pwa-build.py at deploy; unstamped under zensical serve */
 const BUILD = '__BUILD__';
 
 const SHELL_CACHE = 'mommyship-shell-' + BUILD;
@@ -10,8 +10,7 @@ const GALAXY_CACHE = 'mommyship-galaxy';
 const AUDIO_CACHE = 'mommyship-audio';
 const KEEP = new Set([SHELL_CACHE, RUNTIME_CACHE, GALAXY_CACHE, AUDIO_CACHE]);
 
-/* Synthetic entry inside the galaxy cache holding the last-applied offline.json */
-const GALAXY_LIST_KEY = '/galaxy/offline.json?applied';
+const GALAXY_LIST = '/galaxy/offline.json';
 
 /* Bare minimum when precache.json is missing (dev server), so the launcher still works offline */
 const SHELL_FALLBACK = ['/', '/launch.html', '/manifest.webmanifest', '/galaxy.html'];
@@ -23,6 +22,14 @@ const HTML_TIMEOUT_MS = 6000;
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
+    /* Activation can't clean up without this list; any failure but a 404 (dev server) aborts the install */
+    const galaxyList = await fetch(GALAXY_LIST, { cache: 'no-store' });
+    if (galaxyList.ok) {
+      await cache.put(GALAXY_LIST, galaxyList.clone());
+      const { build, files } = await galaxyList.json();
+      if (build !== BUILD) throw new Error('galaxy list is from another build');
+      await fetchReplacements(cache, files);
+    } else if (galaxyList.status !== 404) throw new Error('galaxy list unavailable');
     let list = SHELL_FALLBACK;
     try {
       const res = await fetch('/precache.json', { cache: 'no-store' });
@@ -32,9 +39,12 @@ self.addEventListener('install', (event) => {
     await Promise.all(list.map(async (url) => {
       try {
         const res = await fetch(url, { cache: 'no-store' });
-        if (res.ok) await cache.put(url, res);
-      } catch (e) { /* skip */ }
+        if (res.ok) { await cache.put(url, res); return; }
+      } catch (e) { /* fall through */ }
+      const previous = await caches.match(url);
+      if (previous) await cache.put(url, previous);
     }));
+    await self.skipWaiting();
   })());
 });
 
@@ -42,39 +52,55 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     await Promise.all(names.filter((n) => n.startsWith('mommyship-') && !KEEP.has(n)).map((n) => caches.delete(n)));
-    await reconcileGalaxyCache();
+    const stale = await sweepGalaxyCache();
     await self.clients.claim();
+    for (const client of await self.clients.matchAll()) client.postMessage({ type: 'GALAXY_UPDATED', stale });
   })());
 });
 
-self.addEventListener('message', (event) => {
-  const msg = event.data || {};
-  if (msg.type === 'SKIP_WAITING') self.skipWaiting();
-});
+/* Mirrored in pwa.js; pwa-build.py writes the same 12 hex digits */
+async function contentHash(res) {
+  const digest = await crypto.subtle.digest('SHA-256', await res.arrayBuffer());
+  return Array.from(new Uint8Array(digest, 0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
-/* Drop galaxy files whose hash changed or that vanished from the new build's list, so
-   cache-first can never pin a stale texture or module after a deploy */
-async function reconcileGalaxyCache() {
-  let fresh;
-  try {
-    const res = await fetch('/galaxy/offline.json', { cache: 'no-store' });
-    if (!res.ok) return;
-    fresh = await res.json();
-  } catch (e) { return; }
-  const cache = await caches.open(GALAXY_CACHE);
-  const prevRes = await cache.match(GALAXY_LIST_KEY);
-  const prev = prevRes ? await prevRes.json() : null;
-  if (prev && prev.build === fresh.build) return;
-  if (prev) {
-    const freshHash = new Map(fresh.files.map((f) => [f.url, f.hash]));
-    await Promise.all(prev.files.map(async (f) => {
-      if (freshHash.get(f.url) !== f.hash) await cache.delete(f.url);
-    }));
-  } else {
-    /* Entries with no recorded hashes can't be trusted after a deploy */
-    await Promise.all((await cache.keys()).map((k) => cache.delete(k)));
+/* Staged in the shell cache at install: a saved map stays complete offline, and activation never waits on downloads */
+async function fetchReplacements(shell, files) {
+  const galaxy = await caches.open(GALAXY_CACHE);
+  for (const { url, hash } of files) {
+    const saved = await galaxy.match(url);
+    if (!saved || await contentHash(saved) === hash) continue;
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) await shell.put(url, res);
+    } catch (e) { /* the sweep evicts it */ }
   }
-  await cache.put(GALAXY_LIST_KEY, new Response(JSON.stringify(fresh), { headers: { 'Content-Type': 'application/json' } }));
+}
+
+/* Replaces or evicts every galaxy file that differs from the new build, so cache-first can't pin a stale one.
+   Returns each such path the build still lists, replaced or not; an open page may hold the old copy. */
+async function sweepGalaxyCache() {
+  const shell = await caches.open(SHELL_CACHE);
+  const saved = await shell.match(GALAXY_LIST);
+  if (!saved) return [];
+  const listCopy = saved.clone();
+  const hashes = new Map((await saved.json()).files.map((f) => [f.url, f.hash]));
+  const cache = await caches.open(GALAXY_CACHE);
+  const stale = [];
+  /* One at a time: a fully downloaded map is about 20 MB */
+  for (const key of await cache.keys()) {
+    if (key.url.endsWith(GALAXY_LIST)) continue;
+    const path = new URL(key.url).pathname;
+    const hit = await cache.match(key);
+    if (hit && hashes.has(path) && await contentHash(hit) === hashes.get(path)) continue;
+    await cache.delete(key);
+    if (!hashes.has(path)) continue;
+    stale.push(path);
+    const replacement = await shell.match(path);
+    if (replacement && await contentHash(replacement.clone()) === hashes.get(path)) await cache.put(path, replacement);
+  }
+  await cache.put(GALAXY_LIST, listCopy);
+  return stale;
 }
 
 /* Routing */
@@ -103,12 +129,23 @@ self.addEventListener('fetch', (event) => {
 
   if (isAudio(path)) { event.respondWith(audioResponse(event)); return; }
   if (isHTML(req, path)) { event.respondWith(networkFirst(event, SHELL_CACHE, true)); return; }
-  if (isGalaxyCode(path)) { event.respondWith(networkFirst(event, GALAXY_CACHE, false)); return; }
-  if (isGalaxyStatic(path)) { event.respondWith(cacheFirst(event, GALAXY_CACHE)); return; }
-  if (isSiteCode(path) || isPageText(path)) { event.respondWith(networkFirst(event, SHELL_CACHE, false)); return; }
+  if (isGalaxyCode(path)) { event.respondWith(networkFirst(event, GALAXY_CACHE, false).then(mustRevalidate)); return; }
+  if (isGalaxyStatic(path)) { event.respondWith(cacheFirst(event, GALAXY_CACHE).then(mustRevalidate)); return; }
+  if (isSiteCode(path) || isPageText(path)) { event.respondWith(networkFirst(event, SHELL_CACHE, false).then(mustRevalidate)); return; }
   if (isImmutable(path)) { event.respondWith(cacheFirst(event, SHELL_CACHE)); return; }
   event.respondWith(staleWhileRevalidate(event, RUNTIME_CACHE));
 });
+
+/* GitHub Pages lets browsers reuse a file for 10 minutes, so ask the server first or a fresh build mixes with old files */
+const fetchFresh = (req, init) => fetch(req, { ...init, cache: req.cache === 'default' ? 'no-cache' : req.cache });
+
+/* Chromium reuses a script from memory for those 10 minutes without asking the worker, unless the response says no-cache */
+function mustRevalidate(res) {
+  if (!res.ok || res.redirected) return res;
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', 'no-cache');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 /* Pages are keyed without their query so galaxy.html?view=2d finds the cached galaxy.html */
 function cacheKey(req) {
@@ -141,7 +178,7 @@ async function networkFirst(event, cacheName, offlinePage) {
   }
   /* Timed out with nothing cached: a slow answer beats none, and a real outage fails fast here */
   try {
-    const res = await fetch(req);
+    const res = await fetchFresh(req);
     if (res.ok) store(event, cacheName, req, res.clone());
     return res;
   } catch (e) {
@@ -152,9 +189,10 @@ async function networkFirst(event, cacheName, offlinePage) {
 
 async function cacheFirst(event, cacheName) {
   const req = event.request;
-  const hit = await fromAnyCache(req);
+  /* The offline download asks with no-store to replace a stale copy */
+  const hit = req.cache === 'no-store' && navigator.onLine ? null : await fromAnyCache(req);
   if (hit) return hit;
-  const res = await fetch(req);
+  const res = await fetchFresh(req);
   if (res.ok) store(event, cacheName, req, res.clone());
   return res;
 }
@@ -162,7 +200,7 @@ async function cacheFirst(event, cacheName) {
 async function staleWhileRevalidate(event, cacheName) {
   const req = event.request;
   const hit = await fromAnyCache(req);
-  const refresh = fetch(req).then((res) => {
+  const refresh = fetchFresh(req).then((res) => {
     if (res.ok) store(event, cacheName, req, res.clone());
     return res;
   }).catch(() => null);
@@ -175,7 +213,7 @@ async function staleWhileRevalidate(event, cacheName) {
 function fetchWithTimeout(req, ms) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
-  return fetch(req, { signal: ctl.signal }).finally(() => clearTimeout(timer));
+  return fetchFresh(req, { signal: ctl.signal }).finally(() => clearTimeout(timer));
 }
 
 /* Audio: cached whole on first play. <audio> elements ask in byte ranges, which the Cache API can't store, so one

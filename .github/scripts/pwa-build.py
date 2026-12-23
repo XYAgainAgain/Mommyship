@@ -81,6 +81,7 @@ def shell_files(site: Path):
 
 
 def galaxy_files(site: Path):
+    # Hashes must match contentHash in sw.js and pwa.js
     out = []
     roots = [site / 'galaxy', site / 'vendor']
     for root in roots:
@@ -93,12 +94,12 @@ def galaxy_files(site: Path):
             out.append({
                 'url': url_for(site, p),
                 'size': len(data),
-                'hash': hashlib.md5(data).hexdigest()[:12],
+                'hash': hashlib.sha256(data).hexdigest()[:12],
             })
     page = site / 'galaxy.html'
     if page.is_file():
         data = page.read_bytes()
-        out.append({'url': '/galaxy.html', 'size': len(data), 'hash': hashlib.md5(data).hexdigest()[:12]})
+        out.append({'url': '/galaxy.html', 'size': len(data), 'hash': hashlib.sha256(data).hexdigest()[:12]})
     return out
 
 

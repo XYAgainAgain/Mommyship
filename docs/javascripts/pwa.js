@@ -3,8 +3,6 @@
 
 const OPEN_PAGE_KEY = 'mommyship-open-page';
 const GALAXY_CACHE = 'mommyship-galaxy';
-/* Same synthetic entry sw.js keeps: the offline.json whose hashes the cache currently matches */
-const GALAXY_LIST_KEY = '/galaxy/offline.json?applied';
 const BOARD_APPROVED_VIOLET = '#8332ac';
 const THEME_COLORS = { slate: BOARD_APPROVED_VIOLET, default: '#41ead4' };
 
@@ -57,7 +55,7 @@ html.pwa-galaxy .pwa-toast{bottom:2.6rem}
 
 /* Update toast */
 let toastEl = null;
-function showUpdateToast(waiting) {
+function showUpdateToast() {
   if (toastEl) return;
   toastEl = document.createElement('div');
   toastEl.className = 'pwa-toast';
@@ -65,9 +63,7 @@ function showUpdateToast(waiting) {
   toastEl.innerHTML = '<span>New Mommyship version ready.</span>'
     + '<button type="button" class="pwa-toast__reload">Reload</button>'
     + '<button type="button" class="pwa-toast__later">Later</button>';
-  toastEl.querySelector('.pwa-toast__reload').addEventListener('click', () => {
-    waiting.postMessage({ type: 'SKIP_WAITING' });
-  });
+  toastEl.querySelector('.pwa-toast__reload').addEventListener('click', () => location.reload());
   toastEl.querySelector('.pwa-toast__later').addEventListener('click', () => {
     toastEl.remove();
     toastEl = null;
@@ -77,25 +73,34 @@ function showUpdateToast(waiting) {
 
 async function registerWorker() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  if (isGalaxyPage) watchGalaxyUpdates();
   try {
-    const reg = await navigator.serviceWorker.register('/sw.js');
-    if (reg.waiting && navigator.serviceWorker.controller) showUpdateToast(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const nw = reg.installing;
-      if (!nw) return;
-      nw.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateToast(nw);
-      });
-    });
-    let reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
-      reloading = true;
-      location.reload();
-    });
+    await navigator.serviceWorker.register('/sw.js');
   } catch (e) {
     console.warn('Service worker registration failed:', e);
   }
+}
+
+async function fetchGalaxyHashes() {
+  try {
+    const res = await fetch('/galaxy/offline.json', { cache: 'no-store' });
+    if (res.ok) return new Map((await res.json()).files.map((f) => [f.url, f.hash]));
+  } catch { }
+  return new Map();
+}
+
+/* Updates install silently; the toast shows only when this open map loaded a file that has since changed */
+function watchGalaxyUpdates() {
+  /* The default 250-entry log could drop some of the map's files */
+  performance.setResourceTimingBufferSize(1000);
+  const hashesAtLoad = fetchGalaxyHashes();
+  navigator.serviceWorker.addEventListener('message', async (event) => {
+    if (event.data?.type !== 'GALAXY_UPDATED') return;
+    const used = new Set(performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname));
+    const [before, now] = await Promise.all([hashesAtLoad, fetchGalaxyHashes()]);
+    const changed = (path) => before.has(path) && now.has(path) && before.get(path) !== now.get(path);
+    if (changed(location.pathname) || event.data.stale.some((path) => used.has(path)) || [...used].some(changed)) showUpdateToast();
+  });
 }
 
 /* Offline badge */
@@ -614,7 +619,7 @@ export function keepAwake() {
   acquire();
 }
 
-/* Galaxy offline download: everything in offline.json that isn't cached yet, four at a time.
+/* Galaxy offline download: everything in offline.json that isn't cached or has changed, four at a time.
    Runs in the page, not the worker, so progress is trivial to report. */
 export async function getGalaxyOfflineStatus() {
   if (!('caches' in window)) return null;
@@ -625,32 +630,21 @@ export async function getGalaxyOfflineStatus() {
     list = await res.json();
   } catch { return null; }
   const cache = await caches.open(GALAXY_CACHE);
-  await reconcileGalaxyCache(cache, list);
-  const keys = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
-  let cachedBytes = 0, totalBytes = 0, missing = [];
+  let cachedBytes = 0, totalBytes = 0;
+  const missing = [];
   for (const f of list.files) {
     totalBytes += f.size;
-    if (keys.has(f.url)) cachedBytes += f.size;
+    const hit = await cache.match(f.url);
+    if (hit && await contentHash(hit) === f.hash) cachedBytes += f.size;
     else missing.push(f);
   }
   return { list, missing, cachedBytes, totalBytes, complete: missing.length === 0 };
 }
 
-/* Mirrors the worker's activate-time sweep so a page that fetches a newer offline.json before
-   the new worker takes over doesn't count old files (same path, different hash) as saved */
-async function reconcileGalaxyCache(cache, fresh) {
-  const prevRes = await cache.match(GALAXY_LIST_KEY);
-  const prev = prevRes ? await prevRes.json() : null;
-  if (prev && prev.build === fresh.build) return;
-  if (prev) {
-    const freshHash = new Map(fresh.files.map((f) => [f.url, f.hash]));
-    await Promise.all(prev.files.map(async (f) => {
-      if (freshHash.get(f.url) !== f.hash) await cache.delete(f.url);
-    }));
-  } else {
-    await Promise.all((await cache.keys()).map((k) => cache.delete(k)));
-  }
-  await cache.put(GALAXY_LIST_KEY, new Response(JSON.stringify(fresh), { headers: { 'Content-Type': 'application/json' } }));
+/* Mirrors contentHash in sw.js */
+async function contentHash(res) {
+  const digest = await crypto.subtle.digest('SHA-256', await res.arrayBuffer());
+  return Array.from(new Uint8Array(digest, 0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export async function downloadGalaxy(onProgress) {
