@@ -1,11 +1,9 @@
-// Three.js Transpiler r183
-
-import { add, atan, Break, clamp, cos, Discard, div, dot, exp, float, Fn, fract, If, int, length, log, Loop, max, min, mix, mul, negate, sin, smoothstep, sub, texture, texture3D, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
+import { add, atan, Break, clamp, cos, Discard, div, dot, exp, float, Fn, If, int, length, log, Loop, max, min, mix, mul, negate, sin, smoothstep, sub, texture, texture3D, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
+import { dither } from '../glsl/dither.tsl.js';
 
 const vRayOrigin = varyingProperty( 'vec3', 'vRayOrigin' );
 const vRayDir = varyingProperty( 'vec3', 'vRayDir' );
 
-/* Shared across all torus instances — set once per frame */
 export const uVolume = texture3D( null );
 export const uLightmap = texture( null );
 export const uTime = uniform( float( 0 ) );
@@ -33,9 +31,6 @@ export const torusSDF = /*@__PURE__*/ Fn( ( [ p, ySquash, majorR, minorR ] ) => 
 
 } );
 
-/* All per-torus uniforms accepted as parameters so each torus instance
-   can have its own geometry, density, color, etc. */
-
 export const main = /*@__PURE__*/ Fn( ( [ boxScale, majorR, minorR, ySquash, lightmapAngle, baseColor, densityScale, noiseScale, noiseStrength, warpScale, seed, minSteps, maxSteps ] ) => {
 
 	const tHit = intersectBox( vRayOrigin, vRayDir ).toVar();
@@ -57,13 +52,10 @@ export const main = /*@__PURE__*/ Fn( ( [ boxScale, majorR, minorR, ySquash, lig
 	const sa = sin( lightmapAngle );
 	const worldStep = stepSize.mul( length( boxScale ) ).mul( 2.0 );
 
-	/* Jitter ray start to break up banding at grazing angles */
-
-	const jitter = fract( sin( dot( vRayOrigin.xz, vec2( 12.9898, 78.233 ) ) ).mul( 43758.5453 ) );
-	pos.addAssign( vRayDir.mul( stepSize ).mul( jitter ) );
+	pos.addAssign( vRayDir.mul( stepSize ).mul( dither() ) );
 	const warpT = uTime.mul( 0.03 ).add( seed.mul( 50.0 ) );
 
-	Loop( { start: 0, end: 32 }, ( { i } ) => {
+	Loop( { start: 0, end: 16 }, ( { i } ) => {
 
 		If( i.greaterThanEqual( steps ), () => {
 
@@ -73,25 +65,17 @@ export const main = /*@__PURE__*/ Fn( ( [ boxScale, majorR, minorR, ySquash, lig
 
 		const worldPos = pos.mul( boxScale ).mul( 2.0 );
 
-		/* Spiral-following warp with counter-rotating layers */
-
 		const rad = length( worldPos.xz );
 		const theta = atan( worldPos.z, worldPos.x );
 		const spiralPhase = mul( - 5.0, log( rad.div( 10.0 ).add( 1.0 ) ) );
 		const ws = warpScale;
 		const warped = worldPos.toVar();
 
-		/* Layer 1: follows spiral structure, rotates with it */
-
 		const s1 = sin( spiralPhase.add( theta.mul( 2.0 ) ).add( warpT ) ).mul( 6.0 ).mul( ws );
 		const c1 = cos( spiralPhase.add( theta.mul( 2.0 ) ).add( warpT.mul( 0.7 ) ) ).mul( 6.0 ).mul( ws );
 
-		/* Layer 2: counter-rotating for turbulence */
-
 		const s2 = sin( spiralPhase.mul( 0.7 ).sub( theta.mul( 1.5 ) ).add( warpT.mul( 1.3 ) ) ).mul( 4.0 ).mul( ws );
 		const c2 = cos( spiralPhase.mul( 0.7 ).sub( theta.mul( 1.5 ) ).add( warpT.mul( 0.9 ) ) ).mul( 4.0 ).mul( ws );
-
-		/* Layer 3: radial ripple */
 
 		const s3 = sin( rad.mul( 0.04 ).add( warpT.mul( 0.5 ) ) ).mul( 3.0 ).mul( ws );
 		const c3 = cos( rad.mul( 0.035 ).add( warpT.mul( 0.6 ) ) ).mul( 3.0 ).mul( ws );
@@ -103,12 +87,8 @@ export const main = /*@__PURE__*/ Fn( ( [ boxScale, majorR, minorR, ySquash, lig
 
 			const coreDist = clamp( d.negate().div( minorR ), 0.0, 1.0 );
 
-			/* Edge gradient: smooth falloff near torus boundary */
-
 			const edgeFade = smoothstep( 0.0, 0.4, coreDist );
 			const density = edgeFade.toVar();
-
-			/* 3D noise — higher smoothstep threshold for sparser, patchier structure */
 
 			If( noiseStrength.greaterThan( 0.01 ), () => {
 
@@ -122,7 +102,7 @@ export const main = /*@__PURE__*/ Fn( ( [ boxScale, majorR, minorR, ySquash, lig
 
 			density.mulAssign( densityScale );
 
-			/* Lightmap illumination (unwarped position for stable light tracking) */
+			/* The unwarped position, so the light holds still */
 
 			const galaxyXZ = vec2( worldPos.x.mul( ca ).sub( worldPos.z.mul( sa ) ), worldPos.x.mul( sa ).add( worldPos.z.mul( ca ) ) );
 			const lmUV = galaxyXZ.div( 1000.0 ).add( 0.5 );

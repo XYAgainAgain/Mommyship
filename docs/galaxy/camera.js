@@ -5,13 +5,11 @@ const MAX_ORIGIN_DIST = 900;
 const PAN_SPEED_WASD = 150;
 const ROTATE_SPEED_QE = 1.5;
 
-/* Keys that the galaxy map captures — prevents browser shortcuts like Ctrl+W */
 const CAPTURED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC',
   'Space', 'ShiftLeft', 'ShiftRight'
 ]);
 
-/* Reusable vectors — avoids per-frame allocation in the render loop */
 const _forward = new THREE.Vector3();
 const _right   = new THREE.Vector3();
 const _move    = new THREE.Vector3();
@@ -40,7 +38,7 @@ export function createCamera(renderer) {
   let museExit = null;
   let preMuse = null;
 
-  /* 120 BPM, audio at 2730ms — land one quarter note (500ms) before the downbeat */
+  /* ms; lands a quarter note (120 BPM) before the downbeat at 2730 */
   const SUCK_DURATION = 2230;
   const SUCK_TARGET_DIST = 1;
   const SUCK_REVOLUTIONS = 1.5;
@@ -55,7 +53,7 @@ export function createCamera(renderer) {
     if (CAPTURED_KEYS.has(e.code)) e.preventDefault();
     keys[e.code] = false;
   });
-  /* Clear stuck keys when window loses focus (alt-tab, click away, etc.) */
+  /* Alt-Tab swallows the keyup */
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
   function enforceBounds() {
@@ -70,11 +68,9 @@ export function createCamera(renderer) {
   }
 
   function handleKeyboard(delta) {
-    /* Gentle keyboard-only damping when tracking — halved so it stays responsive */
     const trackDist = trackMode ? camera.position.distanceTo(controls.target) : 0;
     const trackDamp = trackMode ? Math.max(0.5, Math.min(1, trackDist / (TRACK_SPEED_RAMP * 0.35))) : 1;
 
-    /* Horizontal orbit: Q/E always, A/D when tracking */
     const orbitDir = (keys['KeyE'] ? 1 : 0) - (keys['KeyQ'] ? 1 : 0)
       + (trackMode ? (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0) : 0);
     if (orbitDir) {
@@ -84,7 +80,6 @@ export function createCamera(renderer) {
       camera.position.copy(controls.target).add(offset);
     }
 
-    /* Vertical orbit: Space/C when tracking */
     if (trackMode) {
       const vertDir = (keys['Space'] ? 1 : 0) - (keys['KeyC'] ? 1 : 0);
       if (vertDir) {
@@ -104,7 +99,6 @@ export function createCamera(renderer) {
     const speed = PAN_SPEED_WASD * delta * sprint;
 
     if (trackMode) {
-      /* W/S dolly toward/away from target */
       const dolly = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
       if (dolly) {
         const offset = camera.position.clone().sub(controls.target);
@@ -147,9 +141,7 @@ export function createCamera(renderer) {
     if (museAnim) {
       const raw = Math.min(1, (performance.now() - museAnim.start) / SUCK_DURATION);
 
-      /* Linear zoom — smooth constant pull toward the singularity */
       const r = museAnim.startR + (SUCK_TARGET_DIST - museAnim.startR) * raw;
-      /* Quadratic spin — angular velocity ramps up as you fall deeper */
       const spin = raw * raw * SUCK_REVOLUTIONS * Math.PI * 2;
       const theta = museAnim.startTheta - spin;
 
@@ -186,8 +178,7 @@ export function createCamera(renderer) {
   function setMuseMode(enabled) {
     museMode = enabled;
     if (enabled) {
-      /* Re-entry mid-exit: that ease's destination is the true pre-Muse pose,
-         and the ease must die or it fights the entry spiral */
+      /* Re-entry mid-exit: that ease ends at the true pre-Muse pose, and left running it fights the spiral */
       const exiting = museExit;
       museExit = null;
       preMuse = {
@@ -197,7 +188,7 @@ export function createCamera(renderer) {
         maxDist: controls.maxDistance
       };
       controls.enablePan = false;
-      /* Disable controls entirely during the spiral so they don't clamp mid-animation */
+      /* Live controls clamp the spiral */
       controls.enabled = false;
 
       const sph = new THREE.Spherical().setFromVector3(camera.position);
@@ -227,15 +218,13 @@ export function createCamera(renderer) {
     }
   }
 
-  /* Smooth fly-to animation for search/selection.
-     When tracking is active, we only animate the camera offset (distance + direction)
-     toward the target — the tracking code in galaxy.js handles controls.target. */
+  /* While tracking, galaxy.js moves controls.target, so this animates only the camera's offset */
   let flyAnim = null;
 
   function flyTo(target, distance) {
     if (museMode) return;
     const d = distance || 30;
-    /* Offset from the NEW target (not current controls.target, which may be a different body) */
+    /* Not from controls.target, which may be on another body */
     const startOffset = camera.position.clone().sub(target);
     const endOffset = startOffset.clone().normalize().multiplyScalar(d);
 
@@ -254,14 +243,11 @@ export function createCamera(renderer) {
     const raw = (performance.now() - flyAnim.start) / flyAnim.duration;
     const t = raw >= 1 ? 1 : raw * raw * (3 - 2 * raw);
 
-    /* Interpolate the offset vector */
     const offset = flyAnim.startOffset.clone().lerp(flyAnim.endOffset, t);
 
     if (trackMode) {
-      /* Tracking updates controls.target each frame — just position the camera relative to it */
       camera.position.copy(controls.target).add(offset);
     } else {
-      /* No tracking — also lerp the target itself */
       controls.target.lerpVectors(flyAnim.startTarget, flyAnim.targetPos, t);
       camera.position.copy(controls.target).add(offset);
     }
@@ -277,7 +263,7 @@ export function createCamera(renderer) {
   function setTrackMode(v, bodyRadius) {
     trackMode = v;
     if (v) {
-      /* Keyboard dolly floor scales with body size, but scroll wheel is unrestricted */
+      /* Floors only the keyboard dolly; the wheel goes all the way in */
       trackMinDist = Math.max(TRACK_MIN_DIST_BASE, (bodyRadius || 2) * 0.5);
       controls.minDistance = 0;
     } else if (!museMode) {
@@ -286,7 +272,6 @@ export function createCamera(renderer) {
     }
   }
 
-  /* M3 snap: animate to a canonical 30° overhead orbit at a comfortable distance */
   function snapToOrbit() {
     if (!trackMode || museMode || flyAnim) return;
     const target = controls.target;

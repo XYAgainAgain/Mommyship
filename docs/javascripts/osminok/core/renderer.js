@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 
-/* Every Osminok page and lab builds its renderer here, so colors tuned in a lab match the engine.
-   Output is display space: any other color space or tone mapping makes three add a full-screen copy pass. */
+/* Any other output color space or tone mapping makes Three.js add a full-screen copy pass */
 export async function createRenderer({ canvas, forceWebGL = false, antialias = false } = {}) {
   const renderer = new THREE.WebGPURenderer({
     canvas, antialias, alpha: false, forceWebGL, powerPreference: 'high-performance',
@@ -14,5 +13,5 @@ export async function createRenderer({ canvas, forceWebGL = false, antialias = f
 
 export const backendOf = (renderer) => (renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2');
 
-/* A swatch exactly as it appears on screen, with no sRGB conversion (see createRenderer) */
+/* The exact on-screen color, with no sRGB conversion */
 export const swatch = (hex) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);

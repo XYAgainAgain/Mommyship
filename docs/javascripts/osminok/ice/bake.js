@@ -4,7 +4,7 @@ import { bakeIceData, makeTerrain, generateLeads, traceDownhillPath, LAYER_NAMES
 
 export { generateLeads, traceDownhillPath };
 
-// Crisp bubbles sparkle into noise at a distance without mips; the blurred layers don't need them
+// The crisp layers sparkle into noise at a distance without mips
 const MIPPED = new Set(['inclusionTex', 'rockTex']);
 
 function makeTileTexture(size, name) {
@@ -15,14 +15,13 @@ function makeTileTexture(size, name) {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = MIPPED.has(name) ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.generateMipmaps = MIPPED.has(name);
-  // Seen at a grazing slant, the crisp layers blur to nothing without anisotropic filtering
+  // Without it, mips blur these to nothing at a grazing slant
   if (MIPPED.has(name)) tex.anisotropy = 4;
   tex.colorSpace = THREE.NoColorSpace;
   return tex;
 }
 
-/* Bakes off the main thread: row bands on several workers, and a finisher that stamps, assembles, and packs.
-   Falls back to a main-thread bake only when a worker can't start or load. cancel() resolves with null. */
+/* Bakes on the main thread when a worker can't start or load; cancel() resolves with null */
 function runBake(params) {
   let cancel = () => {};
   const promise = new Promise((resolve) => {
@@ -68,19 +67,19 @@ function runBake(params) {
   return { promise, cancel: () => cancel() };
 }
 
-/* One cached bake in IndexedDB, so a reload skips the workers. Every failure (private mode, quota) reads as a miss. */
+/* Every failure (private mode, quota) reads as a miss */
 const CACHE = { db: 'osminok-ice', store: 'bakes' };
 function openCache() {
   return new Promise((resolve) => {
     let settled = false;
     const settle = (db) => {
-      // A connection that opens after the timeout has no caller, so close it or it blocks later upgrades
+      // A connection left open after the timeout blocks later upgrades
       if (settled) { db?.close(); return; }
       settled = true;
       clearTimeout(timer);
       resolve(db);
     };
-    // A stalled open (another tab mid-upgrade, a stuck profile) must not hold the scene back
+    // An open can stall on another tab's upgrade or a stuck profile
     const timer = setTimeout(() => settle(null), 1000);
     try {
       const req = indexedDB.open(CACHE.db, 1);
@@ -109,7 +108,7 @@ async function readCache(key) {
   }).finally(() => db.close());
 }
 
-// Keeps only the newest bake: each is 8 MB at desktop size
+// Keeps only the newest: a bake is 8 MB at desktop size
 async function writeCache(key, layers) {
   const db = await openCache();
   if (!db) return;
@@ -124,7 +123,6 @@ async function writeCache(key, layers) {
   }
 }
 
-/* The cached bake when there is one, else the worker bake, which then fills the cache */
 function cachedBake(params) {
   let bake = null;
   let cancelled = false;
@@ -147,8 +145,7 @@ function cachedBake(params) {
   };
 }
 
-/* Static ice textures (RGBA8) plus deterministic ceiling and seabed functions. The textures stay
-   blank until `ready` resolves (true once filled, false if disposed first). */
+/* Textures stay blank until `ready` resolves: true once filled, false if disposed first */
 export function bakeIceTextures({ seed = ICE_DEFAULTS.seed, size = 256, leads = null, floorDepth = ICE_DEFAULTS.floorDepth } = {}) {
   const resolvedLeads = leads || generateLeads(seed);
   const { ceilingHeightAt, floorHeightAt, floorFlowAt, floorVertexAt, floorPools } = makeTerrain({ seed, leads: resolvedLeads, floorDepth });

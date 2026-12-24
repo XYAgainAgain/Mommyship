@@ -10,7 +10,7 @@ const TAU = Math.PI * 2;
 const SEGMENTS = 20, RINGS = 6, SPARKS = 9;
 const STRANDS = 2, TURNS = 4;
 
-// Every rate is a whole number of turns per loop, so the clock wraps without a jump and stays precise for hours.
+// Every rate must be a whole number of turns per loop, so the clock wraps without a jump
 const LOOP = 100; // s
 const uLoop = uniform(0);
 const spin = (turns) => uLoop.mul(turns).mul(TAU);
@@ -20,8 +20,7 @@ const unit = (v) => v.div(max(length(v), 1e-6));
 
 const uFade = uniform(1).onObjectUpdate(({ object }) => object.userData.stationFade ?? 1);
 
-/* All pads in one geometry. aBeam is (around 0–1, v 0–1, seed, w), w = 0 on a funnel and −1 on the swirl disc,
-   v = disc center → rim or funnel plate → mouth; a spark's is (corner x, corner y, seed, 1). */
+/* aBeam is (around 0–1, v 0–1, seed, w), w = 0 on a funnel and −1 on the swirl disc; a spark's is (corner x, corner y, seed, 1) */
 export function createBeamGeometry(pads, { radius, flare, height, lift, spark }) {
   const rng = createRng(420);
   const position = [], normal = [], beam = [], index = [];
@@ -49,7 +48,7 @@ export function createBeamGeometry(pads, { radius, flare, height, lift, spark })
     });
     for (let k = 0; k < SPARKS; k++) {
       const id = (k + rng.next()) / SPARKS, base = position.length / 3;
-      // A spark's normal slot holds (start angle, side, radius as a fraction of the outer funnel's).
+      // A spark's normal holds (start angle, side, radius as a fraction of the outer funnel's)
       const path = [rng.next() * TAU, side, 0.25 + 0.7 * rng.next()];
       for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) vert([x, y, z], path, [cx, cy, id, 1]);
       index.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -88,13 +87,12 @@ function createMaterial() {
   m.vertexNode = cameraProjectionMatrix.mul(vec4(viewPos, 1));
   m.colorNode = Fn(() => {
     const seed = vInfo.z, a = vInfo.x.mul(TAU), v = vInfo.y;
-    // The wave moves toward v = 0, so the wisps screw into the plate.
     const flow = v.mul(TAU * TURNS).add(spin(51)).add(seed.mul(TAU));
     const warp = sin(a.add(v.mul(7)).add(spin(18)).add(seed.mul(11))).mul(0.45);
     const crest = wave(cos(a.mul(STRANDS).add(flow).add(warp)));
     const ribbon = cube(crest).mul(crest).mul(crest);
     const torn = sin(a.mul(3).sub(v.mul(9)).sub(spin(27)).add(seed.mul(17))).mul(0.35).add(0.65);
-    // Dimming the far wall keeps its wisps from crossing the near wall's into a lattice.
+    // Dims the far wall, whose wisps cross the near wall's into a lattice
     const slope = dot(unit(vNormal), unit(vPos));
     const facing = smoothstep(0.05, 0.85, abs(slope)).mul(smoothstep(-0.3, 0.3, slope).oneMinus().mul(0.75).add(0.25));
     const plate = step(vInfo.w, -0.5), rest = clamp(v.oneMinus(), 0, 1), env = mix(rest.mul(sqrt(rest)), sqrt(rest), plate);
@@ -113,7 +111,7 @@ function createMaterial() {
     const glow = clamp(lit, 0, 1).mul(uFade);
     return vec4(tint.mul(glow), glow.mul(mix(0.5, 1, plate)));
   })();
-  // Purely additive light disappears over a sunlit white pad, so the beam also covers part of what's behind it.
+  // Purely additive light vanishes over a sunlit white pad
   m.blending = THREE.CustomBlending;
   m.blendSrc = THREE.OneFactor;
   m.blendDst = THREE.OneMinusSrcAlphaFactor;

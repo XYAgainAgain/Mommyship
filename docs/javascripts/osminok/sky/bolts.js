@@ -5,12 +5,11 @@ import { MAX_SEGMENTS } from './storm.js';
 import { aboveLine, paletteNode } from './common.js';
 import { lineAt } from './surface.js';
 
-// World y (m) of the strike glows and the flash wash on the text plane, and their largest half height
+// World m on the text plane
 const GLOW_Y = -14, WASH_Y = -10, GLOW_HALF = 30;
 export const SEA_GLOW = [GLOW_Y - GLOW_HALF, WASH_Y + GLOW_HALF];
 
-/* MAX_SEGMENTS quads per channel slot, rewritten when the slot takes a new strike: aSeg = (x0, y0, x1, y1)
-   world m, aMeta = (z, weight, reveal 0–1 from the start, 1 for a crawler), aLive = (channel, reveal, tint r, 0) */
+/* aSeg = (x0, y0, x1, y1) world m, aMeta = (z, weight, reveal 0–1, 1 for a crawler), aLive = (channel, reveal, tint r, 0) */
 export function createBolts(u, waves, channels) {
   const count = channels * MAX_SEGMENTS;
   const geo = instancedQuads(count, ['aSeg', 'aMeta', 'aLive'], (rng, row) => {
@@ -24,7 +23,7 @@ export function createBolts(u, waves, channels) {
   const p0 = seg.xy, p1 = seg.zw;
   const dir = normalize(p1.sub(p0).add(vec2(0, 1e-4)));
   const perp = vec2(dir.y.negate(), dir.x);
-  // m per CSS px at this distance, so a far bolt keeps a visible core
+  // m per CSS px, so a far bolt keeps a visible core
   const pxM = meta.x.negate().div(uTextDist).div(PX_PER_M);
 
   // `over` is the overhang past each end, in widths
@@ -34,23 +33,21 @@ export function createBolts(u, waves, channels) {
     const xy = mix(p0.sub(dir.mul(w.mul(over))), p1.add(dir.mul(w.mul(over))), along).add(perp.mul(positionLocal.x).mul(w));
     return vec3(xy, meta.x);
   };
-  // Bolts leave the cloud base softly; crawlers run along it
+  // Bolts fade in at the cloud base; crawlers run along it
   const shown = step(meta.z, live.y).mul(meta.y).mul(max(meta.w, smoothstep(0, 0.1, meta.z)));
   const across = uv().x.sub(0.5).mul(2);
   const tint = paletteNode(live.z);
 
-  // Double-sided: a bolt runs downward, which mirrors the quad and flips its winding
-  // Additive with no depth write, so one pass matches two; r184's compileAsync also misses the two-pass pipeline
+  // Double-sided, since a downward bolt flips the quad's winding; one pass, since three r184's compileAsync misses the two-pass pipeline
   const core = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   core.blending = THREE.AdditiveBlending;
   const corePx = meta.y.mul(10).add(8);
   core.positionNode = ribbon(corePx, 0.3);
   core.colorNode = Fn(() => {
     const a2 = across.mul(across).mul(corePx.div(2).pow(2));
-    // Linear over the overhang, so two segments sum to one at their joint and never bead
+    // Linear over the overhang, so two segments sum to one at their joint
     const w = pxM.mul(corePx);
     const join = min(uv().y, uv().y.oneMinus()).mul(length(p1.sub(p0)).div(w).add(0.6)).div(0.6).clamp(0, 1);
-    // White-hot at the center, so the strike's color shows in the edges and the glow
     const hot = mix(tint, vec3(1), exp(a2.mul(-1.5))).mul(exp(a2.mul(-0.9))).add(tint.mul(exp(across.mul(across).mul(-6)).mul(0.22)));
     return vec4(hot.mul(live.x.mul(shown).mul(join).mul(1.6)).mul(aboveLine(lineAt(waves).x)), 1);
   })();
@@ -64,7 +61,7 @@ export function createBolts(u, waves, channels) {
   const glowPx = meta.y.mul(30).add(18);
   glow.positionNode = ribbon(glowPx, 0.5);
   glow.colorNode = Fn(() => {
-    // Fades over the half-width overhang past each end, in widths, so joints show no notch
+    // Fades over the overhang, so joints show no notch
     const w = pxM.mul(glowPx);
     const ends = min(uv().y, uv().y.oneMinus()).mul(length(p1.sub(p0)).add(w)).div(w);
     const k = disc(2.5, vec2(across, 0)).mul(smoothstep(0, 0.5, ends));
@@ -73,7 +70,7 @@ export function createBolts(u, waves, channels) {
   const lightMesh = new THREE.Mesh(geo, glow);
   lightMesh.frustumCulled = false;
 
-  // Under each sea strike, plus one wide wash for in-cloud flashes: aG = (x, y, width, gain) on the text plane, aC its color
+  // One per channel plus a wash for in-cloud flashes: aG = (x, y, width, gain) on the text plane, aC = color
   const gGeo = instancedQuads(channels + 1, ['aG', 'aC'], (rng, row) => { row[0] = [0, WASH_Y, 1, 0]; row[1] = [1, 1, 1, 0]; });
   const gAttr = gGeo.getAttribute('aG'), cAttr = gGeo.getAttribute('aC');
   const G = slot('aG'), GC = slot('aC');
@@ -91,7 +88,7 @@ export function createBolts(u, waves, channels) {
     mesh,
     lightMesh,
     seaGlow,
-    /* `e` is the storm's channel entry or null; `x` the strike's world x (m), `seaGain` its glow under the sea */
+    /* `e` is the storm's channel entry or null, `x` in world m, `seaGain` the glow under the sea */
     set(i, e, x, seaGain) {
       const base = i * MAX_SEGMENTS;
       const s = e ? e.strike : null;
@@ -118,7 +115,6 @@ export function createBolts(u, waves, channels) {
       const dist = s ? (s.target ? -s.target.z : s.dist) : 1;
       put(gAttr.array, i * 4, bolt ? ((x + s.seaDx) * uTextDist.value) / dist : 0, GLOW_Y, bolt ? 80 : 1, bolt ? seaGain : 0);
     },
-    /* `color` is the flash light's mixed color */
     wash(gain, color) {
       put(gAttr.array, channels * 4, 0, WASH_Y, uViewM.value * uAspect.value * 0.7, gain);
       put(cAttr.array, channels * 4, color.r, color.g, color.b, 0);

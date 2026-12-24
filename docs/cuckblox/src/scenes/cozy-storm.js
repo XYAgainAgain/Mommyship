@@ -1,5 +1,3 @@
-// Cozy Storm's backdrop: the terminal sits behind a six-pane gunmetal window looking out at a storm, lit by neon
-// inside. Outside, a downpour over a dark far skyline; on the glass, a small automaton of drops that merge and trickle.
 import { VISIBLE_ROWS, Mulberry32 } from '../core/engine.js';
 import {
   PX_PER_CELL, M, BACKDROP_W, BACKDROP_H, WELL_W, WELL_H, MIN_FLASH_GAP, MAX_SPRITES, backdropRect, clamp, smooth, frac, mod,
@@ -11,17 +9,13 @@ const BW = BACKDROP_W;
 const BH = BACKDROP_H;
 const N = BW * BH;
 
-// The window, in backdrop pixels: outer stiles and rails three pixels thick inside the well, two-pixel muntins, and
-// a sill console across the bottom. Bars must stay at least two wide so a landing's 3×3 merge never reaches the next pane.
+// Bars stay at least two backdrop pixels wide, so a landing's 3×3 merge never reaches the next pane
 const PANE_COLS = [[M + 3, M + 19], [M + 21, M + 37]];
 const PANE_ROWS = [[M + 3, M + 24], [M + 26, M + 47], [M + 49, M + 70]];
-/** The six panes, two columns by three rows, as [x0, x1) × [y0, y1) backdrop pixel ranges. */
+/** [x0, x1) × [y0, y1) in backdrop pixels. */
 export const PANES = PANE_ROWS.flatMap(([y0, y1]) => PANE_COLS.map(([x0, x1]) => ({ x0, x1, y0, y1 })));
-/** First row of the sill, under the bottom rail. */
 export const SILL = PANE_ROWS[2][1] + 3;
-/** Where the far skyline starts; lightning brightens only the sky above it. */
 export const SKYLINE = M + 58;
-/** The window's shape, for frame painters such as `paintWoodWindow`. */
 export const WINDOW = { panes: PANES, sill: SILL, width: BW, height: BH };
 const paneAt = new Int8Array(N).fill(-1);
 const bottomRow = new Uint8Array(N);
@@ -29,28 +23,27 @@ PANES.forEach((p, i) => {
   for (let y = p.y0; y < p.y1; y++) paneAt.fill(i, y * BW + p.x0, y * BW + p.x1);
   bottomRow.fill(1, (p.y1 - 1) * BW + p.x0, (p.y1 - 1) * BW + p.x1);
 });
-/** Which pane a backdrop pixel is glass of, or -1 on the frame. */
+/** -1 on the frame. */
 export const paneOf = (x, y) => (x >= 0 && x < BW && y >= 0 && y < BH ? paneAt[y * BW + x] : -1);
 const onBottomRow = (cell) => bottomRow[cell] === 1;
 
-// The pane steps on a fixed tick so a slow frame never teleports a drop, and the same seed always rains the same
+// Fixed, so a seed always rains the same
 const TICK = 1 / 60;
 const MAX_TICKS = 15;
-/** Seconds of rain the glass has already seen when the scene starts, so it's never bone dry (or bare when still). */
+/** Seconds of rain simulated in the constructor. */
 const PREWARM = 14;
 const LAND_RATE = 18;
 export const MAX_BEADS = 120;
 export const MAX_RUNNERS = 40;
-/** Backdrop pixels a second every trickle crawls down the glass, whatever its size and however it let go. */
+/** Backdrop pixels/s. */
 export const TRICKLE = 6;
 const MEANDER = 0.04;
 const LAND_MASS = [0.35, 0.9];
 const RUN_MASS = 2.8;
-// A bead sitting in a fresh trail lets go sooner, the way real rivulets reuse each other's paths
 const WET_RUN_MASS = 2;
 const STOP_MASS = 1.2;
 const TRAIL_LOSS = 0.04;
-// Water pooled on a muntin or the sill runs off along the bar, so pools stay small and never hog the bead budget
+// Pools drain so they never use up MAX_BEADS
 const POOL_MAX = 2.4;
 const POOL_DRAIN = 0.12;
 const WET_LIFE = 6;
@@ -58,14 +51,12 @@ const WET_EVERY = 4;
 const TRAIL_LEVELS = [0.12, 0.3, 0.55];
 const TRAIL_ALPHA = [0.07, 0.12, 0.18];
 
-// The downpour outside: fast, long, faint streaks
 const RAIN_COUNT = 44;
 const RAIN_SPEED = [160, 80];
 const RAIN_LEN = 6;
 const RAIN_SLANT = 0.12;
 const RAIN_ALPHA = 0.13;
 
-// Lightning is a rare, soft brightening behind the glass, with a far bolt now and then
 const STRIKE_GAP = [7, 9];
 const SKY_LIFE = 1.6;
 const SKY_RISE = 0.12;
@@ -75,8 +66,6 @@ const GLOOM_TIME = 1.4;
 const GLOOM = 0.35;
 const STILL_T = 2.3;
 
-// Neon inside: a pink tube along the sill and a short teal one on the top rail, each with a soft glow on the
-// glass beside it. Now and then one dips gently: never a blackout, and dips start at least DIP_EVERY apart.
 const PINK_TUBE = [[M + 2, 9], [M + 12, 8], [M + 21, 8], [M + 30, 8]].map(([x, w]) => [x, SILL, w]);
 export const NEON = [
   { tube: PINK_TUBE, color: '#ff6aa8', glow: '#ff4f9a', alpha: 0.5, glowAlpha: 0.3, x0: M + 1, x1: M + WELL_W - 1, above: [0.6, 0.45, 0.34, 0.25, 0.17, 0.11, 0.07, 0.04], below: [0.5, 0.28, 0.12] },
@@ -84,12 +73,11 @@ export const NEON = [
 ];
 const FLICKER_GAP = [8, 14];
 const DIP_LIFE = 0.45;
+// Dips start at least this many seconds apart and never black out a tube
 export const DIP_EVERY = 0.6;
 const DIP_DEPTH = [0.2, 0.22];
-/** The deepest a dip ever goes, so a tube never drops below 1 - DIP_MAX of its glow. */
 export const DIP_MAX = DIP_DEPTH[0] + DIP_DEPTH[1];
 
-// Status lights pulse slowly (a second or more a cycle), as does the far antenna's warning light
 const LED = { low: 0.12, high: 0.55 };
 const LEDS = [
   [M + 5, M + 1, '#ffb347', 2.9, 0.1],
@@ -111,19 +99,14 @@ const C = {
   shadow: '#0b1118',
   lamp: '#ffb35c',
 };
-/** The drop layer's colors, the only ones drawn on the glass itself. */
 export const DROP_COLORS = [C.trail, C.bead, C.shine, C.shadow];
-// Dark gunmetal paneling, its lit edges warmed a touch by the room
 const METAL = {
   margin: '#111317', base: '#1d1f24', plate: '#22252b', lit: '#3d3633', shade: '#111317', seam: '#0c0d10', rivet: '#57504f',
   vent: '#08090c', pipe: '#262b33', collar: '#3b3f48', screen: '#0b1517', glyph: '#7a6136', sillLit: '#46353c',
 };
 
-/** A slow, smooth 0–1 pulse, so no light here ever snaps on or off. */
 const pulse = (t, period, phase) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (t / period + phase));
 
-/** A tube's glow as a stepped band of rows above and below it, fading toward the band's ends; it covers a strip a few
- *  pixels tall, never the window. */
 export function paintNeonGlow(p, { tube, glow, x0, x1, above, below }) {
   const y = tube[0][1];
   p.fillStyle = glow;
@@ -141,7 +124,6 @@ export function paintNeonGlow(p, { tube, glow, x0, x1, above, below }) {
 }
 
 export class CozyStormScene {
-  /** `makeBitmap(w, h, paint)` lets the renderer lend its own scratch canvas, so the page keeps a single one. */
   constructor({ reducedMotion = false, seed = 0xc0257, makeBitmap = null } = {}) {
     this.reducedMotion = !!reducedMotion;
     this.seed = seed;
@@ -155,7 +137,6 @@ export class CozyStormScene {
     this.rain = makeRain(() => this.rng.next(), RAIN_COUNT, RAIN_SPEED);
     this.mass = new Float32Array(N);
     this.wet = new Float32Array(N);
-    // The cells with any wetness left, so drying visits only those instead of the whole glass
     this.wetCells = new Int16Array(N);
     this.wetCount = 0;
     this.slot = new Int16Array(N).fill(-1);
@@ -181,8 +162,6 @@ export class CozyStormScene {
     return this.flash.log;
   }
 
-  /** True only when the next backdrop would match the last one pixel for pixel. Only reduced motion ever holds
-   *  still, and then the game-over gloom is the one thing that still fades in on its own. */
   get still() {
     return this.reducedMotion && !this.dirty && this.#gloom() === this.drawnGloom;
   }
@@ -194,13 +173,11 @@ export class CozyStormScene {
     this.dirty = true;
   }
 
-  /** A new run brings the sky back to life; the glass keeps its rain. */
   reset() {
     this.#clearRun();
     this.dirty = true;
   }
 
-  /** Cozy Storm has no dive, so nothing ever goes under. */
   plunge() {}
 
   onGameOver() {
@@ -230,7 +207,6 @@ export class CozyStormScene {
     if (this.effects.length) this.effects = this.effects.filter((e) => t < e.start + e.life);
   }
 
-  /** How bright neon tube `i` is right now, 1 at full glow; reduced motion holds it steady. */
   neonLevel(i) {
     if (this.reducedMotion) return 1;
     let dip = 0;
@@ -241,8 +217,6 @@ export class CozyStormScene {
     return 1 - dip;
   }
 
-  /** A clear thumps the glass: drops beside the cleared rows let go, and four lines shake the whole window loose.
-   *  `rows` count from the top of the well. */
   onClear({ rows = [], lines = rows.length } = {}) {
     if (this.reducedMotion) return;
     const n = clamp(lines || 1, 1, 4);
@@ -285,7 +259,6 @@ export class CozyStormScene {
     this.drawnGloom = over;
     this.dirty = false;
     if (over > 0) {
-      // Game over: the storm outside sinks into gloom; the frame drawn over it stays lamplit
       ctx.globalAlpha = GLOOM * over;
       ctx.fillStyle = '#000';
       ctx.fillRect(g.ox, g.oy, g.w, g.h);
@@ -294,23 +267,20 @@ export class CozyStormScene {
     this.drawn.set('frame', 1);
     this.drawn.set('neon', this.#drawNeon());
     this.drawn.set('leds', this.#drawLeds(t));
-    // A desk lamp's warm reflection in the glass
     g.glow(C.lamp, 10, M + 8, M + 14, 0.12);
     this.drawn.set('lamp', 1);
     this.drawn.set('pane', this.#drawPane(bright));
     ctx.restore();
-    // restore() keeps the current path, so drop the clip rect before the renderer's next fill()
+    // restore() keeps the clip path
     ctx.beginPath();
   }
 
-  /** Everything happens behind the glass, so nothing draws over the blocks. */
   drawEffects() {}
 
   dispose() {
     this.sprites.dispose();
   }
 
-  /** How far the game-over gloom has sunk in, 0 to 1. */
   #gloom() {
     return this.overAt === null ? 0 : smooth(clamp((this.t - this.overAt) / GLOOM_TIME, 0, 1));
   }
@@ -322,22 +292,21 @@ export class CozyStormScene {
     this.nextStrike = this.t + 3 + this.rng.next() * 4;
   }
 
-  /** The skyline's blocky towers as [x, width, height above the skyline], from the outside plate's own stream. */
+  /** [x, width, rows from SKYLINE down to the top]. */
   #towers() {
     const rng = new Mulberry32(this.seed + 7919);
-    // The sky's 50 specks take the stream's first 100 values
+    // #paintOutside's 50 sky specks use the stream's first 100 values
     for (let i = 0; i < 100; i++) rng.next();
     return Array.from({ length: 5 }, () => [M + Math.floor(rng.next() * 36), 2 + Math.floor(rng.next() * 2), Math.floor(rng.next() * 5)]);
   }
 
-  /** An antenna's warning light on the tallest tower whose mast shows through the glass, if any does. */
+  /** null when no mast shows through the glass. */
   #beacon() {
     const masts = this.towers.map(([tx, w, h]) => ({ x: tx + Math.floor(w / 2), y: SKYLINE + h - 3, h }));
     const seen = masts.filter((b) => paneOf(b.x, b.y) >= 0 && paneOf(b.x, b.y + 2) >= 0);
     return seen.sort((a, b) => a.h - b.h)[0] ?? null;
   }
 
-  /** The storm sky down to a faint, dark far skyline: rolling hills and a few blocky towers, lit here and there. */
   #paintOutside(p) {
     const rng = new Mulberry32(this.seed + 7919);
     const r = () => rng.next();
@@ -351,13 +320,11 @@ export class CozyStormScene {
       p.fillRect(x, top, 1, BH - top);
     }
     if (this.beacon) p.fillRect(this.beacon.x, this.beacon.y + 1, 1, 2);
-    // Nearer ground, a shade darker, below the lowest hilltop
     p.fillStyle = '#0d1117';
     p.fillRect(0, SKYLINE + 10, BW, BH - SKYLINE - 10);
     p.fillStyle = '#6a5a3c';
     p.globalAlpha = 0.35;
     for (const [tx, w, h] of towers.slice(0, 3)) p.fillRect(tx + Math.floor(w / 2), SKYLINE + h + 2, 1, 1);
-    // A few more lit windows, cool screens and warm rooms, a little dimmer
     const lit = new Mulberry32(this.seed + 15485863);
     p.globalAlpha = 0.25;
     for (const [tx, w, h] of towers) {
@@ -367,8 +334,6 @@ export class CozyStormScene {
     p.globalAlpha = 1;
   }
 
-  /** The window: gunmetal stiles, rails, and muntins lit from above by the room, riveted plates, a pipe and vents,
-   *  a console sill with a dim readout, and clear panes. The neon and status lights are drawn live over it. */
   #paintFrame(p) {
     const fill = (color, x, y, w = 1, h = 1) => {
       p.fillStyle = color;
@@ -381,7 +346,6 @@ export class CozyStormScene {
     fill(METAL.base, L, L, WELL_W, WELL_H);
     for (const q of PANES) p.clearRect(q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0);
     for (const q of PANES) {
-      // Each bar catches the lamp on its top and left edges and falls into shade on the others
       fill(METAL.lit, q.x0 - 1, q.y1, q.x1 - q.x0 + 2, 1);
       fill(METAL.shade, q.x0 - 1, q.y0 - 1, q.x1 - q.x0 + 2, 1);
       fill(METAL.lit, q.x1, q.y0, 1, q.y1 - q.y0);
@@ -391,24 +355,24 @@ export class CozyStormScene {
       fill(METAL.rivet, x, y);
       fill(METAL.seam, x, y + 1);
     };
-    // Left stile: riveted plates
+    // Left stile
     for (const [, y1] of PANE_ROWS) {
       fill(METAL.seam, L, y1 - 10, 2, 1);
       bolt(L + 1, y1 - 14);
       bolt(L + 1, y1 - 7);
     }
-    // Right stile: a coolant pipe held by clamps
+    // Right stile
     const px = PANE_COLS[1][1] + 1;
     fill(METAL.pipe, px, PANE_ROWS[0][0], 1, PANE_ROWS[2][1] - PANE_ROWS[0][0]);
     for (let y = PANE_ROWS[0][0] + 5; y < PANE_ROWS[2][1]; y += 12) fill(METAL.collar, px, y, 2, 1);
-    // Muntin hubs where the bars cross
+    // Muntin hubs
     for (const y of [PANE_ROWS[0][1], PANE_ROWS[1][1]]) {
       const x = PANE_COLS[0][1];
       fill(METAL.plate, x, y, 2, 2);
       fill(METAL.rivet, x, y);
       fill(METAL.seam, x + 1, y + 1);
     }
-    // Top rail: sockets for two status lights, a vent, and the teal tube's groove and brackets
+    // Top rail
     for (let x = L + 10; x <= L + 18; x += 2) fill(METAL.vent, x, L + 1);
     for (const [x, , w] of NEON[1].tube) {
       fill(METAL.seam, x, L + 1, w, 1);
@@ -417,7 +381,7 @@ export class CozyStormScene {
     }
     for (const d of LEDS) fill(METAL.seam, d.x, d.y);
     for (const x of [L + 4, L + 15, L + 25, L + 35]) bolt(x, PANE_ROWS[2][1] + 1);
-    // The sill console: the pink tube's channel and brackets, a lit lip, then vents, a readout, lights, and a pipe
+    // Sill console
     fill(METAL.seam, L, SILL, WELL_W, 1);
     for (const [x, , w] of PINK_TUBE) {
       fill(METAL.rivet, x - 1, SILL);
@@ -437,7 +401,7 @@ export class CozyStormScene {
     for (const y of [SILL + 3, SILL + 5]) fill(METAL.vent, L + 36, y, 3, 1);
     fill(METAL.pipe, L, B, WELL_W, 1);
     for (const x of [L + 5, L + 16, L + 27, L + 37]) fill(METAL.collar, x, B);
-    // Chamfered outer corners, each with a lit bevel
+    // Outer corners
     for (const [x, y, sx2, sy] of [[L, L, 1, 1], [R, L, -1, 1], [L, B, 1, -1], [R, B, -1, -1]]) {
       fill(METAL.margin, x, y);
       fill(METAL.margin, x + sx2, y);
@@ -446,7 +410,7 @@ export class CozyStormScene {
       fill(METAL.lit, x + sx2, y + sy);
       fill(METAL.lit, x, y + 2 * sy);
     }
-    // The glass: a soft shadow under each pane's top and left lip, and two faint glare streaks
+    // Lip shadows and glare
     p.fillStyle = '#06080b';
     p.globalAlpha = 0.3;
     for (const q of PANES) {
@@ -464,12 +428,11 @@ export class CozyStormScene {
     p.globalAlpha = 1;
   }
 
-  /** Books each tube's next flicker: one to three gentle dips, DIP_EVERY apart, then a long steady stretch. */
   #scheduleFlicker(t) {
     const r = this.neonRng;
     for (const n of this.neon) {
       if (n.dips.length && t > n.dips[0].start + DIP_LIFE) n.dips = n.dips.filter((d) => t < d.start + DIP_LIFE);
-      // Back from reduced motion (or a stalled clock), drop what was booked and wait a full gap, so no dip starts mid-way
+      // After reduced motion or a stalled clock, wait a full gap so no dip starts midway
       if (this.neonRestart || n.next < t - FLICKER_GAP[0]) {
         n.dips = [];
         n.next = t + FLICKER_GAP[0] + r.next() * FLICKER_GAP[1];
@@ -483,7 +446,6 @@ export class CozyStormScene {
     this.neonRestart = false;
   }
 
-  /** Each neon tube and its soft glow on the glass and frame beside it; returns the fills and plates drawn. */
   #drawNeon() {
     const g = this.pen;
     const { ctx } = g;
@@ -560,7 +522,6 @@ export class CozyStormScene {
     if (this.ticks % WET_EVERY === 0) {
       const k = Math.exp((-WET_EVERY * TICK) / WET_LIFE);
       const { wet, wetCells } = this;
-      // Backwards, since a cell that dries swaps the last one into its place
       for (let i = this.wetCount - 1; i >= 0; i--) {
         const c = wetCells[i];
         if (wet[c] < 0.02) {
@@ -568,8 +529,8 @@ export class CozyStormScene {
           wetCells[i] = wetCells[--this.wetCount];
         } else wet[c] *= k;
       }
-      // Backwards, since taking a bead moves the last one into its slot
       const drain = POOL_DRAIN * WET_EVERY * TICK;
+      // Backwards, since #takeBead moves the last bead into the freed slot
       for (let i = this.count - 1; i >= 0; i--) {
         const cell = this.beads[i];
         if (!onBottomRow(cell)) continue;
@@ -579,7 +540,6 @@ export class CozyStormScene {
     }
   }
 
-  /** A drop lands; every bead it touches coalesces into the biggest, which runs once it's heavy enough. */
   #land(x, y, m) {
     let best = -1;
     let total = m;
@@ -607,8 +567,7 @@ export class CozyStormScene {
     if (this.mass[best] >= need) this.#letGo(best, 0);
   }
 
-  /** A bead becomes a runner; `coast` rows pass before it can stop, so a knocked-loose drop really slides. A bead
-   *  already pooled on a bar has nowhere to run. */
+  /** `coast` is the rows it runs before it can stop. */
   #letGo(cell, coast) {
     if (this.runners.length >= MAX_RUNNERS || onBottomRow(cell)) return;
     const x = cell % BW;
@@ -623,7 +582,6 @@ export class CozyStormScene {
     while (!run.done && Math.floor(run.y) > run.row) {
       const row = run.row + 1;
       if (row >= q.y1) {
-        // It reached the bar below its pane and pools there
         run.done = true;
         const cell = run.row * BW + run.x;
         if (this.#addBead(cell, Math.max(0.3, run.m))) this.mass[cell] = Math.min(this.mass[cell], POOL_MAX);
@@ -645,7 +603,6 @@ export class CozyStormScene {
         this.wet[c] = 1;
       }
       run.m -= TRAIL_LOSS;
-      // Now and then a rivulet leaves a bead behind on its way down
       if (run.m > 1.5 && r.next() < 0.03 && this.#addBead(prev, 0.5)) run.m -= 0.5;
       if (run.coast > 0) run.coast--;
       else if (run.m < STOP_MASS) {
@@ -657,7 +614,6 @@ export class CozyStormScene {
 
   // Drawing
 
-  /** The downpour outside, behind the frame (which hides whatever falls on the bars); returns the streaks drawn. */
   #drawRain(t) {
     const g = this.pen;
     const D = SILL + RAIN_LEN;
@@ -690,7 +646,6 @@ export class CozyStormScene {
     this.effects.push({ kind: 'sky', start: t, life: SKY_LIFE, k, px });
   }
 
-  /** The sky behind the glass brightens, inside the well only, and a far bolt shows through when there is one. */
   #drawStrike(e) {
     const b = this.#strikeCurve(e) * e.k;
     if (b <= 0.001) return;
@@ -702,8 +657,6 @@ export class CozyStormScene {
     this.drawn.set('strike', (this.drawn.get('strike') ?? 0) + 1);
   }
 
-  /** Trails as run-length columns grouped by wetness, then beads and runners, each kept on its own pane; returns
-   *  the drops drawn. */
   #drawPane(bright) {
     const g = this.pen;
     const { ctx } = g;
@@ -724,7 +677,6 @@ export class CozyStormScene {
         start = y;
       }
     }
-    // Lightning outside lights the drops up a little too
     const lift = 1 + 1.5 * bright;
     const big = this.big;
     big.length = 0;
@@ -756,7 +708,7 @@ export class CozyStormScene {
       }
       ctx.globalAlpha = Math.min(1, 0.7 * lift);
       g.dot(run.x, top, w, run.row - top + 1);
-      // The next pixel down fills in as the drop creeps toward it, so the crawl reads smooth on the chunky grid
+      // Fades in the next pixel down, for a sub-pixel crawl
       const lead = frac(run.y);
       if (run.row + 1 < q.y1 && lead > 0.2) {
         ctx.globalAlpha = Math.min(1, 0.55 * lead * lift);
@@ -764,7 +716,6 @@ export class CozyStormScene {
       }
       big.push(run.x, top, run.m, q);
     }
-    // Big drops read as lenses: a dark rim under them and the room's warm light caught on top
     ctx.fillStyle = C.shadow;
     ctx.globalAlpha = 0.35;
     for (let i = 0; i < big.length; i += 4) {

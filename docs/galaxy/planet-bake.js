@@ -2,23 +2,25 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { main as bakeVert } from './tsl/vert/planet-bake.tsl.js';
 import {
-  main as bakeFrag, uSeed, uPlanetMode, uSlopeness, uOceanLevel,
+  createPlanetBakeFrag, uSeed, uSlopeness, uOceanLevel,
   uTemperature, uCraterDensity, uSpecular, uBaseColor1, uBaseColor2,
   uBaseColor3, uAtmoIntensity, uAtmoTint, uBandCount, uWarpStrength,
   uStormSize, uCrackScale, uSubsurfaceColor, uEmissiveIntensity,
   uEmissiveColor, uBulbosity, uCrystalMetric, uMoistureOffset, uBiomeCount,
-  uTerrainType, uCrackPattern,
+  uTerrainType, uCrackPattern, uLand, uRange, uGround, uClimate, uRiverMap,
 } from './tsl/frag/planet-bake.tsl.js';
 import { parsePlanetType, findParentStar } from './planet-params.js';
+import { isBaked, NO_RIVERS, setTerrainUniforms } from './terrain.js';
 
 const ATLAS_SIZE = 256;
-/* RGBA texels per body in the live-atlas param texture (layout in buildParamTexture) */
+/* RGBA texels per body */
 export const PARAM_TEXELS = 8;
 
 const _color = new THREE.Color();
+const bakeGeo = new THREE.PlaneGeometry(2, 2);
+const bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-/* Per-body params → 8×N float texture for the live atlas shader — per-instance data
-   can't ride vertex attributes (planetMarkers binds 7 of WebGPU's 8 buffer cap) */
+/* Not vertex attributes: planetMarkers binds 7 of WebGPU's 8 buffers */
 export function buildParamTexture(planetIds, paramsCache) {
   const rows = planetIds.length;
   const data = new Float32Array(PARAM_TEXELS * 4 * rows);
@@ -51,7 +53,7 @@ export function buildParamTexture(planetIds, paramsCache) {
     data[o + 31] = p.crackPattern ?? 0;
   }
   const tex = new THREE.DataTexture(data, PARAM_TEXELS, rows, THREE.RGBAFormat, THREE.FloatType);
-  /* float32 is unfilterable-float on WebGPU — Nearest keeps the sampler non-filtering */
+  /* WebGPU can't filter float32 */
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -59,12 +61,58 @@ export function buildParamTexture(planetIds, paramsCache) {
   return tex;
 }
 
-/**
- * Bake procedural planet/moon surfaces into a DataArrayTexture atlas, one layer per body.
- * @param {THREE.WebGPURenderer} renderer
- * @param {Object} bodies — galaxyData.bodies keyed by ID
- * @returns {{ atlas, layerMap, churnMap, paramsCache }}
- */
+function makeBakeQuad(mode) {
+  const mat = new MeshBasicNodeMaterial();
+  mat.positionNode = bakeVert();
+  mat.fragmentNode = createPlanetBakeFrag(mode)();
+  mat.depthTest = false;
+  mat.depthWrite = false;
+  return new THREE.Mesh(bakeGeo, mat);
+}
+
+function setBakeUniforms(params) {
+  uSeed.value              = params.seed;
+  uSlopeness.value         = params.slopeness;
+  uOceanLevel.value        = params.oceanLevel;
+  uTemperature.value       = params.temperature;
+  uCraterDensity.value     = params.craterDensity;
+  uSpecular.value          = params.specular;
+  _color.set(params.baseColor1);
+  uBaseColor1.value.set(_color.r, _color.g, _color.b);
+  _color.set(params.baseColor2);
+  uBaseColor2.value.set(_color.r, _color.g, _color.b);
+  _color.set(params.baseColor3);
+  uBaseColor3.value.set(_color.r, _color.g, _color.b);
+  uAtmoIntensity.value     = params.atmosphereIntensity;
+  _color.set(params.atmosphereTint);
+  uAtmoTint.value.set(_color.r, _color.g, _color.b);
+  uBandCount.value         = params.bandCount;
+  uWarpStrength.value      = params.warpStrength;
+  uStormSize.value         = params.stormSize;
+  uCrackScale.value        = params.crackScale;
+  _color.set(params.subsurfaceColor);
+  uSubsurfaceColor.value.set(_color.r, _color.g, _color.b);
+  uEmissiveIntensity.value = params.emissiveIntensity;
+  _color.set(params.emissiveColor);
+  uEmissiveColor.value.set(_color.r, _color.g, _color.b);
+  uBulbosity.value         = params.bulbosity;
+  uCrystalMetric.value     = params.crystalMetric ?? 0;
+  uMoistureOffset.value    = params.moistureOffset ?? 0.0;
+  uBiomeCount.value        = params.biomeCount ?? 0.5;
+  uTerrainType.value       = params.terrainType ?? 1;
+  uCrackPattern.value      = params.crackPattern ?? 0;
+  setTerrainUniforms(params, uSeed, uLand, uRange, uGround, uClimate, uRiverMap);
+}
+
+function buildMips(renderer, texture, layers) {
+  try {
+    /* All layers at once stall Firefox for half a second */
+    if (layers) renderer.backend.get(texture).mipmapLayers = new Set(layers);
+    renderer.backend.generateMipmaps(texture);
+  }
+  catch (e) { console.warn('Planet atlas mip generation failed:', e); }
+}
+
 export async function bakePlanetAtlas(renderer, bodies) {
   const planetIds = Object.keys(bodies).filter(id => {
     const t = bodies[id].type;
@@ -72,22 +120,17 @@ export async function bakePlanetAtlas(renderer, bodies) {
   });
   if (planetIds.length === 0) return { atlas: null, layerMap: new Map() };
 
-  const bakeMat = new MeshBasicNodeMaterial();
-  bakeMat.positionNode = bakeVert();
-  bakeMat.fragmentNode = bakeFrag();
-  bakeMat.depthTest = false;
-  bakeMat.depthWrite = false;
-
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bakeMat);
   const bakeScene = new THREE.Scene();
-  bakeScene.add(quad);
-  const bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  /* One quad per mode, so their smaller shaders compile in parallel */
+  const quads = new Map();
 
   const rtOptions = {
     minFilter: THREE.LinearMipmapLinearFilter,
     magFilter: THREE.LinearFilter,
     type: THREE.HalfFloatType,
     generateMipmaps: true,
+    /* On, each body's render rebuilds every layer's mips; buildMips() does it once */
+    mipmapsAutoUpdate: false,
   };
   const arrayRT = new THREE.WebGLArrayRenderTarget(ATLAS_SIZE, ATLAS_SIZE, planetIds.length, rtOptions);
   arrayRT.texture.wrapS = THREE.RepeatWrapping;
@@ -97,73 +140,83 @@ export async function bakePlanetAtlas(renderer, bodies) {
   const paramsCache = new Map();
   const prevRT = renderer.getRenderTarget();
 
-  const parentStarCache = new Map();
-  for (const id of planetIds) {
-    parentStarCache.set(id, findParentStar(id, bodies));
-  }
+  const modes = [];
+  planetIds.forEach((id, i) => {
+    const params = parsePlanetType(bodies[id], id, findParentStar(id, bodies), bodies);
+    layerMap.set(id, i);
+    churnMap.set(id, params.churn || 0);
+    paramsCache.set(id, params);
+    const mode = modes[i] = params.mode;
+    if (!quads.has(mode)) {
+      quads.set(mode, makeBakeQuad(mode));
+      bakeScene.add(quads.get(mode));
+    }
+  });
 
-  /* finally, not catch: a throw mid-bake must still unbind the RT and free the bake material */
   try {
+    renderer.setRenderTarget(arrayRT, 0);
+    const compiled = renderer.compileAsync(bakeScene, bakeCam);
+    renderer.setRenderTarget(prevRT);
+    await compiled;
+
     for (let i = 0; i < planetIds.length; i++) {
-      const id = planetIds[i];
-      const body = bodies[id];
-      const parentStar = parentStarCache.get(id);
-      const params = parsePlanetType(body, id, parentStar, bodies);
+      for (const [mode, quad] of quads) quad.visible = mode === modes[i];
 
-      layerMap.set(id, i);
-      churnMap.set(id, params.churn || 0);
-      paramsCache.set(id, params);
+      setBakeUniforms(paramsCache.get(planetIds[i]));
 
-      uSeed.value              = params.seed;
-      uPlanetMode.value        = params.mode;
-      uSlopeness.value         = params.slopeness;
-      uOceanLevel.value        = params.oceanLevel;
-      uTemperature.value       = params.temperature;
-      uCraterDensity.value     = params.craterDensity;
-      uSpecular.value          = params.specular;
-      _color.set(params.baseColor1);
-      uBaseColor1.value.set(_color.r, _color.g, _color.b);
-      _color.set(params.baseColor2);
-      uBaseColor2.value.set(_color.r, _color.g, _color.b);
-      _color.set(params.baseColor3);
-      uBaseColor3.value.set(_color.r, _color.g, _color.b);
-      uAtmoIntensity.value     = params.atmosphereIntensity;
-      _color.set(params.atmosphereTint);
-      uAtmoTint.value.set(_color.r, _color.g, _color.b);
-      uBandCount.value         = params.bandCount;
-      uWarpStrength.value      = params.warpStrength;
-      uStormSize.value         = params.stormSize;
-      uCrackScale.value        = params.crackScale;
-      _color.set(params.subsurfaceColor);
-      uSubsurfaceColor.value.set(_color.r, _color.g, _color.b);
-      uEmissiveIntensity.value = params.emissiveIntensity;
-      _color.set(params.emissiveColor);
-      uEmissiveColor.value.set(_color.r, _color.g, _color.b);
-      uBulbosity.value         = params.bulbosity;
-      uCrystalMetric.value     = params.crystalMetric ?? 0;
-      uMoistureOffset.value    = params.moistureOffset ?? 0.0;
-      uBiomeCount.value        = params.biomeCount ?? 0.5;
-      uTerrainType.value       = params.terrainType ?? 1;
-      uCrackPattern.value      = params.crackPattern ?? 0;
-
-      /* Straight into the layer: a scratch target plus copy pass cost a second render and a
-         throwaway mip chain per body */
       renderer.setRenderTarget(arrayRT, i);
-      renderer.clear();
       renderer.render(bakeScene, bakeCam);
 
-      if (i % 8 === 7) await new Promise(r => setTimeout(r, 0));
+      if (i % 8 === 7) {
+        renderer.setRenderTarget(prevRT);
+        await new Promise(r => setTimeout(r, 0));
+      }
     }
   } finally {
     renderer.setRenderTarget(prevRT);
-    quad.geometry.dispose();
-    bakeMat.dispose();
+    /* Kept built, since a river map or a slider redraws a layer later */
+    for (const [mode, quad] of quads) if (isBaked(mode)) keepLayerScene(mode, quad); else quad.material.dispose();
   }
 
-  /* WebGPU never auto-generates array RT mips — without this, mips 1+ stay
-     zero and distant planets alias into checkerboard shimmer */
-  try { renderer.backend.generateMipmaps(arrayRT.texture); }
-  catch (e) { console.warn('Planet atlas mip generation failed:', e); }
+  buildMips(renderer, arrayRT.texture);
 
-  return { atlas: arrayRT.texture, layerMap, churnMap, paramsCache };
+  return { atlas: arrayRT.texture, target: arrayRT, layerMap, churnMap, paramsCache };
+}
+
+const layerScenes = new Map();
+
+function keepLayerScene(mode, quad) {
+  layerScenes.get(mode)?.children[0].material.dispose();
+  const scene = new THREE.Scene();
+  quad.visible = true;
+  scene.add(quad);
+  layerScenes.set(mode, scene);
+  return scene;
+}
+
+const layerScene = (mode) => layerScenes.get(mode) ?? keepLayerScene(mode, makeBakeQuad(mode));
+
+/* Compiles ahead of rebakePlanetLayers() */
+export async function warmPlanetLayer(renderer, target, mode) {
+  const prevRT = renderer.getRenderTarget();
+  renderer.setRenderTarget(target, 0);
+  const compiled = renderer.compileAsync(layerScene(mode), bakeCam);
+  renderer.setRenderTarget(prevRT);
+  await compiled;
+}
+
+/* worlds is a list of [ layer, params ] */
+export function rebakePlanetLayers(renderer, target, worlds) {
+  const prevRT = renderer.getRenderTarget();
+  try {
+    for (const [layer, params] of worlds) {
+      setBakeUniforms(params);
+      renderer.setRenderTarget(target, layer);
+      renderer.render(layerScene(params.mode), bakeCam);
+    }
+  } finally {
+    renderer.setRenderTarget(prevRT);
+    uRiverMap.value = NO_RIVERS;
+  }
+  if (worlds.length) buildMips(renderer, target.texture, worlds.map(([layer]) => layer));
 }

@@ -1,14 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { abs, atan, asin, ceil, clamp, dFdx, dFdy, exp2, floor, fract, log2, max, min, mix, mrt, normalView, select, sqrt, step, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 
-/* Bakes a model once into an atlas of views; pitchRange in °, tile and gutter in px.
-   parts: [{ geometry, albedo, emissive, extra }] in model space, +Z forward, +Y up; geometries are disposed after the bake. mirror bakes yaw 0–180° and flips the rest: x-symmetric models only.
-   watch(mesh) and tick() bake outside a render pass; bake(renderer) when the host has one. Vertex: frame(view), project(view, axis). Fragment: flip(f, uv), sample(f, uv, blend).
-   sample returns { albedo, coverage, normal, emissive, extra }, albedo and emissive premultiplied by coverage. */
+/* pitchRange in °, tile and gutter in px; mirror suits x-symmetric models only. parts face +Z with +Y up, and their geometries are
+   disposed after the bake. sample() returns albedo, emissive, and extra premultiplied by coverage. */
 
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3();
-/* atan2 is undefined at (0, 0) in WGSL and GLSL; a signed nudge keeps x off zero */
+/* atan2 is undefined at (0, 0) in WGSL and GLSL */
 export const safeAtan = (y, x) => atan(y, x.add(step(0, x).mul(2e-5).sub(1e-5)));
 
 export function createImpostor({ parts, yawSteps = 9, pitchSteps = 5, pitchRange = 40, tile = 80, gutter = 3, mirror = true }) {
@@ -22,7 +20,7 @@ export function createImpostor({ parts, yawSteps = 9, pitchSteps = 5, pitchRange
     for (let i = 0; i < pos.count; i++) radius = Math.max(radius, Math.hypot(pos.getX(i) - pivot.x, pos.getY(i) - pivot.y, pos.getZ(i) - pivot.z));
   }
   const tileWorld = 2 * radius * tile / (tile - 2 * gutter);
-  // Deepest mip whose texels stay inside one tile and whose filter never reaches past the empty gutter
+  // Deepest mip whose texels stay in one tile and whose filter stays in the gutter
   let maxLod = 0;
   while (maxLod < 6 && tile % 2 ** (maxLod + 1) === 0 && gutter >= 2 ** maxLod) maxLod++;
   const target = new THREE.RenderTarget(cols * tile, rows * tile, { count: 2, depthBuffer: true });
@@ -66,7 +64,7 @@ export function createImpostor({ parts, yawSteps = 9, pitchSteps = 5, pitchRange
       scene.add(mesh);
       return mesh;
     });
-    // r184 clears every MRT attachment after the first to (0, 0, 0, 1); empty texels need shape.w = 0 to filter cleanly
+    // Three.js r188 clears MRT attachments after the first to (0, 0, 0, 1), and empty texels need shape.w = 0
     const blank = new THREE.MeshBasicNodeMaterial({ depthWrite: false });
     blank.blending = THREE.NoBlending;
     blank.mrtNode = mrt({ albedo: vec4(0, 0, 0, 0), shape: vec4(0, 0, 0, 0) });
@@ -112,13 +110,13 @@ export function createImpostor({ parts, yawSteps = 9, pitchSteps = 5, pitchRange
   const flip = (f, uvq) => vec2(mix(uvq.x, uvq.x.oneMinus(), f.z), uvq.y);
 
   function sample(f, uvB, blend = true) {
-    // r184 has no sampler LOD clamp, so the shader picks the mip from the tile uv, which never jumps at a column seam
+    // Three.js r188 has no sampler LOD clamp; the mip comes from the tile uv, which never jumps at a column seam
     const dx = dFdx(uvB), dy = dFdy(uvB);
     const lod = clamp(log2(max(max(dx.dot(dx), dy.dot(dy)), 1e-12)).mul(0.5).add(Math.log2(tile)), 0, maxLod);
     const edge = exp2(ceil(lod)).mul(0.5 / tile);
     const inner = clamp(uvB, edge, edge.oneMinus());
     const c0 = mirror ? min(floor(f.x), cols - 1) : floor(f.x).mod(cols);
-    // Sampling a render target reads it upside down on both r184 backends
+    // Both Three.js r188 backends sample a render target upside down
     const at = (col, row) => { const q = vec2(col, row).add(inner).div(vec2(cols, rows)); return vec2(q.x, q.y.oneMinus()); };
     const look = (t, col, row) => texture(t, at(col, row)).level(lod);
     let A, S;

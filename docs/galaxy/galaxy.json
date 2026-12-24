@@ -341,7 +341,9 @@
       "class": "S",
       "position": null,
       "parentId": "brighton",
-      "orbital": null,
+      "orbital": {
+        "au": 0.117
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -372,7 +374,9 @@
       "class": "A",
       "position": null,
       "parentId": "brighton",
-      "orbital": null,
+      "orbital": {
+        "au": 0.058
+      },
       "visual": {
         "temperature": 0.55,
         "moistureOffset": 0.15,
@@ -408,7 +412,8 @@
       "position": null,
       "parentId": "brighton",
       "orbital": {
-        "a": 12
+        "a": 12,
+        "au": 0.231
       },
       "visual": null,
       "spectralClass": null,
@@ -440,7 +445,9 @@
       "class": "S",
       "position": null,
       "parentId": "westwood",
-      "orbital": null,
+      "orbital": {
+        "km": 191000
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -482,6 +489,7 @@
     },
     "nimbus": {
       "type": "star",
+      "orbitScale": 0.72,
       "subtype": "red-dwarf",
       "name": "Nimbus",
       "description": "Closest to Grupp, between Supermassive Black Hole and Sapphire Fields.",
@@ -519,11 +527,29 @@
       "class": "B",
       "position": null,
       "parentId": "nimbus",
-      "orbital": null,
+      "orbital": {
+        "au": 0.803
+      },
       "visual": {
         "temperature": 0.4,
         "moistureOffset": 0.25,
-        "biomeCount": 0.9
+        "biomeCount": 0.9,
+        "terrainSeed": 420,
+        "peakHeight": 0.036,
+        "seaLevel": 0.283,
+        "ridges": 0.9,
+        "snowLine": 0.728,
+        "groundDetail": 1.38,
+        "cloudShare": 0.85,
+        "featureScale": 1,
+        "landScale": 1,
+        "rangeStretch": 0,
+        "rangeWidth": 0.23,
+        "rangeHeight": 1,
+        "gullies": 1,
+        "mesa": 0,
+        "aridity": 0,
+        "waterShade": 0.65
       },
       "spectralClass": null,
       "luminosity": null,
@@ -554,7 +580,9 @@
       "class": "B",
       "position": null,
       "parentId": "nimbus",
-      "orbital": null,
+      "orbital": {
+        "au": 0.0659
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -585,7 +613,9 @@
       "class": "C",
       "position": null,
       "parentId": "nimbus",
-      "orbital": null,
+      "orbital": {
+        "au": 0.21
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -616,7 +646,9 @@
       "class": "S",
       "position": null,
       "parentId": "nimbus",
-      "orbital": null,
+      "orbital": {
+        "au": 0.108
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -647,10 +679,15 @@
       "class": "A",
       "position": null,
       "parentId": "nimbus",
-      "orbital": null,
+      "orbital": {
+        "au": 0.459
+      },
       "visual": {
         "temperature": 0.45,
-        "biomeCount": 0.95
+        "biomeCount": 0.95,
+        "rangeStretch": 1.8,
+        "mesa": 0.31,
+        "groundDetail": 1.38
       },
       "spectralClass": null,
       "luminosity": null,
@@ -731,8 +768,21 @@
       "class": "B",
       "position": null,
       "parentId": "verdessa",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 1.84
+      },
+      "visual": {
+        "peakHeight": 0.024,
+        "seaLevel": 0.68,
+        "aridity": 0,
+        "ridges": 1,
+        "gullies": 1,
+        "rangeWidth": 0.475,
+        "rangeStretch": 0.4,
+        "snowLine": 0.1,
+        "groundDetail": 1.6,
+        "waterShade": 1.3
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 8,
@@ -762,7 +812,9 @@
       "class": "B",
       "position": null,
       "parentId": "verdessa",
-      "orbital": null,
+      "orbital": {
+        "au": 0.63
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -793,8 +845,25 @@
       "class": "B",
       "position": null,
       "parentId": "verdessa",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 0.876
+      },
+      "visual": {
+        "peakHeight": 0.06,
+        "rangeHeight": 2.07,
+        "seaLevel": 0.394,
+        "aridity": 0.75,
+        "ridges": 0.45,
+        "gullies": 0.25,
+        "rangeWidth": 0.475,
+        "mesa": 1,
+        "landScale": 0.7,
+        "featureScale": 1.175,
+        "snowLine": 2.05,
+        "groundDetail": 2,
+        "waterShade": 0.8,
+        "cloudShare": 0.5
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 2.2,
@@ -824,8 +893,15 @@
       "class": "B",
       "position": null,
       "parentId": "verdessa",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 1.18
+      },
+      "visual": {
+        "seaLevel": 0.55,
+        "gullies": 0.9,
+        "waterShade": 1.05,
+        "cloudShare": 0.6
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 1,
@@ -905,7 +981,9 @@
       "class": "A",
       "position": null,
       "parentId": "mornell",
-      "orbital": null,
+      "orbital": {
+        "au": 0.0861
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -936,7 +1014,9 @@
       "class": "A",
       "position": null,
       "parentId": "midona",
-      "orbital": null,
+      "orbital": {
+        "km": 70300
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1014,7 +1094,9 @@
       "class": "S",
       "position": null,
       "parentId": "tuskan",
-      "orbital": null,
+      "orbital": {
+        "au": 0.599
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1045,8 +1127,13 @@
       "class": "A",
       "position": null,
       "parentId": "tuskan",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 0.977
+      },
+      "visual": {
+        "aridity": 0.69,
+        "cloudShare": 0.9
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 2.2,
@@ -1126,7 +1213,9 @@
       "class": "B",
       "position": null,
       "parentId": "celebros",
-      "orbital": null,
+      "orbital": {
+        "au": 0.0429
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1157,7 +1246,9 @@
       "class": "A",
       "position": null,
       "parentId": "celebros",
-      "orbital": null,
+      "orbital": {
+        "au": 0.0178
+      },
       "visual": {
         "color": "#472282"
       },
@@ -1190,7 +1281,9 @@
       "class": "A",
       "position": null,
       "parentId": "celebros",
-      "orbital": null,
+      "orbital": {
+        "au": 0.0276
+      },
       "visual": {
         "temperature": 0.65,
         "moistureOffset": -0.1,
@@ -1275,7 +1368,9 @@
       "class": "A",
       "position": null,
       "parentId": "oshien",
-      "orbital": null,
+      "orbital": {
+        "au": 1.56
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1306,8 +1401,16 @@
       "class": "A",
       "position": null,
       "parentId": "oshien",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 1.11
+      },
+      "visual": {
+        "rangeHeight": 1.5,
+        "seaLevel": 0.68,
+        "rangeWidth": 0.28,
+        "rangeStretch": 4,
+        "featureScale": 1.1
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.614,
@@ -1350,6 +1453,7 @@
     },
     "grupp": {
       "type": "star",
+      "orbitScale": 0.72,
       "subtype": "red-dwarf",
       "name": "Grupp",
       "description": "Between Nimbus and Propheta.",
@@ -1387,7 +1491,9 @@
       "class": "A",
       "position": null,
       "parentId": "grupp",
-      "orbital": null,
+      "orbital": {
+        "au": 0.306
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1468,7 +1574,9 @@
       "class": "C",
       "position": null,
       "parentId": "sublex",
-      "orbital": null,
+      "orbital": {
+        "au": 0.2
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1530,7 +1638,8 @@
       "position": null,
       "parentId": "propheta",
       "orbital": {
-        "a": 4
+        "a": 4,
+        "au": 0.195
       },
       "visual": {
         "color": "#1e259f"
@@ -1631,7 +1740,19 @@
         "M0": 0,
         "period": 5
       },
-      "visual": null,
+      "visual": {
+        "peakHeight": 0.064,
+        "ridges": 0.5,
+        "rangeStretch": 1,
+        "rangeWidth": 0.62,
+        "rangeHeight": 2.9,
+        "gullies": 0.1,
+        "mesa": 0,
+        "landScale": 0.8,
+        "groundDetail": 0.9,
+        "snowLine": 3.6,
+        "featureScale": 0.62
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.614,
@@ -1670,7 +1791,19 @@
         "M0": 120,
         "period": 5
       },
-      "visual": null,
+      "visual": {
+        "peakHeight": 0.07,
+        "ridges": 0.4,
+        "rangeStretch": 0,
+        "rangeWidth": 0.5,
+        "rangeHeight": 2.6,
+        "gullies": 0.06,
+        "mesa": 0,
+        "landScale": 1,
+        "groundDetail": 0.8,
+        "snowLine": 2.8,
+        "featureScale": 0.5
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.343,
@@ -1709,7 +1842,20 @@
         "M0": 240,
         "period": 5
       },
-      "visual": null,
+      "visual": {
+        "cloudShare": 0.95,
+        "peakHeight": 0.066,
+        "ridges": 0.6,
+        "rangeStretch": 2.6,
+        "rangeWidth": 1.3,
+        "rangeHeight": 2.4,
+        "gullies": 0.12,
+        "mesa": 0,
+        "landScale": 1.1,
+        "groundDetail": 1,
+        "snowLine": 4,
+        "featureScale": 0.6
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 1,
@@ -1830,7 +1976,9 @@
       "class": "B",
       "position": null,
       "parentId": "walpurg",
-      "orbital": null,
+      "orbital": {
+        "au": 0.214
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1917,7 +2065,9 @@
       "class": null,
       "position": null,
       "parentId": "mercgolia",
-      "orbital": null,
+      "orbital": {
+        "au": 0.0664
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -1942,8 +2092,15 @@
       "class": null,
       "position": null,
       "parentId": "mercgolia",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 0.194
+      },
+      "visual": {
+        "aridity": 0.05,
+        "baseColor1": "#3b9ab5",
+        "baseColor2": "#9dbb5c",
+        "baseColor3": "#e0c88f"
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.343,
@@ -1967,7 +2124,9 @@
       "class": null,
       "position": null,
       "parentId": "mercgolia",
-      "orbital": null,
+      "orbital": {
+        "au": 0.119
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -2023,7 +2182,8 @@
       "position": null,
       "parentId": "dunroid",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 42.1
       },
       "visual": null,
       "spectralClass": null,
@@ -2055,7 +2215,8 @@
       "position": null,
       "parentId": "dunroid-planet-1",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 302000
       },
       "visual": null,
       "spectralClass": null,
@@ -2087,7 +2248,8 @@
       "position": null,
       "parentId": "dunroid-planet-1",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "km": 3570000
       },
       "visual": null,
       "spectralClass": null,
@@ -2149,7 +2311,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 13.3
       },
       "visual": null,
       "spectralClass": null,
@@ -2181,7 +2344,8 @@
       "position": null,
       "parentId": "wodden-planet-1",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 580000
       },
       "visual": null,
       "spectralClass": null,
@@ -2212,7 +2376,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 16.9
       },
       "visual": {
         "baseColor1": "#7b3fa0",
@@ -2250,7 +2415,8 @@
       "position": null,
       "parentId": "wodden-planet-2",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "km": 457000
       },
       "visual": null,
       "spectralClass": null,
@@ -2281,7 +2447,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 23.6
       },
       "visual": null,
       "spectralClass": null,
@@ -2314,7 +2481,8 @@
       "position": null,
       "parentId": "wodden-planet-3",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "km": 230000
       },
       "visual": null,
       "spectralClass": null,
@@ -2345,7 +2513,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "au": 42.9
       },
       "visual": null,
       "spectralClass": null,
@@ -2376,7 +2545,8 @@
       "position": null,
       "parentId": "wodden-planet-4",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "km": 4950000
       },
       "visual": null,
       "spectralClass": null,
@@ -2405,7 +2575,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 5
+        "order": 5,
+        "au": 75.2
       },
       "visual": null,
       "spectralClass": null,
@@ -2437,7 +2608,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 6
+        "order": 6,
+        "au": 106
       },
       "visual": null,
       "spectralClass": null,
@@ -2470,7 +2642,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 7
+        "order": 7,
+        "au": 162
       },
       "visual": null,
       "spectralClass": null,
@@ -2502,7 +2675,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 8
+        "order": 8,
+        "au": 228
       },
       "visual": null,
       "spectralClass": null,
@@ -2534,7 +2708,8 @@
       "position": null,
       "parentId": "wodden",
       "orbital": {
-        "order": 9
+        "order": 9,
+        "au": 317
       },
       "visual": null,
       "spectralClass": null,
@@ -2611,6 +2786,7 @@
     },
     "ivutlis": {
       "type": "star",
+      "orbitScale": 0.83,
       "subtype": "red-dwarf",
       "name": "Ivutlis",
       "description": "Between Halcyon, Durury, and the Hungry Sun.",
@@ -2649,7 +2825,8 @@
       "position": null,
       "parentId": "ivutlis",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.0314
       },
       "visual": null,
       "spectralClass": null,
@@ -2682,7 +2859,8 @@
       "position": null,
       "parentId": "ivutlis",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.0614
       },
       "visual": null,
       "spectralClass": null,
@@ -2715,7 +2893,8 @@
       "position": null,
       "parentId": "ivutlis",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.131
       },
       "visual": null,
       "spectralClass": null,
@@ -2808,7 +2987,8 @@
       "position": null,
       "parentId": "caronia",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.52
       },
       "visual": null,
       "spectralClass": null,
@@ -2841,7 +3021,8 @@
       "position": null,
       "parentId": "caronia",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.867
       },
       "visual": null,
       "spectralClass": null,
@@ -2873,7 +3054,8 @@
       "position": null,
       "parentId": "caronia",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 1.75
       },
       "visual": null,
       "spectralClass": null,
@@ -2987,7 +3169,9 @@
       "class": "U",
       "position": null,
       "parentId": "rho-bees",
-      "orbital": null,
+      "orbital": {
+        "au": 0.123
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -3019,7 +3203,8 @@
       "parentId": "rho-bees-i",
       "orbital": {
         "order": 1,
-        "a": 1.5
+        "a": 1.5,
+        "km": 106000
       },
       "visual": null,
       "spectralClass": null,
@@ -3051,7 +3236,8 @@
       "parentId": "rho-bees-i",
       "orbital": {
         "order": 2,
-        "a": 2
+        "a": 2,
+        "km": 138000
       },
       "visual": null,
       "spectralClass": null,
@@ -3221,7 +3407,8 @@
       "position": null,
       "parentId": "kipple",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.0697
       },
       "visual": null,
       "spectralClass": null,
@@ -3253,7 +3440,8 @@
       "position": null,
       "parentId": "kipple-planet-1",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 38300
       },
       "visual": {
         "color": "#bbaaaa"
@@ -3300,6 +3488,7 @@
     },
     "los-kuaran": {
       "type": "star",
+      "orbitScale": 0.35,
       "subtype": "orange-dwarf",
       "name": "Los Kuaran",
       "description": "Rimward of Vamburdia Lesser.",
@@ -3338,9 +3527,15 @@
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.235
       },
-      "visual": null,
+      "visual": {
+        "aridity": 0.95,
+        "ridges": 1,
+        "gullies": 1,
+        "groundDetail": 1.38
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 1,
@@ -3371,7 +3566,8 @@
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.433
       },
       "visual": null,
       "spectralClass": null,
@@ -3405,7 +3601,8 @@
       "parentId": "los-kuaran",
       "orbital": {
         "order": 3,
-        "a": 13
+        "a": 13,
+        "au": 0.672
       },
       "visual": null,
       "spectralClass": null,
@@ -3437,7 +3634,8 @@
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "au": 1.15
       },
       "visual": null,
       "spectralClass": null,
@@ -3469,7 +3667,8 @@
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
-        "order": 5
+        "order": 5,
+        "au": 1.86
       },
       "visual": null,
       "spectralClass": null,
@@ -3501,7 +3700,8 @@
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
-        "order": 6
+        "order": 6,
+        "au": 2.98
       },
       "visual": null,
       "spectralClass": null,
@@ -3584,7 +3784,8 @@
       "position": null,
       "parentId": "phytos",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.138
       },
       "visual": null,
       "spectralClass": null,
@@ -3616,7 +3817,8 @@
       "position": null,
       "parentId": "phytos-planet-1",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 24400
       },
       "visual": null,
       "spectralClass": null,
@@ -3646,7 +3848,8 @@
       "position": null,
       "parentId": "phytos",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.22
       },
       "visual": null,
       "spectralClass": null,
@@ -3678,7 +3881,8 @@
       "position": null,
       "parentId": "phytos-planet-2",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "km": 143000
       },
       "visual": null,
       "spectralClass": null,
@@ -3707,7 +3911,8 @@
       "position": null,
       "parentId": "phytos",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.382
       },
       "visual": null,
       "spectralClass": null,
@@ -3781,6 +3986,7 @@
     },
     "padania": {
       "type": "star",
+      "orbitScale": 1,
       "subtype": "red-dwarf",
       "name": "Padania",
       "description": "Between Durury and Cholyoke.",
@@ -3820,7 +4026,8 @@
       "parentId": "padania",
       "orbital": {
         "order": 1,
-        "e": 0.1
+        "e": 0.1,
+        "au": 0.0281
       },
       "visual": {
         "color": "#38593a",
@@ -3865,7 +4072,8 @@
         "order": 1,
         "e": 0.18,
         "incl": 105,
-        "period": 40
+        "period": 40,
+        "km": 50200
       },
       "visual": {
         "spinSpeed": 0.22,
@@ -3902,7 +4110,8 @@
       "position": null,
       "parentId": "padania",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.0468
       },
       "visual": null,
       "spectralClass": null,
@@ -3926,6 +4135,7 @@
     },
     "durury": {
       "type": "star",
+      "orbitScale": 0.97,
       "subtype": "binary",
       "name": "Durury",
       "description": "G4 subgiant primary of the Durury system. Closest to Bruminax, spinward of Padania.",
@@ -4000,7 +4210,9 @@
       "class": "C",
       "position": null,
       "parentId": "neotypian",
-      "orbital": null,
+      "orbital": {
+        "km": 3870000
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4028,7 +4240,9 @@
       "class": "C",
       "position": null,
       "parentId": "neotypian",
-      "orbital": null,
+      "orbital": {
+        "km": 2440000
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4056,7 +4270,9 @@
       "class": "C",
       "position": null,
       "parentId": "neotypian",
-      "orbital": null,
+      "orbital": {
+        "km": 2700000
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4084,7 +4300,9 @@
       "class": "C",
       "position": null,
       "parentId": "neotypian",
-      "orbital": null,
+      "orbital": {
+        "km": 3590000
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4112,7 +4330,9 @@
       "class": "C",
       "position": null,
       "parentId": "neotypian",
-      "orbital": null,
+      "orbital": {
+        "km": 5270000
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4140,7 +4360,9 @@
       "class": "C",
       "position": null,
       "parentId": "neotypian",
-      "orbital": null,
+      "orbital": {
+        "km": 4470000
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4168,7 +4390,9 @@
       "class": "C",
       "position": null,
       "parentId": "neotypian",
-      "orbital": null,
+      "orbital": {
+        "km": 3110000
+      },
       "visual": {
         "color": "#830101",
         "temperature": 0.62
@@ -4221,7 +4445,8 @@
     },
     "bruminax": {
       "type": "star",
-      "subtype": "yellow-dwarf",
+      "orbitScale": 0.71,
+      "subtype": "white-star",
       "name": "Bruminax",
       "description": "Between Halcyon and Durury, rimward of Coward's Crossing.",
       "notes": "",
@@ -4237,12 +4462,12 @@
         "glow": 0.6,
         "spectralColor": "#ffdd44"
       },
-      "spectralClass": "G5V",
-      "luminosity": 0.891,
-      "mass": 0.98,
-      "radius": 0.977,
-      "surfaceGravity": 28.7,
-      "temperature": 5660,
+      "spectralClass": "A7Vn",
+      "luminosity": 10.6,
+      "mass": 1.86,
+      "radius": 1.85,
+      "surfaceGravity": 15.2,
+      "temperature": 7660,
       "factionId": "grippiani",
       "zoneId": "rim",
       "tags": [],
@@ -4259,7 +4484,8 @@
       "position": null,
       "parentId": "bruminax",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.377
       },
       "visual": null,
       "spectralClass": null,
@@ -4290,7 +4516,8 @@
       "position": null,
       "parentId": "bruminax",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.53
       },
       "visual": null,
       "spectralClass": null,
@@ -4322,7 +4549,8 @@
       "position": null,
       "parentId": "bruminax",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.856
       },
       "visual": null,
       "spectralClass": null,
@@ -4345,7 +4573,7 @@
     },
     "bruminax-planet-4": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "barren",
       "name": "Bruminax IV",
       "description": "",
       "notes": "",
@@ -4353,14 +4581,15 @@
       "position": null,
       "parentId": "bruminax",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "au": 1.41
       },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.879,
+      "mass": 1.76,
       "radius": 1.3,
-      "surfaceGravity": 0.52,
+      "surfaceGravity": 1.04,
       "surfacePressure": 0,
       "factionId": "unowned",
       "zoneId": null,
@@ -4374,7 +4603,7 @@
     },
     "bruminax-planet-5": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "evaporite",
       "name": "Bruminax V",
       "description": "",
       "notes": "",
@@ -4382,15 +4611,18 @@
       "position": null,
       "parentId": "bruminax",
       "orbital": {
-        "order": 5
+        "order": 5,
+        "au": 2.02
       },
-      "visual": null,
+      "visual": {
+        "oceanLevel": 0.35
+      },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.75,
+      "mass": 0.9,
       "radius": 1,
-      "surfaceGravity": 0.75,
-      "surfacePressure": 1.2,
+      "surfaceGravity": 0.9,
+      "surfacePressure": 0,
       "factionId": "unowned",
       "zoneId": null,
       "tags": [
@@ -4411,7 +4643,8 @@
       "position": null,
       "parentId": "bruminax",
       "orbital": {
-        "order": 6
+        "order": 6,
+        "au": 3.54
       },
       "visual": null,
       "spectralClass": null,
@@ -4442,7 +4675,9 @@
       "class": "D",
       "position": null,
       "parentId": "bruminax",
-      "orbital": null,
+      "orbital": {
+        "au": 4.98
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4480,8 +4715,12 @@
       "class": "S",
       "position": null,
       "parentId": "bruminax",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 2.62
+      },
+      "visual": {
+        "terrainSeed": 2998179
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.027,
@@ -4577,7 +4816,8 @@
       "position": null,
       "parentId": "gunonine",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 1.38
       },
       "visual": null,
       "spectralClass": null,
@@ -4608,7 +4848,8 @@
       "position": null,
       "parentId": "gunonine",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 1.96
       },
       "visual": null,
       "spectralClass": null,
@@ -4640,7 +4881,8 @@
       "position": null,
       "parentId": "gunonine",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 2.9
       },
       "visual": null,
       "spectralClass": null,
@@ -4669,7 +4911,9 @@
       "class": "B",
       "position": null,
       "parentId": "gunonine",
-      "orbital": null,
+      "orbital": {
+        "au": 3.95
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -4842,7 +5086,8 @@
       "position": null,
       "parentId": "steepborto",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.0788
       },
       "visual": null,
       "spectralClass": null,
@@ -4875,7 +5120,8 @@
       "position": null,
       "parentId": "steepborto",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.131
       },
       "visual": null,
       "spectralClass": null,
@@ -4908,9 +5154,14 @@
       "position": null,
       "parentId": "steepborto",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.181
       },
-      "visual": null,
+      "visual": {
+        "peakHeight": 0.0828,
+        "rangeHeight": 1.35,
+        "seaLevel": 0.81
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 1,
@@ -4940,7 +5191,8 @@
       "position": null,
       "parentId": "steepborto",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "au": 0.239
       },
       "visual": null,
       "spectralClass": null,
@@ -4972,7 +5224,8 @@
       "position": null,
       "parentId": "steepborto",
       "orbital": {
-        "order": 5
+        "order": 5,
+        "au": 0.323
       },
       "visual": null,
       "spectralClass": null,
@@ -5033,7 +5286,9 @@
       "class": null,
       "position": null,
       "parentId": "fonox",
-      "orbital": null,
+      "orbital": {
+        "au": 96.3
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -5059,7 +5314,9 @@
       "class": null,
       "position": null,
       "parentId": "fonox",
-      "orbital": null,
+      "orbital": {
+        "au": 134
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -5103,6 +5360,7 @@
     },
     "vamburdia-lesser": {
       "type": "star",
+      "orbitScale": 0.35,
       "subtype": "red-dwarf",
       "name": "Vamburdia Lesser",
       "description": "Between Los Kuaran and Vamburdia Greater.",
@@ -5141,10 +5399,24 @@
       "position": null,
       "parentId": "vamburdia-lesser",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.0947
       },
       "visual": {
-        "cloudCover": 0.45
+        "cloudCover": 0.45,
+        "peakHeight": 0.036,
+        "rangeHeight": 1.2,
+        "seaLevel": 0.81,
+        "aridity": 0,
+        "gullies": 0.69,
+        "rangeWidth": 0.175,
+        "mesa": 1,
+        "landScale": 1.78,
+        "featureScale": 1.25,
+        "snowLine": 4,
+        "groundDetail": 1,
+        "waterShade": 0.99,
+        "cloudShare": 1
       },
       "spectralClass": null,
       "luminosity": null,
@@ -5177,7 +5449,8 @@
       "parentId": "splorida",
       "orbital": {
         "order": 1,
-        "a": 1.9
+        "a": 1.9,
+        "km": 145000
       },
       "visual": {
         "color": "#a1d263"
@@ -5208,10 +5481,13 @@
       "position": null,
       "parentId": "vamburdia-lesser",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.173
       },
       "visual": {
-        "color": "#2b401f"
+        "color": "#2b401f",
+        "aridity": 0.55,
+        "mesa": 0.85
       },
       "spectralClass": null,
       "luminosity": null,
@@ -5261,6 +5537,7 @@
     },
     "vamburdia-greater": {
       "type": "star",
+      "orbitScale": 0.78,
       "subtype": "yellow-dwarf",
       "name": "Vamburdia Greater",
       "description": "Between Vamburdia Lesser and Gas-N-Gripe 7.",
@@ -5299,9 +5576,14 @@
       "position": null,
       "parentId": "vamburdia-greater",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.593
       },
-      "visual": null,
+      "visual": {
+        "aridity": 0.45,
+        "gullies": 1,
+        "rivers": 1
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.125,
@@ -5332,7 +5614,8 @@
       "position": null,
       "parentId": "vamburdia-greater",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.747
       },
       "visual": {
         "color": "#c38922"
@@ -5366,7 +5649,8 @@
       "position": null,
       "parentId": "vamburdia-greater",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.94
       },
       "visual": null,
       "spectralClass": null,
@@ -5399,10 +5683,12 @@
       "position": null,
       "parentId": "vamburdia-greater",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "au": 1.35
       },
       "visual": {
-        "color": "#384e1d"
+        "color": "#384e1d",
+        "snowLine": 0.958
       },
       "spectralClass": null,
       "luminosity": null,
@@ -5492,7 +5778,8 @@
       "position": null,
       "parentId": "plopidor",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.116
       },
       "visual": null,
       "spectralClass": null,
@@ -5524,7 +5811,8 @@
       "position": null,
       "parentId": "plopidor",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.219
       },
       "visual": null,
       "spectralClass": null,
@@ -5587,7 +5875,8 @@
       "position": null,
       "parentId": "vopva",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.0181
       },
       "visual": null,
       "spectralClass": null,
@@ -5619,7 +5908,8 @@
       "position": null,
       "parentId": "vopva",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 1.09
       },
       "visual": null,
       "spectralClass": null,
@@ -5652,7 +5942,8 @@
       "position": null,
       "parentId": "vopva",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 2.22
       },
       "visual": null,
       "spectralClass": null,
@@ -5714,7 +6005,8 @@
       "position": null,
       "parentId": "gantropic",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 1.82
       },
       "visual": null,
       "spectralClass": null,
@@ -5746,7 +6038,8 @@
       "position": null,
       "parentId": "gantropic",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 3.53
       },
       "visual": null,
       "spectralClass": null,
@@ -5822,6 +6115,7 @@
     },
     "the-hungry-sun": {
       "type": "star",
+      "orbitScale": 0.4,
       "subtype": "red-giant",
       "name": "The Hungry Sun",
       "description": "Dying red giant consuming its own planetary system. Closest to Ivutlis, rimward of Halcyon.",
@@ -5863,12 +6157,25 @@
       "orbital": {
         "a": 1.9,
         "e": 0.14,
-        "period": 5
+        "period": 5,
+        "au": 0.071
       },
       "visual": {
-        "color": "#d3c683",
+        "color": "#e9a35c",
         "temperature": 1,
-        "atmosphereIntensity": 0
+        "atmosphereIntensity": 0,
+        "cloudCover": 0,
+        "crackPattern": 3,
+        "crackScale": 1.42,
+        "craterDensity": 0.69,
+        "emissiveIntensity": 1,
+        "baseColor1": "#8a4636",
+        "baseColor2": "#b03a1e",
+        "baseColor3": "#ffce7a",
+        "emissiveColor": "#ee8a35",
+        "displacementAmp": 0.0169,
+        "lumpiness": 0.03,
+        "wobble": 0.169
       },
       "spectralClass": null,
       "luminosity": null,
@@ -5901,8 +6208,14 @@
       "class": "C",
       "position": null,
       "parentId": "the-hungry-sun",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 1.05
+      },
+      "visual": {
+        "aridity": 0.69,
+        "featureScale": 1.1,
+        "snowLine": 4
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 1,
@@ -5932,8 +6245,12 @@
       "class": "C",
       "position": null,
       "parentId": "the-hungry-sun",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 3.76
+      },
+      "visual": {
+        "aridity": 0.69
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 8,
@@ -5963,8 +6280,14 @@
       "class": "C",
       "position": null,
       "parentId": "the-hungry-sun",
-      "orbital": null,
-      "visual": null,
+      "orbital": {
+        "au": 8.46
+      },
+      "visual": {
+        "seaLevel": 0.576,
+        "waterShade": 0.99,
+        "cloudShare": 0.9
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 2.2,
@@ -6025,7 +6348,8 @@
       "position": null,
       "parentId": "comoda",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.544
       },
       "visual": null,
       "spectralClass": null,
@@ -6057,7 +6381,8 @@
       "position": null,
       "parentId": "comoda",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.773
       },
       "visual": null,
       "spectralClass": null,
@@ -6086,7 +6411,8 @@
       "position": null,
       "parentId": "comoda",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.992
       },
       "visual": null,
       "spectralClass": null,
@@ -6117,7 +6443,9 @@
       "class": "X",
       "position": null,
       "parentId": "comoda",
-      "orbital": null,
+      "orbital": {
+        "au": 2.19
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -6168,6 +6496,7 @@
     },
     "ligroman": {
       "type": "star",
+      "orbitScale": 0.35,
       "subtype": "red-dwarf",
       "name": "Ligroman",
       "description": "Closest to the Hungry Sun, between Ivutlis and Sunurdan.",
@@ -6206,7 +6535,8 @@
       "position": null,
       "parentId": "ligroman",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.0487
       },
       "visual": null,
       "spectralClass": null,
@@ -6239,7 +6569,8 @@
       "position": null,
       "parentId": "ligroman",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.0787
       },
       "visual": null,
       "spectralClass": null,
@@ -6271,7 +6602,8 @@
       "position": null,
       "parentId": "ligroman",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.121
       },
       "visual": null,
       "spectralClass": null,
@@ -6303,7 +6635,8 @@
       "position": null,
       "parentId": "ligroman",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "au": 0.175
       },
       "visual": null,
       "spectralClass": null,
@@ -6335,7 +6668,8 @@
       "position": null,
       "parentId": "ligroman",
       "orbital": {
-        "order": 5
+        "order": 5,
+        "au": 0.283
       },
       "visual": null,
       "spectralClass": null,
@@ -6360,6 +6694,7 @@
     },
     "sunurdan": {
       "type": "star",
+      "orbitScale": 0.35,
       "subtype": "red-dwarf",
       "name": "Sunurdan",
       "description": "Rimward of Ligroman.",
@@ -6398,7 +6733,8 @@
       "position": null,
       "parentId": "sunurdan",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.139
       },
       "visual": null,
       "spectralClass": null,
@@ -6430,7 +6766,8 @@
       "position": null,
       "parentId": "sunurdan-planet-1",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 124000
       },
       "visual": null,
       "spectralClass": null,
@@ -6460,7 +6797,8 @@
       "position": null,
       "parentId": "sunurdan-planet-1",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "km": 155000
       },
       "visual": null,
       "spectralClass": null,
@@ -6490,7 +6828,8 @@
       "position": null,
       "parentId": "sunurdan",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.25
       },
       "visual": null,
       "spectralClass": null,
@@ -6522,7 +6861,8 @@
       "position": null,
       "parentId": "sunurdan",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.679
       },
       "visual": null,
       "spectralClass": null,
@@ -6547,6 +6887,7 @@
     },
     "homi-eaomi": {
       "type": "star",
+      "orbitScale": 0.71,
       "subtype": "red-dwarf",
       "name": "Homi Eaomi",
       "description": "Closest to Comoda, spinward of Majestlon.",
@@ -6585,7 +6926,8 @@
       "position": null,
       "parentId": "homi-eaomi",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.165
       },
       "visual": null,
       "spectralClass": null,
@@ -6617,7 +6959,8 @@
       "position": null,
       "parentId": "homi-eaomi-planet-1",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 135000
       },
       "visual": null,
       "spectralClass": null,
@@ -6647,7 +6990,8 @@
       "position": null,
       "parentId": "homi-eaomi-planet-1",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "km": 166000
       },
       "visual": null,
       "spectralClass": null,
@@ -6677,7 +7021,9 @@
       "class": "U",
       "position": null,
       "parentId": "homi-eaomi",
-      "orbital": null,
+      "orbital": {
+        "au": 0.281
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -6748,6 +7094,7 @@
     },
     "majestlon": {
       "type": "star",
+      "orbitScale": 0.35,
       "subtype": "red-dwarf",
       "name": "Majestlon",
       "description": "Closest to Homi Eaomi, rimward of Steepborto.",
@@ -6786,7 +7133,8 @@
       "position": null,
       "parentId": "majestlon",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.124
       },
       "visual": null,
       "spectralClass": null,
@@ -6819,7 +7167,9 @@
       "class": "X",
       "position": null,
       "parentId": "majestlon-planet-1",
-      "orbital": null,
+      "orbital": {
+        "km": 69700
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -6847,7 +7197,9 @@
       "class": "C",
       "position": null,
       "parentId": "majestlon",
-      "orbital": null,
+      "orbital": {
+        "au": 0.21
+      },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
@@ -6898,6 +7250,7 @@
     },
     "halcyon": {
       "type": "star",
+      "orbitScale": 0.88,
       "subtype": "red-dwarf",
       "name": "Halcyon",
       "description": "Closest to Gantropic, spinward of Bruminax.",
@@ -6936,7 +7289,8 @@
       "position": null,
       "parentId": "halcyon",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "au": 0.114
       },
       "visual": null,
       "spectralClass": null,
@@ -6969,7 +7323,8 @@
       "position": null,
       "parentId": "halcyon-1",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 82900
       },
       "visual": null,
       "spectralClass": null,
@@ -6999,7 +7354,8 @@
       "position": null,
       "parentId": "halcyon",
       "orbital": {
-        "order": 2
+        "order": 2,
+        "au": 0.168
       },
       "visual": null,
       "spectralClass": null,
@@ -7032,7 +7388,8 @@
       "position": null,
       "parentId": "halcyon",
       "orbital": {
-        "order": 3
+        "order": 3,
+        "au": 0.289
       },
       "visual": null,
       "spectralClass": null,
@@ -7064,7 +7421,8 @@
       "position": null,
       "parentId": "halcyon",
       "orbital": {
-        "order": 4
+        "order": 4,
+        "au": 0.565
       },
       "visual": null,
       "spectralClass": null,
@@ -7088,6 +7446,7 @@
     },
     "osminok": {
       "type": "star",
+      "orbitScale": 1,
       "subtype": "orange-dwarf",
       "name": "Osminok",
       "description": "K5V orange dwarf in the far outer rim.",
@@ -7129,7 +7488,8 @@
       "parentId": "osminok",
       "orbital": {
         "order": 1,
-        "a": 5.5
+        "a": 5.5,
+        "au": 0.25
       },
       "visual": {
         "color": "#6a6a78",
@@ -7163,7 +7523,8 @@
       "parentId": "osminok",
       "orbital": {
         "order": 2,
-        "a": 9
+        "a": 9,
+        "au": 0.55
       },
       "visual": {
         "color": "#1a5276",
@@ -7203,7 +7564,8 @@
       "position": null,
       "parentId": "ocean-home",
       "orbital": {
-        "order": 1
+        "order": 1,
+        "km": 180000
       },
       "visual": {
         "color": "#4a4a50",
@@ -7238,7 +7600,8 @@
       "parentId": "osminok",
       "orbital": {
         "order": 3,
-        "a": 14
+        "a": 14,
+        "au": 1.8
       },
       "visual": {
         "color": "#c44b2f"
@@ -7268,9 +7631,12 @@
       "orbital": {
         "order": 1,
         "incl": 12,
-        "Omega": 45.8
+        "Omega": 45.8,
+        "km": 133000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 0.7
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.00984,
@@ -7298,9 +7664,12 @@
       "orbital": {
         "order": 2,
         "incl": 20.1,
-        "Omega": 80.2
+        "Omega": 80.2,
+        "km": 186000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 0.85
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.0216,
@@ -7328,9 +7697,12 @@
       "orbital": {
         "order": 3,
         "incl": 10.3,
-        "Omega": 120.3
+        "Omega": 120.3,
+        "km": 256000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 1
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.00338,
@@ -7358,9 +7730,12 @@
       "orbital": {
         "order": 4,
         "incl": 25.2,
-        "Omega": 200.5
+        "Omega": 200.5,
+        "km": 355000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 0.8
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.00604,
@@ -7388,9 +7763,12 @@
       "orbital": {
         "order": 5,
         "incl": 16,
-        "Omega": 269.3
+        "Omega": 269.3,
+        "km": 531000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 0.95
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.0216,
@@ -7419,9 +7797,12 @@
         "order": 6,
         "incl": 29.8,
         "Omega": 303.7,
-        "e": 0.08
+        "e": 0.08,
+        "km": 714000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 0.75
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.00604,
@@ -7450,9 +7831,12 @@
         "order": 7,
         "incl": 35,
         "Omega": 22.9,
-        "e": 0.12
+        "e": 0.12,
+        "km": 841000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 0.9
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.00984,
@@ -7481,9 +7865,12 @@
         "order": 8,
         "incl": 41.8,
         "Omega": 160.4,
-        "e": 0.15
+        "e": 0.15,
+        "km": 1220000
       },
-      "visual": null,
+      "visual": {
+        "lumps": 1
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 0.0216,
@@ -7512,7 +7899,8 @@
         "order": 9,
         "incl": 22.9,
         "Omega": 234.9,
-        "e": 0.06
+        "e": 0.06,
+        "km": 1570000
       },
       "visual": {
         "color": "#b8cce0"
@@ -7543,7 +7931,8 @@
       "parentId": "osminok",
       "orbital": {
         "order": 4,
-        "a": 28
+        "a": 28,
+        "au": 3.5
       },
       "visual": {
         "color": "#5ba8ff"
@@ -7576,7 +7965,8 @@
       "orbital": {
         "order": 1,
         "incl": 17.2,
-        "Omega": 68.8
+        "Omega": 68.8,
+        "km": 198000
       },
       "visual": null,
       "spectralClass": null,
@@ -7604,7 +7994,8 @@
       "orbital": {
         "order": 2,
         "incl": 20.1,
-        "Omega": 57.3
+        "Omega": 57.3,
+        "km": 241000
       },
       "visual": null,
       "spectralClass": null,
@@ -7632,7 +8023,8 @@
       "orbital": {
         "order": 3,
         "incl": 16,
-        "Omega": 80.2
+        "Omega": 80.2,
+        "km": 290000
       },
       "visual": {
         "color": "#d4eeff"
@@ -7662,7 +8054,8 @@
       "orbital": {
         "order": 4,
         "incl": 24.1,
-        "Omega": 63
+        "Omega": 63,
+        "km": 354000
       },
       "visual": null,
       "spectralClass": null,
@@ -7690,7 +8083,8 @@
       "orbital": {
         "order": 5,
         "incl": 18.9,
-        "Omega": 74.5
+        "Omega": 74.5,
+        "km": 390000
       },
       "visual": {
         "color": "#d4eeff"
@@ -7721,7 +8115,8 @@
         "order": 6,
         "incl": 21.8,
         "Omega": 51.6,
-        "e": 0.04
+        "e": 0.04,
+        "km": 423000
       },
       "visual": null,
       "spectralClass": null,
@@ -7750,7 +8145,8 @@
         "order": 10,
         "incl": 31.5,
         "Omega": 160.4,
-        "e": 0.06
+        "e": 0.06,
+        "km": 500000
       },
       "visual": null,
       "spectralClass": null,
@@ -7779,7 +8175,8 @@
         "order": 11,
         "incl": 40.1,
         "Omega": 183.3,
-        "e": 0.05
+        "e": 0.05,
+        "km": 588000
       },
       "visual": {
         "color": "#d4eeff"
@@ -7810,7 +8207,8 @@
         "order": 12,
         "incl": 27.5,
         "Omega": 143.2,
-        "e": 0.08
+        "e": 0.08,
+        "km": 698000
       },
       "visual": null,
       "spectralClass": null,
@@ -7839,7 +8237,8 @@
         "order": 13,
         "incl": 47,
         "Omega": 217.7,
-        "e": 0.07
+        "e": 0.07,
+        "km": 764000
       },
       "visual": {
         "color": "#d4eeff"
@@ -7870,7 +8269,8 @@
         "order": 14,
         "incl": 36.1,
         "Omega": 120.3,
-        "e": 0.1
+        "e": 0.1,
+        "km": 881000
       },
       "visual": null,
       "spectralClass": null,
@@ -7899,7 +8299,8 @@
         "order": 18,
         "incl": 54.4,
         "Omega": 292.2,
-        "e": 0.14
+        "e": 0.14,
+        "km": 1030000
       },
       "visual": {
         "color": "#d4eeff"
@@ -7930,7 +8331,8 @@
         "order": 20,
         "incl": 63,
         "Omega": 34.4,
-        "e": 0.18
+        "e": 0.18,
+        "km": 1250000
       },
       "visual": null,
       "spectralClass": null,
@@ -7959,7 +8361,8 @@
         "order": 22,
         "incl": 48.7,
         "Omega": 194.8,
-        "e": 0.12
+        "e": 0.12,
+        "km": 1520000
       },
       "visual": {
         "color": "#d4eeff"
@@ -7990,7 +8393,8 @@
         "order": 25,
         "incl": 69.9,
         "Omega": 257.8,
-        "e": 0.22
+        "e": 0.22,
+        "km": 1660000
       },
       "visual": null,
       "spectralClass": null,
@@ -8019,7 +8423,8 @@
         "order": 27,
         "incl": 60.2,
         "Omega": 103.1,
-        "e": 0.16
+        "e": 0.16,
+        "km": 1950000
       },
       "visual": {
         "color": "#d4eeff"
@@ -8050,7 +8455,8 @@
         "order": 28,
         "incl": 77.3,
         "Omega": 332.3,
-        "e": 0.25
+        "e": 0.25,
+        "km": 2310000
       },
       "visual": null,
       "spectralClass": null,
@@ -8079,7 +8485,8 @@
         "order": 30,
         "incl": 52.7,
         "Omega": 17.2,
-        "e": 0.2
+        "e": 0.2,
+        "km": 2590000
       },
       "visual": {
         "color": "#d4eeff"
@@ -8110,7 +8517,8 @@
         "order": 32,
         "incl": 80.2,
         "Omega": 166.2,
-        "e": 0.28
+        "e": 0.28,
+        "km": 3150000
       },
       "visual": null,
       "spectralClass": null,
@@ -8139,7 +8547,8 @@
         "order": 34,
         "incl": 67.6,
         "Omega": 240.6,
-        "e": 0.24
+        "e": 0.24,
+        "km": 3600000
       },
       "visual": null,
       "spectralClass": null,
@@ -8168,7 +8577,8 @@
         "order": 36,
         "incl": 84.8,
         "Omega": 85.9,
-        "e": 0.3
+        "e": 0.3,
+        "km": 3940000
       },
       "visual": null,
       "spectralClass": null,
@@ -8197,7 +8607,8 @@
         "order": 38,
         "incl": 71.6,
         "Omega": 212,
-        "e": 0.26
+        "e": 0.26,
+        "km": 4350000
       },
       "visual": null,
       "spectralClass": null,
@@ -8226,7 +8637,8 @@
         "order": 40,
         "incl": 87.1,
         "Omega": 309.4,
-        "e": 0.32
+        "e": 0.32,
+        "km": 5130000
       },
       "visual": null,
       "spectralClass": null,
@@ -8255,7 +8667,8 @@
         "order": 5,
         "a": 42,
         "e": 0.5,
-        "incl": 20
+        "incl": 20,
+        "au": 8
       },
       "visual": {
         "color": "#d4c9a8"
@@ -8287,7 +8700,8 @@
       "parentId": "osminok",
       "orbital": {
         "order": 6,
-        "a": 55
+        "a": 55,
+        "au": 45
       },
       "visual": {
         "color": "#4a4a52"

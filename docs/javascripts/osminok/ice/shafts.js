@@ -7,7 +7,6 @@ import { haze, tileNoise, uCycle, PERIOD } from '../core/index.js';
 import { ICE_PALETTE } from './palette.js';
 import { skyAt } from './storm.js';
 
-/* 0–1 shaft share at a world position; the light under a storm falls straight down through each lead */
 export function shaftGlowAt(worldPos, leads) {
   let acc = float(0.0);
   const depth = max(worldPos.y.negate(), 0.0);
@@ -19,7 +18,6 @@ export function shaftGlowAt(worldPos, leads) {
   return acc;
 }
 
-/* Additive cones under the seeded leads */
 export function createLightShafts({ baked, surfaces, uniforms }) {
   const group = new THREE.Group();
   group.name = 'ice-light-shafts';
@@ -27,7 +25,6 @@ export function createLightShafts({ baked, surfaces, uniforms }) {
   const shafts = [];
   const colShaft = color(ICE_PALETTE.ceilingLit.clone().lerp(ICE_PALETTE.stormLight, 0.5));
 
-  // Hangs each cone from the drawn ceiling, which the ceiling shader scales by keelScale
   function layout(keelScale) {
     for (const s of shafts) {
       s.top.y = surfaces.ceilingAt(s.top.x, s.top.z) * keelScale + 0.35;
@@ -51,10 +48,10 @@ export function createLightShafts({ baked, surfaces, uniforms }) {
       side: THREE.DoubleSide,
     });
 
-    // Uniforms, so the four cones share one shader: (noise offset, strength, lead x m)
+    // (noise offset, strength, lead x m); uniforms, so the cones share one shader
     const uLead = uniform(new THREE.Vector3(i * 5.7, 0.2 * l.strength, l.x));
     const localUV = uv();
-    // CylinderGeometry uv.y runs 1 at the top to 0 at the bottom
+    // CylinderGeometry's uv.y is 1 at the top
     const down = localUV.y.oneMinus();
     const toCam = cameraPosition.sub(positionWorld);
     const dist = length(toCam);

@@ -8,14 +8,14 @@ import { PALETTES, pxAt, rngKit, lane, bandFade, packInstances, setDensity, inVi
 
 const SEGMENTS = 48;
 const POINTS = SEGMENTS + 1;
-const TICK = 1 / 90; // s; the body solve runs at a fixed rate and the render blends between solves
+const TICK = 1 / 90; // s; fixed body-solve step
 const TRAIL = 256;
-const NODE = 0.1; // share of the length behind the snout where the wave envelope crosses zero
-const F_IDLE = 0.6, F_K = 1.4; // tail beat: Hz at rest plus Hz per body length/s
-const DAMP_PX = 360; // tails past this length (CSS px) swing less
-const BOLT = 3; // a bolting mate's speed multiple; the shader's pRun runs at the same multiple
+const NODE = 0.1; // share of the length where the wave envelope crosses zero
+const F_IDLE = 0.6, F_K = 1.4; // tail beat: Hz at rest, Hz per body length/s
+const DAMP_PX = 360; // CSS px; longer eels swing less
+const BOLT = 3; // a bolting mate's speed multiple
 const eelPitch = (dist, len) => residentPitch(dist, typeof len === 'number' ? Math.fround(len * Math.fround(0.6)) : len.mul(0.6));
-/* Sizes in CSS px and px/s; interval is the seconds between passes over one screen, shared by a tier's lanes */
+/* CSS px and px/s; interval is s between passes over one screen, shared by a tier's lanes */
 const TIERS = [
   { band: [200, 1200], lanes: 5, len: [80, 150], w: [2, 4], speed: [150, 520], interval: [2.5, 5], pal: 'shallow' },
   { band: [800, 4500], lanes: 4, len: [250, 500], w: [3, 6], speed: [90, 380], interval: [6, 12], pal: 'twilight' },
@@ -26,7 +26,7 @@ const SLOTS = ['aA', 'aB', 'aC', 'aD', 'aE'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { if (b <= a) return x < a ? 0 : 1; const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const damp = (lenPx) => Math.min(1, Math.sqrt(DAMP_PX / lenPx));
-/* Measured slip U/V: the body wave outruns the eel ~5× at a prowl, ~2× at a dash */
+/* Measured slip (swim speed over body-wave speed) at u body lengths/s */
 const slipFor = (u) => (u < 1 ? 0.18 + 0.32 * Math.max(0, (u - 0.2) / 0.8) : Math.min(0.63, 0.5 + 0.13 * (u - 1)));
 
 /* aA seed xy, dist, coil radius per body length · aB length m, width m, speed m/s (signed), heading tilt · aC rgb, alpha
@@ -73,14 +73,13 @@ function build(seed) {
   return { rows, ends, groups };
 }
 
-/* Lane-local water coordinates: s along the lane (m), lat across it (m) */
+/* s runs along the lane and lat across it, in m */
 function makeSwimmer(m) {
   const e = {
     ...m, s: 0, lat: 0, theta: 0, wavePhase: m.phase, waveK: TAU / 0.7, anterior: 0.3, f: F_IDLE, ampTail: 0,
     trail: new Float64Array(TRAIL * 2), head: 0, count: 0, step: m.len / 100, bolt: null, boltK: 0, coilEnd: null,
     pts: new Float64Array(POINTS * 2), prev: new Float32Array(POINTS * 4), cur: new Float32Array(POINTS * 4),
   };
-  // History straight back along the lane, so the first solve has a body to lay out
   for (let k = Math.ceil(1.5 * m.len / e.step); k >= 0; k--) pushTrail(e, -k * e.step, e.lat);
   return e;
 }
@@ -93,11 +92,9 @@ function pushTrail(e, s, lat) {
 }
 const trailI = (e, k) => ((e.head - k + TRAIL) % TRAIL) * 2;
 
-/* Tail beat is an output of speed; wavelength comes from measured slip, clamped to 0.58–0.85 L.
-   A bolt (boltK 0–1) beats faster past the cruise cap, swings wider, and swings the whole body. */
 function paceWave(e, U, dt) {
   const bl = e.v / e.len, k = e.boltK;
-  // The slip fit covers ~1.5 L/s; the shallow tiers swim faster, so the beat saturates past it
+  // The slip fit covers up to ~1.5 body lengths/s, so the beat saturates past it
   const sat = bl < 1.5 ? bl : 1.5 + (bl - 1.5) * 0.4;
   e.f = Math.min(8 + 6 * k, (F_IDLE + F_K * sat) * U.waveRate.value * (1 + 0.35 * k));
   e.wavePhase = (e.wavePhase + TAU * e.f * dt) % (TAU * 1000);
@@ -110,10 +107,9 @@ function paceWave(e, U, dt) {
 
 const wanderAt = (e, s, U) => 0.5 * e.len * damp(e.lenPx) * U.wander.value * noise1(s / (2.5 * e.len), e.seed);
 
-/* The heading turns toward a target at a capped rate, so turns are carried down the body by the trail */
 function steer(e, g, U, dt) {
   const lead = g.members[0], look = e.s + e.len * 0.6;
-  // A coiled mate rides the lead's line and the helix splits them; a bolt jinks off it to one side
+  // A coiled mate rides the lead's line; writeShape's helix splits them
   let target = wanderAt(lead, look, U);
   if (e.bolt) target += g.side * 0.8 * e.len * damp(e.lenPx) * smooth(0, 0.25, e.bolt.t);
   const turnRate = clamp(5.5 * (250 / e.lenPx), 0.8, 6.5) * U.turn.value * (1 + 2 * e.boltK);
@@ -121,12 +117,11 @@ function steer(e, g, U, dt) {
   const maxTurn = turnRate * dt;
   e.theta = clamp(e.theta + clamp((want - e.theta) * Math.min(1, dt * 9), -maxTurn, maxTurn), -1.1, 1.1);
   e.s += e.v * dt;
-  // Snout yaw as the derivative of its lateral sine, so the head stays in phase with the body wave
+  // The cosine is the snout's lateral sine differentiated, so the head stays in phase with the body wave
   e.lat += e.v * Math.tan(e.theta) * dt + Math.cos(e.wavePhase) * e.ampTail * 0.2 * e.anterior * TAU * e.f * dt;
   if (e.s - e.trail[e.head * 2] > e.step) pushTrail(e, e.s, e.lat);
 }
 
-/* The body slides along the path the head took, then a backward-traveling wave bends it */
 function followBody(e) {
   const P = e.pts, spacing = e.len / SEGMENTS, last = e.count - 1;
   P[0] = e.s; P[1] = e.lat;
@@ -151,14 +146,13 @@ function followBody(e) {
     }
     const t = i / SEGMENTS;
     let env;
-    if (t <= NODE) env = -0.2 * (1 - t / NODE); // slight counter-phase snout yaw ahead of the node
+    if (t <= NODE) env = -0.2 * (1 - t / NODE);
     else {
-      // Concave growth keeps the mid-body calm
       const u = (t - NODE) / (1 - NODE);
       env = u ** 1.3 * (e.anterior + (1 - e.anterior) * Math.min(1, u * 2));
     }
     const amt = Math.sin(e.wavePhase - t * e.waveK) * e.ampTail * env;
-    // Unbent-path normal: at 49 points the swing outgrows the spacing, and a bent neighbor's normal kinks
+    // Normal of the unbent path: the swing outgrows the point spacing, so a bent neighbor's normal kinks
     const cx = qx - px, cy = qy - py, d = Math.hypot(cx, cy) || 1e-6;
     qx = px; qy = py;
     P[i * 2] = px - (cy / d) * amt;
@@ -166,8 +160,8 @@ function followBody(e) {
   }
 }
 
-/* One texel per ribbon column: along from the head, lateral path, helix lateral, helix front (−1–1).
-   The helix angle is a function of s, so the coil stays put in the water and both bodies swim through it. */
+/* Texel per ribbon column: m along from the head, lateral path m, helix lateral m, helix front −1–1.
+   The helix angle depends on s alone, so the coil stays put in the water. */
 function writeShape(e, g, U, mate) {
   const P = e.pts, lead = g.members[0], paired = g.members.length > 1;
   const R = 0.1 * lead.len * damp(lead.lenPx) * U.braidR.value;
@@ -183,7 +177,6 @@ function writeShape(e, g, U, mate) {
   }
 }
 
-/* A mate rejoins its lead off screen: same path, same stroke, back in the coil */
 function recoil(g) {
   const [lead, mate] = g.members;
   for (const k of ['s', 'lat', 'theta', 'head', 'count', 'wavePhase', 'waveK', 'f', 'anterior', 'ampTail']) mate[k] = lead[k];
@@ -197,10 +190,9 @@ function tickGroup(g, U, dt) {
   for (const e of g.members) {
     if (e.bolt) { e.bolt.t += dt; e.boltK += (1 - e.boltK) * Math.min(1, dt * 8); }
     if (e === mate && !e.bolt) {
-      // Locked to the lead's stroke, so the helix is the only difference between the strands
       for (const k of ['wavePhase', 'waveK', 'f', 'anterior', 'ampTail']) e[k] = lead[k];
     } else paceWave(e, U, dt);
-    // Substepped, or a fast shallow eel at 3× covers a fifth of its length per tick and its path kinks
+    // Substepped, or a bolting eel's path kinks
     const n = e.bolt ? BOLT : 1;
     for (let j = 0; j < n; j++) steer(e, g, U, dt / n);
     followBody(e);
@@ -218,7 +210,6 @@ function passOf(g, cam, U, salt) {
   });
 }
 
-/* Only a pair's lead is ever taken, once per pass; its mate then bolts on the body solve */
 function passGroup(g, cam, U, salt) {
   if (g.members.length < 2) return;
   const { cellY, lapX, id, p } = passOf(g, cam, U, salt);
@@ -251,7 +242,7 @@ function nodes(uniforms, shared, tex, salt) {
   const p = mix(at.frac.oneMinus(), at.frac, step(0, dirSign));
   const row = int(E.y);
 
-  // The CPU rolls each pass in the last column (taken, eat point), so its body solve can drive the bolt
+  // The CPU writes each pass's roll in the last column: taken, eat point
   const pass = textureLoad(tex, ivec2(POINTS, row));
   const eatAt = pass.y;
   const fled = pass.x.mul(step(eatAt, p));
@@ -259,7 +250,7 @@ function nodes(uniforms, shared, tex, salt) {
   const pRun = mix(p, eatAt.add(p.sub(eatAt).mul(BOLT)), fled.mul(isMate));
   const gone = max(fled.mul(isMate.oneMinus()), step(1, pRun));
 
-  // Phased by the pair's shared seed, so mates breathe together and their coil stays aligned
+  // Phased by the pair's shared seed, so the coil stays aligned
   const sc = wave(0.064, resident.roll(4)).mul(0.15).add(0.85);
   const cosT = cos(tilt), sinT = sin(tilt);
   const dir = vec2(dirSign.mul(cosT), sinT);
@@ -271,7 +262,6 @@ function nodes(uniforms, shared, tex, salt) {
   const fade = faded(bandFade(depth, vec4(D.y, D.y.add(span.mul(0.1)), D.z.sub(span.mul(0.1)), D.z)), shared).mul(resident.fade);
   const on = fade.greaterThan(0.002).select(1, 0).mul(gone.oneMinus());
 
-  // The CPU solve writes the body shape relative to the head, which the lane above places
   const u = uv().x;
   const colF = round(u.mul(SEGMENTS));
   const fetch = (c) => textureLoad(tex, ivec2(int(c), row));
@@ -298,13 +288,13 @@ function nodes(uniforms, shared, tex, salt) {
   const tail = smoothstep(0.9, 1, u).oneMinus();
   const core = smoothstep(0.16, 0.32, av).oneMinus().mul(0.7);
   const halo = exp(v.mul(v).mul(-3)).mul(0.15);
-  // The strip ends square at the snout, so a disc one half-width across rounds the head, with the eye at its middle
+  // The strip ends square at the snout, so a disc rounds the head
   const headR = width.mul(2).div(len.max(1e-4));
   const cap = smoothstep(0.7, 1, length(vec2(headR.sub(u).max(0).div(headR), v))).oneMinus();
   const eyeD = vec2(u.sub(headR).mul(len), v.mul(width).mul(2)).div(width.mul(0.8).max(0.001));
   const eye = exp(dot(eyeD, eyeD).negate()).mul(0.9);
   const glow = col.mul(core.add(halo).mul(tail)).add(col.add(60 / 255).mul(eye)).mul(alpha).mul(lit).mul(cap).mul(uniforms.gain);
-  // Rescaled so the Gaussian reaches 0 at the strip edges; the light buffer amplifies any hard edge
+  // Rescaled to reach 0 at the strip edges, since the light buffer amplifies any hard edge
   const ribbon = exp(v.mul(v).mul(-2.5)).sub(Math.exp(-2.5)).div(1 - Math.exp(-2.5)).max(0);
   const lightGlow = col.mul(ribbon.mul(tail).mul(smoothstep(0, 0.08, u))).mul(alpha).mul(lit).mul(uniforms.lightGain);
   return {
@@ -321,7 +311,7 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
   const uniforms = {
     ...residencyUniforms(),
     gain: uniform(1.6), lightGain: uniform(0.4), lightSpread: uniform(5), speed: uniform(1), gap: uniform(0.6), eatChance: uniform(0.2),
-    // Read on the CPU by the body solve; uniforms only so the lab's sliders can bind them
+    // Read on the CPU only
     amp: uniform(1), waves: uniform(1), waveRate: uniform(1), turn: uniform(1), wander: uniform(1),
     braidR: uniform(1), braidSpin: uniform(1.25),
   };
@@ -330,7 +320,7 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
   const geo = packInstances(base, rows, SLOTS);
   const COLS = POINTS + 1;
   const data = new Float32Array(COLS * rows.length * 4);
-  // Float32 is unfilterable in Firefox's WebGPU, so the shader reads it only through samplerless loads
+  // Firefox's WebGPU can't filter float32, so the shader reads this only with textureLoad
   const tex = new THREE.DataTexture(data, COLS, rows.length, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -339,7 +329,7 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
   const mesh = glowMesh(geo, n.main, n.on), lightMesh = instancedMesh(geo, n.light);
   // The body transform mirrors the strip, so its winding flips
   n.main.side = n.light.side = THREE.DoubleSide;
-  // r184 splits a transparent DoubleSide draw into back and front passes, pipelines compileAsync never builds
+  // Three.js r188 draws a transparent DoubleSide mesh in two passes without this
   n.main.forceSinglePass = n.light.forceSinglePass = true;
   group.add(mesh);
   lightGroup.add(lightMesh);
@@ -366,14 +356,13 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
     }
     tex.needsUpdate = true;
   };
-  // A short head start, so a frozen clock shows a curved, waving body
+  // A head start, so a frozen clock shows a curved body
   for (let k = 0; k < 4 / TICK; k++) for (const g of groups) tickGroup(g, uniforms, TICK);
   solve(0);
 
   const band = [200, 0, 0, 11000];
   const api = {
     group, lightGroup, uniforms,
-    /* For headless measurement: groups hold the swimmers, texture is what the shader draws */
     probe: { groups, texture: tex },
     setDensity(f) { setDensity(geo, ends, f); },
     update(dt, camera, frame) {

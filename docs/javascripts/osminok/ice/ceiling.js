@@ -16,7 +16,7 @@ export function createCeilingAndFloor({ baked, uniforms, quality = 'desktop', li
   const segX = phone ? 72 : 124;
   const segZ = phone ? 48 : 76;
   const zCenter = (zNear + zFar) * 0.5;
-  // The brinicle system fills these: (x, z, radius m, strength)
+  // Filled by createBrinicleSystem
   const roots = Array.from({ length: ROOT_SLOTS }, () => uniform(new THREE.Vector4(0, 0, 1, 0)));
 
   const ceilGeo = new THREE.PlaneGeometry(spanX, spanZ, segX, segZ);
@@ -35,7 +35,7 @@ export function createCeilingAndFloor({ baked, uniforms, quality = 'desktop', li
   const cToCam = cameraPosition.sub(positionWorld);
   const cDist = length(cToCam);
   const cV = cToCam.div(max(cDist, 0.001));
-  // Normals of the y-scaled surface; scaling x and z (not dividing y) holds at keelScale 0
+  // Scaling x and z, not dividing y, holds at keelScale 0
   const cN = normalize(vec3(normalWorld.x.mul(uniforms.keelScale), normalWorld.y, normalWorld.z.mul(uniforms.keelScale)));
 
   const mapU = positionLocal.x.div(spanX).add(0.5);
@@ -43,25 +43,25 @@ export function createCeilingAndFloor({ baked, uniforms, quality = 'desktop', li
   const thickUV = vec2(clamp(mapU, 0.001, 0.999), clamp(mapV, 0.001, 0.999));
   const xz = positionLocal.xz;
 
-  // Billowy relief (R), frazil and hairlines (G), crystal grain boundaries (B), mottling (A)
+  // R relief, G frazil and hairlines, B grain boundaries, A mottling
   const surf = texture(baked.surfaceTex, xz.mul(1 / 38));
-  // Thickness (R), thin ice and leads (G), marine tint (B), hanging lobe depth (A)
+  // R thickness, G thin ice and leads, B marine tint, A lobe depth
   const thickSample = texture(baked.thicknessTex, thickUV);
 
-  // The view ray runs on up into the ice: a layer d m above the underside shows at xz + ray × d
+  // A layer d m above the underside shows at xz + ray × d
   const ray = cV.xz.negate().div(max(cV.y.negate(), 0.15));
   const rayLen = length(ray);
   const rayC = ray.mul(min(rayLen, 8.0).div(max(rayLen, 0.001)));
   const ndotv = max(dot(cN, cV), 0.0);
-  // Toward water-to-ice total internal reflection (about 79°) the interior fades, eased so mid-distance ice keeps it
+  // Fades toward water-to-ice total internal reflection, at about 79°
   const interior = smoothstep(0.02, 0.2, ndotv);
   const layer = (d, tile) => xz.add(rayC.mul(uniforms.parallaxDepth.mul(d * 0.8))).mul(1 / tile);
 
-  // Bubbles 0.3 m in: lit rims (R), air bodies (G), algae-filled brine channels (B), bubble dust (A)
+  // R bubble rims, G bubble bodies, B brine channels, A bubble dust
   const inc = texture(baked.inclusionTex, layer(0.3, 30));
-  // 1.2 m in: milky cloud (R), softer bubbles (G), brine wisps (B), blurred channels (A)
+  // R cloud, G bubbles, B brine wisps, A brine channels
   const mid = texture(baked.midLayerTex, layer(1.2, 31));
-  // 3.2 m in, desktop only: deep cloud pockets (R), milky scatter (G), blurred bubbles (B)
+  // R and G cloud, B bubbles
   const deep = phone ? null : texture(baked.deepLayerTex, layer(3.2, 43));
 
   const thickness = clamp(thickSample.r.add(surf.r.sub(0.5).mul(0.24)), 0.03, 1.0);
@@ -89,7 +89,7 @@ export function createCeilingAndFloor({ baked, uniforms, quality = 'desktop', li
   iceCol = iceCol.add(color(ICE_PALETTE.ceilingMid.clone().lerp(ICE_PALETTE.ceilingLit, 0.45))
     .mul(mid.r.mul(0.25).add(deep ? deep.g.mul(0.2) : 0.1)).mul(interior).mul(0.3));
 
-  // Grain boundaries sharpen only up close, where the unmipped texture doesn't shimmer
+  // Grain boundaries show only up close, where the unmipped texture doesn't shimmer
   const near = smoothstep(14.0, 48.0, cDist).oneMinus();
   iceCol = iceCol.add(colLit.mul(surf.g.mul(0.34).add(surf.b.mul(near).mul(0.4))).mul(uniforms.crackBrightness).mul(0.36));
 
@@ -103,7 +103,7 @@ export function createCeilingAndFloor({ baked, uniforms, quality = 'desktop', li
   const sky = skyAt(positionLocal.x);
   iceCol = iceCol.mul(iceLight(sky, thinness));
 
-  // GDC 2011 forward-scattering translucency, through thin ice toward the sky above
+  // Forward-scattering translucency, from GDC 2011
   const ltDot = pow(max(cV.y.negate().mul(0.94).add(0.06), 0.0001), 2.8);
   const sss = mix(colMid, colLit, thinness).mul(ltDot.mul(0.72).add(0.28)).mul(thinness.mul(thinness)).mul(uniforms.translucency);
   iceCol = iceCol.add(sss.mul(sky));
@@ -126,7 +126,6 @@ export function createCeilingAndFloor({ baked, uniforms, quality = 'desktop', li
   iceCol = iceCol.mul(inc.g.mul(uniforms.bubbles).mul(interior).mul(0.12).oneMinus())
     .add(color(ICE_PALETTE.brinicleBright).mul(bubbles).mul(bubbleLight).mul(1.5));
 
-  // A brinicle root fades into this color where it meets the sheet; leads stay lit
   iceCol = mix(iceCol, rootShade(cV, surf, uniforms, sky).add(leadGlow), rootHalo(xz, roots, surf));
 
   const fogDepth = iceFogDepth();
@@ -142,7 +141,7 @@ export function createCeilingAndFloor({ baked, uniforms, quality = 'desktop', li
     ceilingMesh,
     floorMesh: floor.mesh,
     roots,
-    // Unscaled: the drawn ceiling is this times keelScale
+    // The drawn ceiling is this times keelScale
     ceilingAt: gridSampler(ceilGeo, segX, segZ),
     floorAt: floor.floorAt,
     dispose() {

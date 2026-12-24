@@ -1,5 +1,3 @@
-// CUCKBLOX sound effects: short, fast-decay 8-bit blips synthesized live in plain Web Audio, in the music's key (A
-// minor, Korobeiniki's, when nothing is playing). Sound unlocks on the first key or click.
 import { createContext, dbToGain } from './context.js';
 
 const HARMONIC_MINOR = [0, 2, 3, 5, 7, 8, 11];
@@ -7,15 +5,14 @@ const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const A5 = 81;
 const HOME = { root: A5, scale: HARMONIC_MINOR };
 
-/** Where the blips sit for a key ({ root: 0–11, mode } or null): the root nearest A5, a tritone away going down so
- *  nothing gets shriller, on harmonic minor or major. */
+/** Takes the root nearest A5; a tritone away goes down, so nothing gets shriller. */
 export function sfxKey(key) {
   if (!key || !Number.isInteger(key.root)) return HOME;
   const shift = ((((key.root - 9) % 12) + 18) % 12) - 6;
   return { root: A5 + shift, scale: key.mode === 'major' ? MAJOR : HARMONIC_MINOR };
 }
 
-/** MIDI note `steps` scale degrees from the key's root (7 steps is an octave). */
+/** A MIDI note, `steps` scale degrees from the root. */
 export function degree(key, steps) {
   const octave = Math.floor(steps / 7);
   const i = ((steps % 7) + 7) % 7;
@@ -24,8 +21,7 @@ export function degree(key, steps) {
 
 const midiHz = (n) => 440 * 2 ** ((n - 69) / 12);
 
-// The five voices: a waveform, a level, and how fast it decays. The thud mimics Tone's MembraneSynth,
-// sweeping down from `octaves` times its note (a plain multiplier, as Tone does it)
+// The thud mimics Tone's MembraneSynth, where `octaves` is a plain frequency multiplier
 export const VOICES = {
   blip: { wave: 'square', db: -20, decay: 0.06 },
   pulse: { wave: 'pulse', db: -19, decay: 0.09 },
@@ -35,15 +31,14 @@ export const VOICES = {
 };
 const ATTACK = 0.001;
 const RELEASE = 0.02;
-// Tone's 0.25-width pulse (high 62.5% of each cycle), built band-limited so it doesn't alias
+// Tone's 0.25-width pulse is high 62.5% of each cycle
 const PULSE_DUTY = 0.625;
 const PULSE_HARMONICS = 64;
 
-// Tone's exponential envelope stage: a target curve that holds at 90% of the span and draws straight to 0
 const timeConstant = (span) => Math.log(span + 1) / Math.log(200);
 
-// Schedules that stage from `from` at `start`, stopping at `until` and returning the level there, so a release can
-// take over without cancelAndHoldAtTime (Firefox has none)
+// Tone's exponential envelope: a target curve for 90% of the span, then a straight line to 0.
+// Returns the level at `until`, since Firefox has no cancelAndHoldAtTime.
 function approach(param, from, start, span, until) {
   const tc = timeConstant(span);
   const knee = start + 0.9 * span;
@@ -65,8 +60,7 @@ function approach(param, from, start, span, until) {
   return 0;
 }
 
-/** Tone's envelope on a gain param: linear attack to `peak`, exponential decay to nothing, and a release at
- *  `releaseAt` if the decay hasn't finished. Returns the time it falls silent. */
+/** Returns the time it falls silent. */
 export function scheduleEnvelope(param, start, peak, decay, releaseAt) {
   const attackEnd = start + ATTACK;
   param.setValueAtTime(0, start);
@@ -83,7 +77,6 @@ export function scheduleEnvelope(param, start, peak, decay, releaseAt) {
 }
 
 export class Sound {
-  /** @param {{ enabled?: boolean }} opts */
   constructor({ enabled = true } = {}) {
     this.enabled = enabled;
     this.wanted = false;
@@ -94,17 +87,14 @@ export class Sound {
     this.unsubscribe = null;
     this.hardDropping = false;
     this.keySource = null;
-    // When each exact sound last started, keyed by voice, note, velocity, and length
     this.started = new Map();
   }
 
-  /** Where the current key comes from (the music's currentKey()); each sound reads it once as it starts. */
   followKey(source) {
     this.keySource = typeof source === 'function' ? source : null;
   }
 
-  // Scale steps to MIDI notes, asking for the key on first use only, so one sound never straddles a key change.
-  // Any trouble asking falls back to A minor: a broken song can only cost the key, never a sound
+  // Asks for the key on first use only, so one sound never straddles a key change
   #notes() {
     let key = null;
     return (steps) => {
@@ -119,21 +109,18 @@ export class Sound {
     };
   }
 
-  /** Call from a key or pointer handler: audio may only start after a user gesture. A call that beats load() takes
-   *  effect once the context exists, which browsers allow once the page has had a gesture. */
+  /** Call from a key or pointer handler; a call that beats load() takes effect once the context exists. */
   unlock() {
     this.wanted = true;
     if (this.context && !this.hidden) this.#start();
   }
 
-  /** Whether sound is waiting on a key or tap. Browsers never count a gamepad press as the gesture that may start
-   *  audio, so a player on a pad has to be told. */
+  /** Browsers never count a gamepad press as the gesture that starts audio, so a player on a pad has to be told. */
   get blocked() {
     return !!this.context && !this.hidden && this.context.state !== 'running';
   }
 
-  /** A hidden page suspends the whole shared context, so every sound stops in the background and the music's clock
-   *  stands still rather than piling up notes to play at once on return. Showing it again resumes a wanted context. */
+  /** Suspends the shared context, so the music's clock stops too and no notes pile up to play at once on return. */
   setHidden(hidden) {
     this.hidden = hidden;
     const c = this.context;
@@ -142,7 +129,6 @@ export class Sound {
     else if (this.wanted) this.#start();
   }
 
-  /** Makes the context every sound shares, once; resolves when it exists (or Web Audio turns out to be missing). */
   load() {
     this.loading ??= Promise.resolve().then(() => {
       this.context = createContext();
@@ -166,7 +152,6 @@ export class Sound {
     this.unsubscribe = null;
   }
 
-  /** Menu and flow sounds: move, confirm, back, go, pause. */
   ui(kind) {
     if (!this.#ready()) return;
     const at = this.#notes();
@@ -179,13 +164,11 @@ export class Sound {
     }
   }
 
-  // A context that refuses to resume (no gesture yet) stays suspended, and #ready keeps every sound quiet until it runs
   #start() {
     if (this.context.state !== 'running') this.context.resume()?.catch?.(() => {});
     this.#build();
   }
 
-  // The pulse's waveform and the hiss's noise are made once; every note is its own short-lived source
   #build() {
     if (this.waves) return;
     const c = this.context;
@@ -206,9 +189,8 @@ export class Sound {
     return this.enabled && !!this.waves && this.context.state === 'running';
   }
 
-  // One note on one voice: its sources through their own envelope, all let go once they end
   #note(voice, note, at, velocity, length) {
-    // A frame that catches up several game steps can repeat a sound at one instant; in phase, the copies only add volume
+    // A frame that catches up several game steps repeats a sound at one instant, which only adds volume
     const key = `${voice}|${note}|${velocity}|${length}`;
     if (this.started.get(key) === at) return;
     this.started.set(key, at);
@@ -217,14 +199,12 @@ export class Sound {
     const nodes = [];
     try {
       const env = c.createGain();
-      // A new gain starts at full level, and Chrome now and then plays a note's first block before its envelope
-      // takes hold; starting at 0 makes that block silent instead of a full-volume blare
+      // Chrome sometimes plays a note's first block before its envelope takes hold, at a new gain's full level
       env.gain.value = 0;
       nodes.push(env);
       env.connect(c.destination);
       const end = scheduleEnvelope(env.gain, at, velocity * dbToGain(v.db), v.decay, at + length);
       const sources = v.wave === 'noise' ? [this.#noise(env, nodes)] : this.#tones(v, note, at, env, nodes);
-      // Every source stops at the same instant, so the first to end lets the whole note go
       sources[0].onended = () => {
         for (const n of nodes) n.disconnect();
       };
@@ -296,20 +276,19 @@ export class Sound {
         this.#seq('blip', at([0, 2]), 0.025, 0.45, 0.025);
         break;
       case 'lock':
-        // Low thuds from the key's root too, four and three octaves down
         this.#thud(at([this.hardDropping ? -28 : -21])[0], this.hardDropping ? 1 : 0.6);
         if (this.hardDropping) this.#hiss(0.05, 0.5);
         this.hardDropping = false;
         break;
       case 'clear': {
         const n = e.rows.length;
-        // Combos climb the scale; louder for more lines, like Lightblocks' 0.4 + lines × 0.2
         const lift = Math.max(0, game.combo);
         if (e.special) {
           this.#seq('pulse', at([0, 2, 4, 6, 7, 9, 11].map((d) => d + lift)), 0.035, 0.9, 0.08);
           this.#hiss(0.25, 0.6);
         } else {
           const notes = at([0, 2, 4, 7].slice(0, n + 1).map((d) => d + lift));
+          // Lightblocks' volume for a clear
           this.#seq('pulse', notes, 0.045, Math.min(1, 0.4 + n * 0.2), 0.06);
         }
         break;

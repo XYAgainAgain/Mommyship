@@ -1,4 +1,4 @@
-/* The 2D map and 3D firmament share this seed to generate matching galaxies. */
+/* Shared by the 2D map and the 3D firmament, so both draw the same galaxies */
 export const FIRMAMENT_GAL_SEED = 1778;
 export const GAL = {
   count: 24, particles: 420, baseSize: 24, sizeVar: 1.5, distMin: 555, distMax: 645,

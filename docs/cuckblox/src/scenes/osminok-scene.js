@@ -1,5 +1,4 @@
-// Osminok Ocean's living backdrop and clear effects, drawn in chunky backdrop pixels (4 per block cell) so the art sits
-// on the well's grid. Critter motion is a pure function of the scene clock, which keeps it seeded.
+// Critter motion is a pure function of the scene clock, which keeps it seeded
 import { VISIBLE_ROWS, Mulberry32 } from '../core/engine.js';
 import { DIVE_ZONES, zoneIndexAt } from './osminok.js';
 import {
@@ -11,20 +10,20 @@ import {
 export { PX_PER_CELL, MARGIN_CELLS, BACKDROP_W, BACKDROP_H, MIN_FLASH_GAP, MAX_SPRITES, backdropRect };
 const BW = BACKDROP_W;
 const BH = BACKDROP_H;
-/** Backdrop pixel row of the surface; the storm sky above it sits inside the well's top two rows. */
+/** Backdrop pixel row. */
 export const WATERLINE = M + 2 * PX_PER_CELL;
 
 const MAX_BOLT_DELAY = 0.5;
 const MAX_EFFECTS = 12;
 const CROSSFADE = 2.5;
 const SCATTER_TIME = 1.4;
-/** The moment reduced motion freezes on, picked because every band looks populated there. */
+/** Reduced motion freezes here, where every band looks populated. */
 const STILL_T = 3.7;
 
 const Z = Object.fromEntries(DIVE_ZONES.map((z, i) => [z.id, i]));
 const ALL = DIVE_ZONES.map((_, i) => i);
 
-/** Which zones each critter lives in, following the ecology lore bands. */
+/** Follows the ecology lore's depth bands. */
 export const BANDS = {
   storm: [Z.surface],
   snow: ALL,
@@ -40,14 +39,13 @@ export const BANDS = {
 };
 const KINDS = Object.keys(BANDS);
 
-/** Lightning reaches the cleared rows down through the Twilight Shelves; below that a clear is living light. */
 export function clearStyle(zone) {
   if (zone <= Z.twilight) return 'bolt';
   if (zone < Z.trenches) return 'shockwave';
   return 'singer';
 }
 
-// Water gradient per zone, top to bottom
+// Per zone, [top, bottom]
 const WATER = [
   ['#13405a', '#062030'],
   ['#0d3a56', '#041420'],
@@ -65,7 +63,6 @@ const DEEP_GLOW = 'rgb(120, 35, 170)';
 const DEEP_DOT = 'rgb(180, 100, 230)';
 
 export class OsminokScene {
-  /** `makeBitmap(w, h, paint)` lets the renderer lend its own scratch canvas, so the page keeps a single one. */
   constructor({ reducedMotion = false, seed = 0x05a1, makeBitmap = null } = {}) {
     this.reducedMotion = !!reducedMotion;
     this.seed = seed;
@@ -85,7 +82,7 @@ export class OsminokScene {
     return this.flash.log;
   }
 
-  /** True when the next draw would repeat the last one pixel for pixel, so the renderer can skip it. */
+  /** True when the next draw would repeat the last, so the renderer can skip it. */
   get still() {
     const key = this.#stillKey();
     return key !== null && key === this.drawnKey;
@@ -98,13 +95,11 @@ export class OsminokScene {
     this.effects = this.effects.filter((e) => e.kind === 'pulse');
   }
 
-  /** A fresh dive: back to the surface and critters home, with a plunge splash unless `plunge` is false. */
   reset({ plunge = true } = {}) {
     this.#clearRun();
     if (plunge) this.plunge();
   }
 
-  /** The splash of going under, played as the run sinks past the storm surface. */
   plunge() {
     if (!this.reducedMotion) this.#plunge();
   }
@@ -120,7 +115,7 @@ export class OsminokScene {
     const zone = dive?.zone ?? this.zone ?? 0;
     if (zone !== this.zone) {
       if (this.zone === null || this.reducedMotion) this.fromZone = null;
-      // A zone change mid-fade fades out from whichever zone was showing most
+      // Mid-fade, fade out from whichever zone shows most
       else this.fromZone = this.fromZone !== null && this.fade < 0.5 ? this.fromZone : this.zone;
       this.fade = 0;
       this.zone = zone;
@@ -136,7 +131,7 @@ export class OsminokScene {
     if (this.effects.length) this.effects = this.effects.filter((e) => t < e.start + e.life);
   }
 
-  /** `rows` are cleared row indices with 0 at the top; `depth` is meters after the clear. */
+  /** `rows` count from the top; `depth` is meters after the clear. */
   onClear({ rows = [], lines = rows.length, depth = 0 } = {}) {
     const n = clamp(lines || 1, 1, 4);
     const k = n / 4;
@@ -147,7 +142,7 @@ export class OsminokScene {
     const cx = M + WELL_W / 2;
     const cy = (ys[0] + ys[ys.length - 1]) / 2;
     let style = this.reducedMotion ? 'pulse' : clearStyle(zone);
-    // Rapid clears near the surface trade their bolt for a soft glow rather than break the flash cap
+    // Rapid clears near the surface glow, to stay under the flash cap
     if (style === 'bolt' && this.flash.free - t > MAX_BOLT_DELAY) style = 'pulse';
     if (style === 'bolt') {
       const start = Math.max(t, this.flash.free);
@@ -184,7 +179,6 @@ export class OsminokScene {
       const inFrom = this.fromZone !== null && BANDS[kind].includes(this.fromZone);
       if (!inNow && !inFrom) continue;
       const w = Math.min(1, (inNow ? f : 0) + (inFrom ? 1 - f : 0));
-      // Snow only dims at game over; everything alive scatters or goes dark
       const A = kind === 'snow' ? w * (1 - 0.7 * over) : w * this.alive;
       if (A <= 0.001) continue;
       this.drawn.set(kind, this.#critters(kind, A, zone));
@@ -196,7 +190,7 @@ export class OsminokScene {
       ctx.fillRect(g.ox, g.oy, g.w, g.h);
     }
     ctx.restore();
-    // restore() keeps the current path, so drop the clip rect before the renderer's next fill()
+    // restore() keeps the clip path
     ctx.beginPath();
   }
 
@@ -229,8 +223,7 @@ export class OsminokScene {
     this.nextStrike = this.t + 0.6;
   }
 
-  /** What a frozen picture depends on, or null while anything still moves: an effect, a crossfade, the game-over
-   *  scatter, or the surface storm's sky glow, which keeps breathing under reduced motion until game over. */
+  /** null while anything moves; under reduced motion the surface storm's sky keeps breathing until game over. */
   #stillKey() {
     if (!this.reducedMotion || this.effects.length || this.fromZone !== null) return null;
     if (this.overAt === null ? (this.zone ?? Z.surface) === Z.surface : this.t - this.overAt < SCATTER_TIME) return null;
@@ -263,7 +256,6 @@ export class OsminokScene {
     this.singers = n(2, (i) => ({ x: M + 10 + i * 20, y: 24 + i * 30 + r() * 6, ph: r() * 6, period: 5 + r() * 2.5 }));
     this.ancients = n(5, () => ({ x: 4 + r() * (BW - 8), y: 8 + r() * (BH - 16), period: 9 + r() * 7, off: r(), warm: r() < 0.5 }));
     this.deep = n(16, () => ({ x: 2 + r() * (BW - 4), y: 2 + r() * (BH - 4), period: 1.6 + r() * 2.4, off: r() }));
-    // Voidcoral grows in branching walks up from the floor; the plate paints it, the tips glow live
     const px = [];
     const tips = [];
     for (let c = 0; c < 7; c++) {
@@ -287,7 +279,6 @@ export class OsminokScene {
     return this.g;
   }
 
-  /** A dotted ring of backdrop pixels; the dots read as bioluminescent motes rather than a drawn line. */
   #ring(x, y, r, a, colors = null, cap = 96) {
     if (a <= 0.001 || r <= 0) return;
     const { ctx } = this.g;
@@ -309,9 +300,7 @@ export class OsminokScene {
     return [x + (dx / len) * this.push, y + (dy / len) * this.push];
   }
 
-  /** The zone plates (the one being left, this one, and a hint of the next) blended once at backdrop resolution and
-   *  kept until a fade or the depth moves them, so a frame blits one plate instead of up to three. The bottom plate is
-   *  opaque, so the blend is the same one the canvas would have done pixel by pixel. */
+  /** Blends the zone plates once and keeps the result, so a frame blits one plate, not three. */
   #backdrop(zone, f) {
     const layers = [];
     if (this.fromZone !== null) layers.push([this.fromZone, 1]);
@@ -333,7 +322,6 @@ export class OsminokScene {
     return sprite;
   }
 
-  /** A zone's still scenery at backdrop resolution, scaled up unsmoothed so every pixel lands on the grid. */
   #paintPlate(g, zone) {
     const rng = new Mulberry32(this.seed + zone * 7919);
     const r = () => rng.next();
@@ -346,7 +334,6 @@ export class OsminokScene {
     }
     rows(0, BH, top, bottom);
     if (zone === Z.twilight) {
-      // Faint blue light from above, then kelp silhouettes against it
       g.fillStyle = '#7ab8ff';
       for (let s = 0; s < 3; s++) {
         const x0 = 4 + s * 15 + r() * 6;
@@ -431,7 +418,6 @@ export class OsminokScene {
     const drawn = drawRain(this.g, this.rain, t, A, { floor: WATERLINE, slant: 0.3, color: '#9fb0c8', alpha: 0.45, splash: 0.6 });
     drawSwell(this.g, t, A, WATERLINE, { color: '#7fb4d0', alpha: 0.5 });
     if (this.reducedMotion && this.overAt === null) {
-      // Reduced motion: the storm's lightning is only a slow brightening of the sky, inside the well
       const { wx, wy, ww, oy, P } = this.g;
       ctx.fillStyle = '#9fc4ff';
       ctx.globalAlpha = (0.05 + 0.05 * Math.sin((this.t * Math.PI * 2) / 6)) * A;
@@ -488,7 +474,7 @@ export class OsminokScene {
         this.g.dot(sx, sy);
         head ??= [sx, sy];
       }
-      // A tiny crackle near the head, never bright or big enough to read as a flash
+      // Too small and dim to read as a flash, so it skips the FlashGate
       if (frac(t * 0.7 + e.ph) < 0.04) {
         ctx.fillStyle = '#fcffa3';
         ctx.globalAlpha = 0.8 * A * dim;
@@ -530,7 +516,6 @@ export class OsminokScene {
       ctx.fillStyle = '#e6f0fa';
       ctx.globalAlpha = 0.9 * A;
       this.g.dot(lx, ly);
-      // Now and then the maw under the lure opens, a row of teeth in the dark
       if (frac(t / l.period + l.ph / 6.28) < 0.05) {
         ctx.fillStyle = '#4a1820';
         ctx.globalAlpha = 0.8 * A;
@@ -575,7 +560,7 @@ export class OsminokScene {
       const i0 = Math.floor(h);
       const fr = h - i0;
       const [x, y] = this.#scatter(s.x + Math.sin(t * 0.05 + s.ph) * 6, s.y + Math.sin(t * 0.07 + s.ph) * 4);
-      // Iridescence crossfades between neighboring palette sprites, so the cache stays one sprite per hue
+      // Crossfades neighboring palette sprites, so the cache holds one per hue
       this.g.glow(IRIDESCENT[i0], 10, x, y, 0.4 * (1 - fr) * A);
       this.g.glow(IRIDESCENT[(i0 + 1) % IRIDESCENT.length], 10, x, y, 0.4 * fr * A);
       ctx.fillStyle = IRIDESCENT[(i0 + 2) % IRIDESCENT.length];
@@ -633,7 +618,6 @@ export class OsminokScene {
       const from = Math.floor(r.next() * trunk * 0.6) * 2;
       ends.push(walkBolt(r, px, px[from], px[from + 1], ys[i], xr()));
     }
-    // Each cleared row crackles sideways from where its fork lands, wider with more lines
     const half = Math.round((WELL_W * (0.3 + 0.7 * k)) / 2);
     ys.forEach((y, i) => {
       for (let x = Math.max(M, ends[i] - half); x <= Math.min(M + WELL_W - 1, ends[i] + half); x++) {
@@ -664,7 +648,6 @@ export class OsminokScene {
       const { wx, wy, ww, wh, oy, P } = this.g;
       ctx.fillStyle = '#cfe8ff';
       ctx.globalAlpha = 0.2 * e.k * (1 - p) ** 3;
-      // A storm strike lights only the sky strip and the top of the water; a clear bolt lights the well
       ctx.fillRect(wx, wy, ww, e.kind === 'strike' ? Math.round(oy + (WATERLINE + 3) * P) - wy : wh);
       drawBoltPx(this.g, e.px, fade * (0.6 + 0.4 * e.k));
     } else if (e.kind === 'ring') {

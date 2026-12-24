@@ -24,14 +24,14 @@ import {
 import { uCycle, cycles, CURRENT, PERIOD, TAU } from '../../core/index.js';
 import { bandFade, faded, lane, residentCell, residentPitch, rot2 } from '../common.js';
 
-/* Rise to full contraction over this share of a pulse, relax over the rest */
+/* Share of a pulse spent contracting */
 const SNAP = 0.3;
 const PATH_HZ = [1 / 37, 1 / 29, 1 / 43];
 const hzOf = (hz) => Math.round(hz * PERIOD) / PERIOD;
-/* The margin's zenith as a uniform: a literal 1 makes all-literal math in bellLocal, which Firefox's WGSL rejects */
+/* A uniform, since a literal 1 makes all-literal math in bellLocal, which Firefox's WGSL compiler rejects */
 const uRim = uniform(1);
 
-/* sin and its time derivative (per s) for a whole-turns oscillator */
+/* sin and its derivative (1/s) */
 function osc(hz, phase) {
   const a = fract(cycles(hz).add(phase)).mul(TAU);
   return { s: sin(a), v: cos(a).mul(TAU * hzOf(hz)) };
@@ -89,7 +89,7 @@ export function makePose({ A, B, C, D, E }, U, shared) {
   const center = anchor.add(vec3(offset.x, B.y, offset.y)).add(wander).add(bob);
   const surgeV = CURRENT.surge.mul(TAU).mul(round(CURRENT.surgeHz.mul(PERIOD)).div(PERIOD))
     .mul(cos(fract(cycles(CURRENT.surgeHz).add(mix(at.y, U.win.y, inspecting).div(CURRENT.surgeLen))).mul(TAU)));
-  /* Body velocity relative to the water around it, m/s; the drift cancels */
+  /* m/s; the drift cancels */
   const waterRel = vec3(surgeV.mul(U.follow.oneMinus()), 0, 0).sub(own).sub(up.mul(eV.mul(R).mul(0.35)));
 
   const band = faded(bandFade(center.y.negate(), U.band), shared).mul(resident.fade);
@@ -102,7 +102,6 @@ export function makePose({ A, B, C, D, E }, U, shared) {
 
 export const normalizeSafe = (v) => v.div(length(v).max(1e-5));
 
-/* A thought hops member to member; phase holds each member's delay */
 export function signal(phase, kind) {
   const hz = select(kind.lessThan(0.5), float(1 / 7), select(kind.lessThan(1.5), float(1 / 13), float(1 / 9)));
   const x = fract(cycles(hz).add(phase));
@@ -112,7 +111,7 @@ export function signal(phase, kind) {
 export const lobesOf = (k) => select(k.lessThan(0.5), float(3), select(k.lessThan(1.5), float(6), float(4)));
 export const lobeDepthOf = (k) => select(k.lessThan(0.5), float(0.6), select(k.lessThan(1.5), float(0.12), float(0.32)));
 
-/* Bell frame (y = axis); z runs 0 at the apex to 1 at the margin, and the contraction wave runs down it */
+/* Bell frame, with y the axis; z runs 0 at the apex to 1 at the margin */
 export function bellLocal(z, a, P) {
   const ez = contraction(fract(P.pulse.sub(z.mul(0.18)))).e;
   const lobe = cos(a.mul(P.lobes));
@@ -129,7 +128,6 @@ export function bellLocal(z, a, P) {
 
 export const toWorld = (v, P) => P.xh.mul(v.x).add(P.up.mul(v.y)).add(P.zh.mul(v.z));
 
-/* Tentacles ride the margin; arms hang from under the dome */
 export function rootLocal(F, P) {
   const arm = step(0.5, F.z);
   const rim = bellLocal(uRim, F.x, P);

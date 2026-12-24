@@ -8,7 +8,7 @@ import { ICE_DEFAULTS, ICE_PALETTE, iceFogDepth } from './palette.js';
 import { skyAt, knee } from './storm.js';
 import { cellSampler } from './grid.js';
 
-/* Grid lines from lo to hi through `at`, spaced `step(v)` apart */
+/* Grid lines from lo to hi through `at`, `step(v)` apart */
 function axis(lo, hi, at, step) {
   const out = [at];
   for (let v = at; v > lo;) out.unshift((v = Math.max(lo, v - step(v))));
@@ -16,7 +16,6 @@ function axis(lo, hi, at, step) {
   return out;
 }
 
-/* Index of the last line at or below v */
 function lineBelow(lines, v) {
   let lo = 0;
   let hi = lines.length - 1;
@@ -28,8 +27,7 @@ function lineBelow(lines, v) {
   return lo;
 }
 
-/* Vertices crowd where the camera looks and spread with distance, so ridges, pillows, and
-   boulders hold their shape near the camera at a phone's vertex budget. */
+/* Vertices crowd near the camera, so the relief holds its shape at a phone's vertex budget */
 export function createFloor({ baked, uniforms, quality = 'desktop', lightBuffer = null }) {
   const { spanX, zNear, zFar } = ICE_DEFAULTS;
   const phone = quality === 'phone';
@@ -37,7 +35,7 @@ export function createFloor({ baked, uniforms, quality = 'desktop', lightBuffer 
   const growX = phone ? 0.055 : 0.03;
   const growZ = phone ? 0.05 : 0.028;
   const xs = axis(-spanX / 2, spanX / 2, 0, (x) => Math.max(fine, growX * Math.abs(x)));
-  // Rows behind z = -6 sit under or behind the camera, so they stay coarse
+  // Coarse from z = −6 back, under and behind the camera
   const zs = axis(zFar, zNear, -6, (z) => (z >= -6 ? 4 : Math.max(fine, growZ * Math.abs(z))));
   const nx = xs.length;
   const nz = zs.length;
@@ -54,7 +52,7 @@ export function createFloor({ baked, uniforms, quality = 'desktop', lightBuffer 
       surface.set(attrs, v * 4);
     }
   }
-  // PlaneGeometry's cell order (a, b, d) and (b, c, d), which cellSampler reads; with rising x and z it faces up
+  // PlaneGeometry's cell order, which cellSampler reads
   const indices = new Uint32Array((nx - 1) * (nz - 1) * 6);
   let k = 0;
   for (let j = 0; j < nz - 1; j++) {
@@ -86,7 +84,7 @@ export function createFloor({ baked, uniforms, quality = 'desktop', lightBuffer 
   const N = normalize(normalWorld);
   const xz = positionLocal.xz;
 
-  // Fracture height (R), Crustsludge lace (G), normal x and z (B, A)
+  // R fracture height, G Crustsludge lace, B and A normal x and z
   const r1 = texture(baked.rockTex, xz.mul(1 / 6.5));
   const r2 = phone ? r1 : texture(baked.rockTex, xz.mul(1 / 2.3).add(vec2(0.37, 0.19)));
   const micro = phone ? r1.r : r1.r.mul(0.65).add(r2.r.mul(0.35));
@@ -100,15 +98,14 @@ export function createFloor({ baked, uniforms, quality = 'desktop', lightBuffer 
     color(ICE_PALETTE.crustOchre), smoothstep(0.66, 0.86, hue));
   const film = smoothstep(0.55, 0.75, r1.g.add(cover.mul(0.4))).mul(smoothstep(0.05, 0.35, cover));
   let alb = mix(rock, crustCol.mul(r1.g.mul(0.6).add(0.45)), film.mul(0.8)).mul(micro.mul(0.7).add(0.65));
-  // Silt on level ground and in the cracks first
   const siltAmt = saturate(silt.mul(flat.mul(0.7).add(0.3)).mul(1.8).sub(micro.mul(0.5)).sub(r1.g.sub(0.5).mul(0.9)));
   alb = mix(alb, color(ICE_PALETTE.silt).mul(r2.r.mul(0.45).add(0.7)), siltAmt);
-  // Each pool's surface is flat at its level, so height alone finds the true shoreline between vertices
+  // Pools are flat, so height alone finds the shoreline between vertices
   let brine = float(0);
   let shore = float(0);
   for (const p of baked.floorPools) {
     const inside = smoothstep(p.r * 1.1, p.r * 1.25, length(xz.sub(vec2(p.x, p.z)))).oneMinus();
-    // The rock texture frays the shoreline, so the triangles' straight contours don't show
+    // Frayed, so the triangles' straight contours don't show
     const above = positionWorld.y.sub(p.level).add(r1.g.sub(0.5).mul(0.14));
     brine = max(brine, smoothstep(0.0, 0.08, above).oneMinus().mul(inside));
     shore = max(shore, smoothstep(0.02, 0.06, above).mul(smoothstep(0.2, 0.45, above.add(r1.g.mul(0.15))).oneMinus()).mul(inside));

@@ -83,7 +83,6 @@ def entry(name: str, is_dir: bool = False) -> zipfile.ZipInfo:
     info = zipfile.ZipInfo(name, date_time=EPOCH)
     info.create_system = 3
     info.external_attr = (0o40755 << 16) | 0x10 if is_dir else 0o100644 << 16
-    # Images are already compressed; deflating them only costs time
     stored = is_dir or name.lower().endswith(IMAGE_SUFFIXES)
     info.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
     return info
@@ -150,7 +149,7 @@ def main():
 
     files = {name: src.read_bytes() for name, src in planned}
 
-    # CI trusts rules.json alone, so a half-committed version bump must not ship mismatched text
+    # CI trusts rules.json alone, so a half-committed version bump must fail here
     h1 = re.search(r'^# .*$', files['README.md'].decode('utf-8'), re.M)
     readme_title = h1.group(0).strip() if h1 else ''
     if not re.search(rf'\bv{re.escape(version)}\b', readme_title):
@@ -182,7 +181,6 @@ def main():
     if problems:
         fail(problems)
 
-    # README and license first, Parts in rulebook order, then assets alphabetically
     root = f'Mommyship-Rules-v{version}/'
     order = ['README.md', license_zip, *parts] + sorted(n for n in files if n.startswith('Assets/'))
     out_dir = site / 'downloads'

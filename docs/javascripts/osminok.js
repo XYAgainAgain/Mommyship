@@ -1,7 +1,3 @@
-/* Osminok Ocean — bioluminescence, scroll effects, megastorm, and dive mode.
-   Ecology pages: three bio layers with scroll-percentage zones.
-   Dive page: depth-mapped zones, rain/alt-lightning, marine snow. */
-
 var osminokCleanup = null;
 
 document$.subscribe(function () {
@@ -11,16 +7,15 @@ document$.subscribe(function () {
   if (!ocean) { osminokCleanup = null; return; }
 
   var isDive = !!document.querySelector('.osminok-dive');
-  /* dive-next: osminok/engine.js draws the water, and the old layers here run only as its fallback */
+  /* dive-next: osminok/engine.js draws the water, and this file's layers run until it goes live or if it fails */
   var isNext = !!document.querySelector('.osminok-next');
-  /* The engine's cast replaces the old critters only once it draws, so a failed engine leaves them running */
   function nextLive() { return isNext && document.body.classList.contains('osm-next-live'); }
-  /* dive-next opens above the sea; data-home (m, negative is up) is the depth at the page top, as in engine.js */
+  /* data-home (m, negative is up) is the depth at the page top, as in engine.js */
   var airPx = isNext ? Math.max(0, -(parseFloat(ocean.dataset.home) || 0) * 10) : 0;
   function diveY() { return window.scrollY - airPx; }
-  /* Held by node: by cleanup time an instant swap has put the next dive's overlay under the same id */
+  /* Held by node: by cleanup, an instant swap has put the next dive's overlay under this id */
   var ownOverlay = document.getElementById('dive-overlay');
-  /* Dive page IS the motion — no reduced-motion on that page */
+  /* The dive page is exempt: the motion is the page */
   var reducedMotion = !isDive && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var vw = window.innerWidth;
   var vh = window.innerHeight;
@@ -31,8 +26,7 @@ document$.subscribe(function () {
   function rgba(rgb, a) {
     return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a.toFixed(2) + ')';
   }
-  /* Motion constants are tuned per 60 Hz frame; fs is how many of those frames
-     the last rAF interval spans (0 on a loop's first frame, capped after a stall) */
+  /* Motion constants are per 60 Hz frame; fs is how many of those the last rAF interval spans */
   var FRAME_MS = 1000 / 60;
   function frameSteps(now, last) {
     return last === null ? 0 : Math.min(4, Math.max(0, (now - last) / FRAME_MS));
@@ -40,7 +34,6 @@ document$.subscribe(function () {
   /* A per-frame smoothing factor or chance, compounded over fs frames */
   function perSteps(k, fs) { return 1 - Math.pow(1 - k, fs); }
 
-  /* Adaptive quality — probe hardware once, scale particle counts + canvas res */
   var qualityTier = 'high';
   if (isDive) {
     var hw = navigator.hardwareConcurrency || 4;
@@ -56,7 +49,6 @@ document$.subscribe(function () {
     high:   { snow: 320, rain: 500, bubbles: 100, fish: 100, creatureScale: 0.75, bioScale: 1    }
   }[qualityTier];
 
-  /* Scale populate() count ranges without touching other properties */
   function scalePopCfg(cfg) {
     if (QUALITY.bioScale >= 1) return cfg;
     var out = {};
@@ -77,7 +69,6 @@ document$.subscribe(function () {
     return out;
   }
 
-  /* Depth-zone color palettes */
   var palettes = {
     shallow: [
       [65, 234, 212],
@@ -103,7 +94,6 @@ document$.subscribe(function () {
     ]
   };
 
-  /* Phase 2: Submarine toggle — navigates between lore pages and dive */
   var subBtn = null;
   var hudControls = null;
   var paletteForm = null;
@@ -140,7 +130,6 @@ document$.subscribe(function () {
     });
   })();
 
-  /* Restyle "Back to top" as "Surface" on all Osminok pages */
   var topBtn = document.querySelector('.md-top');
   if (topBtn) {
     topBtn.childNodes.forEach(function (n) {
@@ -151,14 +140,12 @@ document$.subscribe(function () {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        /* Ascend at 1000m/s (10,000px/s) so the scenery whizzes by */
         var startY = window.scrollY;
-        var duration = (startY / 10000) * 1000;
+        var duration = (startY / 10000) * 1000; // 10,000 px/s, or 1,000 m/s
         var startTime = null;
         function step(ts) {
           if (!startTime) startTime = ts;
           var t = Math.min((ts - startTime) / duration, 1);
-          /* Ease-out so it decelerates approaching the surface */
           var ease = 1 - (1 - t) * (1 - t);
           window.scrollTo(0, startY * (1 - ease));
           if (t < 1) requestAnimationFrame(step);
@@ -168,7 +155,6 @@ document$.subscribe(function () {
     }
   }
 
-  /* Landing page — swirly stars canvas */
   var isLanding = !!document.querySelector('.osminok-landing');
   var starsAnimId = null;
   var flashTimers = [];
@@ -182,7 +168,7 @@ document$.subscribe(function () {
       var maxStars = 1400;
       var stars = [];
 
-      /* Matches the Mommyship starfield palette with identical weights */
+      /* Mirrors STAR_PALETTE in warp-bg.js */
       var starPalette = [
         {r: 255, g: 255, b: 255, w: 5},
         {r: 220, g: 230, b: 255, w: 2},
@@ -204,7 +190,6 @@ document$.subscribe(function () {
         return starPalette[0];
       }
 
-      /* Cache one gradient sprite per palette color */
       var sprites = {};
       function getSprite(col) {
         var key = col.r + ',' + col.g + ',' + col.b;
@@ -246,7 +231,7 @@ document$.subscribe(function () {
         if (now === undefined) now = performance.now();
         var fs = frameSteps(now, lastStarsTime);
         lastStarsTime = now;
-        /* Draws scale with the erase so trail brightness holds at any refresh rate */
+        /* Draws scale with the erase, so trail brightness holds at any refresh rate */
         var fade = perSteps(0.8, fs);
         sctx.globalCompositeOperation = 'source-over';
         sctx.globalAlpha = fade;
@@ -270,7 +255,6 @@ document$.subscribe(function () {
       }
       drawStars();
 
-      /* Lightning flashes on ring border — staccato pulses using storm colors */
       var ring = document.querySelector('.ring');
       var lightningColors = [
         'rgba(153, 247, 244, 0.6)',
@@ -297,7 +281,6 @@ document$.subscribe(function () {
     })();
   }
 
-  /* Bio layers — ecology uses scroll-percentage zones, dive uses depth-mapped */
   function makeBioLayer() {
     var el = document.createElement('div');
     el.className = 'osminok-bio';
@@ -309,7 +292,7 @@ document$.subscribe(function () {
 
   var layers = [];
   if (isDive) {
-    /* Phase 5: Depth-mapped zones with meter-based fade bands */
+    /* Fade bands in meters of depth */
     layers = [
       { el: makeBioLayer(), pal: palettes.shallow, dive: true, hidden: false,
         fadeIn: [250, 350], peak: [400, 800], fadeOut: [800, 1200], rate: 0.06 },
@@ -319,7 +302,6 @@ document$.subscribe(function () {
         fadeIn: [3500, 5000], peak: [5000, 10000], fadeOut: [10000, 12000], rate: 0.01 }
     ];
     if (!reducedMotion) {
-      /* Sparser creature populations — spread across 12,000m of depth */
       populate(layers[0].el, layers[0].pal, scalePopCfg({
         particles: { count: [50, 80], size: [2, 5], drift: [25, 50], alpha: [0.4, 0.8], blur: [2, 6], fast: true },
         chains:    { count: [6, 10], dots: [6, 12], spacing: [15, 22], amp: [10, 25], wl: [25, 50], undul: [4, 10], dotSize: [1.5, 3], dotAlpha: [0.4, 0.8], fast: true },
@@ -373,9 +355,8 @@ document$.subscribe(function () {
     }
   }
 
-  /* Megastorm canvas + Phase 3: rain and alt-lightning (dive only) */
   var stormCanvas = document.querySelector('.storm-canvas');
-  /* A failed engine leaves this storm in charge, so it drops to the sea */
+  /* As the engine's fallback, this storm drops to sea level */
   if (airPx && stormCanvas) stormCanvas.parentElement.style.top = 'calc(' + airPx + 'px - 2rem)';
   var stormAnimId = null;
   var stormResizeHandler = null;
@@ -384,14 +365,12 @@ document$.subscribe(function () {
     var stormCtx = stormCanvas.getContext('2d');
     var stormClouds = [];
 
-    /* Phase 3: Alt-lightning canvas (dive only) */
     var lightCanvas = isDive ? ocean.querySelector('.storm-light-canvas') : null;
     var lightCtx = null;
     var altBolts = [];
     var altFrameCount = 0;
     var altFadeSteps = 0;
 
-    /* Phase 3: Rain particles (dive only) */
     var raindrops = [];
     var splashes = [];
     var RAIN_COLOR = 'hsla(210, 15%, 55%, 0.7)';
@@ -466,7 +445,6 @@ document$.subscribe(function () {
       }
     }
 
-    /* Rain canvas — sits above waves (z:2) but below ::after fade (z:10) */
     var rainCanvas = null, rainCtx = null;
     if (isDive) {
       rainCanvas = document.createElement('canvas');
@@ -524,7 +502,6 @@ document$.subscribe(function () {
       }
     }
 
-    /* Phase 3: Rain drawing (drops + splashes on megastorm canvas) */
     function drawRain(ctx, fs) {
       var w = ctx.canvas.width, h = ctx.canvas.height;
       var t = Date.now() / 1000;
@@ -534,7 +511,6 @@ document$.subscribe(function () {
         raindrops.push(makeRaindrop(w, h, false));
       }
 
-      /* Drops — fillRect sized by speed, with wind sway */
       ctx.fillStyle = RAIN_COLOR;
       for (var i = raindrops.length - 1; i >= 0; i--) {
         var d = raindrops[i];
@@ -551,7 +527,6 @@ document$.subscribe(function () {
         }
       }
 
-      /* Splashes — small arcs that bounce up, shrink, and fade */
       var tau = Math.PI * 2;
       for (var i = splashes.length - 1; i >= 0; i--) {
         var sp = splashes[i];
@@ -573,15 +548,11 @@ document$.subscribe(function () {
       ctx.globalAlpha = 1;
     }
 
-    /* Phase 3: Alt-lightning (destination-out fade on separate canvas).
-       Bolts linger and glow — they're the slow, atmospheric counterpart
-       to the megastorm's instant flashes. */
     function updateAltLightning(ctx, fs) {
       var w = ctx.canvas.width, h = ctx.canvas.height;
       if (w === 0 || h === 0) return;
 
-      /* Gentle fade — low erasure keeps bolts visible longer. Erases at most once per
-         60 Hz frame: smaller erase alphas round to zero on 8-bit canvases and leave ghosts. */
+      /* At most one erase per 60 Hz frame: smaller alphas round to zero on 8-bit canvases and leave ghosts */
       altFadeSteps += fs;
       if (altFadeSteps >= 0.9) {
         ctx.globalCompositeOperation = 'destination-out';
@@ -593,7 +564,6 @@ document$.subscribe(function () {
 
       altFrameCount += fs;
 
-      /* Spawn 1–3 bolts roughly every 2 seconds */
       if (altFrameCount >= 120) {
         altFrameCount -= 120;
         var boltCount = randInt(1, 3);
@@ -608,30 +578,25 @@ document$.subscribe(function () {
             color: pick(['rgba(153,247,244,0.6)', 'rgba(212,252,255,0.5)', 'rgba(252,255,163,0.5)', 'rgba(252,236,96,0.5)'])
           });
         }
-        /* Sheet flash — brief atmospheric illumination */
         if (Math.random() < 0.4) {
           ctx.fillStyle = 'rgba(200,210,240,' + rand(0.03, 0.08).toFixed(3) + ')';
           ctx.fillRect(0, 0, w, h);
         }
       }
 
-      /* Grow active bolts two segments per frame for snappier strikes.
-         Glow simulated by drawing a wider, dimmer stroke behind the main one
-         instead of using shadowBlur (which is CPU-rendered). */
       for (var i = altBolts.length - 1; i >= 0; i--) {
         var bolt = altBolts[i];
         bolt.segmentDebt += 2 * fs;
         for (; bolt.segmentDebt >= 1 && bolt.segments < bolt.maxSegments; bolt.segmentDebt--) {
           var nx = bolt.x + rand(-30, 30);
           var ny = bolt.y + rand(10, 25);
-          /* Wide dim glow pass */
+          /* A wide dim stroke for the glow: shadowBlur renders on the CPU */
           ctx.beginPath();
           ctx.strokeStyle = 'rgba(153,247,244,0.12)';
           ctx.lineWidth = bolt.lineWidth * 3;
           ctx.moveTo(bolt.x, bolt.y);
           ctx.lineTo(nx, ny);
           ctx.stroke();
-          /* Sharp bright core */
           ctx.beginPath();
           ctx.strokeStyle = bolt.color;
           ctx.lineWidth = bolt.lineWidth;
@@ -656,10 +621,7 @@ document$.subscribe(function () {
       if (now === undefined) now = performance.now();
       var fs = frameSteps(now, lastStormTime);
       lastStormTime = now;
-      /* Skip all storm/rain/lightning draws once the dive surface scrolls off-screen.
-         Ecology pages have a cheap storm (no rain/alt-lightning) so no gating needed. */
       var surfaceVisible = !isDive || diveY() < vh * 0.66 + 100;
-      /* The engine's sky draws the storm; the old one resumes if the engine stops */
       if (document.hidden || !surfaceVisible || nextLive()) {
         stormAnimId = requestAnimationFrame(stormFrame);
         return;
@@ -680,7 +642,6 @@ document$.subscribe(function () {
         c.x += c.speed * c.dir * fs;
       }
 
-      /* Phase 3: Rain + alt-lightning on dive page */
       if (isDive) {
         if (rainCtx) {
           rainCtx.clearRect(0, 0, rainCanvas.width, rainCanvas.height);
@@ -706,7 +667,6 @@ document$.subscribe(function () {
     window.addEventListener('resize', stormResizeHandler);
   }
 
-  /* Phase 6: Marine snow — tiny falling dots, visible at all depths */
   var snowContainer = null;
   var snowAnims = [];
   if (isDive && !reducedMotion) {
@@ -725,7 +685,6 @@ document$.subscribe(function () {
         'width:' + size.toFixed(1) + 'px;height:' + size.toFixed(1) + 'px;' +
         'background:rgba(200,210,230,' + alpha.toFixed(2) + ');';
 
-      /* Falling + lateral swoosh — sine-like side-to-side through the water column */
       var swayAmp = rand(40, 120);
       var swayDir = Math.random() < 0.5 ? 1 : -1;
       snowAnims.push(flake.animate([
@@ -745,21 +704,16 @@ document$.subscribe(function () {
     }
   }
 
-  /* Pseudo-random noise from layered sines at irrational-ratio frequencies —
-     shared by bubbles (Phase 6b) and ?????? distortion (Phase 7) */
+  /* Layered sines, −1 to 1 */
   function noise(t, seed) {
     return Math.sin(t * 1.7 + seed * 3.1) * 0.4
          + Math.sin(t * 0.9 + seed * 7.3) * 0.3
          + Math.sin(t * 2.3 + seed * 1.9) * 0.3;
   }
 
-  /* Half-res canvases — soft particle effects don't need full pixel fill.
-     ctx.scale maps drawing coordinates to viewport space so all math is unchanged. */
+  /* Half-res to save fill; ctx.scale keeps drawing coordinates in viewport px */
   var canvasScale = 0.5;
 
-  /* Phase 6b: Bubbles — canvas overlay with formations.
-     Solo bubbles + occasional streams, clusters, and rings.
-     Count thins from surface to 10,000m with per-bubble opacity fade-out. */
   var bubbleCanvas = null;
   var bubbleCtx = null;
   var bubbles = [];
@@ -774,7 +728,6 @@ document$.subscribe(function () {
     bubbleCtx = bubbleCanvas.getContext('2d');
     bubbleCtx.scale(canvasScale, canvasScale);
 
-    /* dive-next parks the old snow and bubbles while the engine draws its own */
     var legacyParked = false;
     function parkLegacy(on) {
       legacyParked = on;
@@ -787,7 +740,7 @@ document$.subscribe(function () {
       }
     }
 
-    /* Deepest possible bubble/formation maxDepth — below this the canvas is provably blank */
+    /* m; no maxDepth goes deeper, so the canvas is blank below this */
     var BUBBLE_MAX_DEPTH = 18000;
 
     function makeBubble() {
@@ -803,7 +756,6 @@ document$.subscribe(function () {
 
     for (var bi = 0; bi < QUALITY.bubbles; bi++) bubbles.push(makeBubble());
 
-    /* Formations spawn periodically — streams, clusters, and rings */
     var formationTimer = 0;
     var nextFormationDelay = rand(3000, 8000);
     function spawnFormation() {
@@ -813,7 +765,6 @@ document$.subscribe(function () {
       var f = { type: '', bubbles: [], maxDepth: rand(500, BUBBLE_MAX_DEPTH), born: 0 };
 
       if (type < 0.4) {
-        /* Stream — vertical column of 8–15 bubbles with staggered starts */
         f.type = 'stream';
         var count = randInt(8, 15);
         for (var si = 0; si < count; si++) {
@@ -825,7 +776,6 @@ document$.subscribe(function () {
           });
         }
       } else if (type < 0.75) {
-        /* Cluster — tight radial group, like an exhaust burst */
         f.type = 'cluster';
         var dots = randInt(6, 14);
         for (var ci = 0; ci < dots; ci++) {
@@ -839,7 +789,6 @@ document$.subscribe(function () {
           });
         }
       } else {
-        /* Ring — hollow ellipse of evenly-spaced bubbles */
         f.type = 'ring';
         var ringDots = randInt(10, 20);
         var ringRx = rand(20, 50);
@@ -875,10 +824,8 @@ document$.subscribe(function () {
       bubbleCtx.clearRect(0, 0, vw, vh);
       var t = now * 0.001;
 
-      /* Solo bubbles */
       for (var i = 0; i < bubbles.length; i++) {
         var b = bubbles[i];
-        /* Smooth fade over last 20% of bubble's depth range */
         var fadeZone = b.maxDepth * 0.2;
         var depthFade = currentDepth > b.maxDepth ? 0
           : currentDepth > b.maxDepth - fadeZone ? (b.maxDepth - currentDepth) / fadeZone : 1;
@@ -893,7 +840,6 @@ document$.subscribe(function () {
         }
       }
 
-      /* Formations */
       for (var fi = formations.length - 1; fi >= 0; fi--) {
         var f = formations[fi];
         var fFadeZone = f.maxDepth * 0.2;
@@ -910,7 +856,6 @@ document$.subscribe(function () {
         if (allGone || fDepthFade <= 0) formations.splice(fi, 1);
       }
 
-      /* Spawn new formations every 3–8 seconds */
       if (now - formationTimer > nextFormationDelay) {
         spawnFormation();
         formationTimer = now;
@@ -931,14 +876,13 @@ document$.subscribe(function () {
         if (live) { bubbleAnimId = requestAnimationFrame(bubbleLoop); return; }
       }
       var depth = diveY() / 10;
-      /* Every bubble/formation has depth-faded to zero — clear once, then skip draws */
       if (depth > BUBBLE_MAX_DEPTH) {
         if (!bubbleCleared) { bubbleCtx.clearRect(0, 0, vw, vh); bubbleCleared = true; }
         bubbleAnimId = requestAnimationFrame(bubbleLoop);
         return;
       }
       bubbleCleared = false;
-      /* Dynamic mask tracks ocean surface — 100px fade (bottom 10% of 0m div) */
+      /* 0.66 mirrors .ocean-surface's 66vh in osminok.css */
       var surfaceOnScreen = vh * 0.66 - diveY();
       var fadeStart = Math.max(0, surfaceOnScreen).toFixed(0);
       var fadeEnd = (Math.max(0, surfaceOnScreen) + 100).toFixed(0);
@@ -954,9 +898,7 @@ document$.subscribe(function () {
     bubbleAnimId = requestAnimationFrame(bubbleLoop);
   }
 
-  /* Phase 6c: Shimmerfish — mouse-following school, 200–3000m.
-     Tapered streaks that flicker silver/green/teal. Gradually accumulate
-     200–500m, scatter upward at 3000m, re-accumulate at 2× on scroll-back. */
+  /* Shimmerfish */
   var fishCanvas = null;
   var fishCtx = null;
   var fish = [];
@@ -977,7 +919,6 @@ document$.subscribe(function () {
     fishMouseHandler = function (e) { fishMousePos = [e.clientX, e.clientY]; };
     document.addEventListener('mousemove', fishMouseHandler);
 
-    /* Shimmerfish color palette — silver/green/teal with per-fish noise flicker */
     var fishPalette = [
       [180, 200, 210],
       [160, 210, 195],
@@ -1026,11 +967,9 @@ document$.subscribe(function () {
       var perpX = -sinR * halfW;
       var perpY = cosR * halfW;
 
-      /* Direction-change flash — decays over ~15 frames */
       var flashBoost = f.flash > 0 ? f.flash : 0;
       if (f.flash > 0) f.flash -= 0.07 * fs;
 
-      /* Color flicker — noise shifts RGB channels, flash spikes to silver */
       var flickR = f.baseColor[0] + noise(t * 1.2, idx) * 30 + flashBoost * 80;
       var flickG = f.baseColor[1] + noise(t * 0.9, idx + 20) * 25 + flashBoost * 70;
       var flickB = f.baseColor[2] + noise(t * 1.1, idx + 40) * 20 + flashBoost * 60;
@@ -1041,7 +980,6 @@ document$.subscribe(function () {
       var b = Math.floor(Math.max(0, Math.min(255, flickB)));
       var a = Math.min(flickA, 0.85);
 
-      /* Inner glow — larger, softer triangle behind the body */
       fishCtx.beginPath();
       fishCtx.moveTo(tipX, tipY);
       var glowW = halfW * 2.2;
@@ -1051,7 +989,6 @@ document$.subscribe(function () {
       fishCtx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (a * 0.15).toFixed(3) + ')';
       fishCtx.fill();
 
-      /* Body */
       fishCtx.beginPath();
       fishCtx.moveTo(tipX, tipY);
       fishCtx.lineTo(f.x - perpX, f.y - perpY);
@@ -1070,15 +1007,12 @@ document$.subscribe(function () {
       }
       f.prevAngle = f.angle;
       f.tick += fs;
-      /* Autonomous wandering — noise-driven angle drift */
       var wander = noise(t * 0.3, idx * 7) * 90;
       f.angle += f.curve * fs;
       if (f.tick >= f.strokeSpeed) {
         f.tick -= f.strokeSpeed;
-        /* Blend: 90% cursor influence, 10% wander — cohesive school */
         f.angle = f.newAngle * 0.9 + (f.angle + wander) * 0.1;
       }
-      /* Detect direction change → trigger flash */
       var angleDelta = Math.abs(f.angle - f.prevAngle) % 360;
       if (angleDelta > 180) angleDelta = 360 - angleDelta;
       if (angleDelta > 15) f.flash = Math.min(1, angleDelta / 60);
@@ -1087,7 +1021,6 @@ document$.subscribe(function () {
       var move = f.speed * (0.5 + f.speedMult / f.pull);
       f.x += Math.cos(rad) * move * fs;
       f.y += Math.sin(rad) * move * fs;
-      /* Wrap around viewport edges */
       if (f.x < -20) f.x = vw + 20;
       if (f.x > vw + 20) f.x = -20;
       if (f.y < -20) f.y = vh + 20;
@@ -1110,7 +1043,6 @@ document$.subscribe(function () {
       var depth = diveY() / 10;
       var t = now * 0.001;
 
-      /* Determine how many fish should be active based on depth */
       var maxFish = QUALITY.fish;
       var targetCount;
       if (depth < 200) targetCount = 0;
@@ -1118,7 +1050,6 @@ document$.subscribe(function () {
       else if (depth < 3000) targetCount = maxFish;
       else targetCount = 0;
 
-      /* No fish alive and none due to spawn — clear once, then skip draws */
       var anyFishActive = false;
       for (var fa = 0; fa < fish.length; fa++) {
         if (fish[fa].active) { anyFishActive = true; break; }
@@ -1131,7 +1062,6 @@ document$.subscribe(function () {
       fishCleared = false;
       fishCtx.clearRect(0, 0, vw, vh);
 
-      /* Same surface mask as bubbles */
       var surfaceOnScreen = vh * 0.66 - diveY();
       var fadeStart = Math.max(0, surfaceOnScreen).toFixed(0);
       var fadeEnd = (Math.max(0, surfaceOnScreen) + 100).toFixed(0);
@@ -1142,7 +1072,6 @@ document$.subscribe(function () {
         lastFishMask = mask;
       }
 
-      /* Scatter at 3000m — fish jet upward in random directions */
       if (depth >= 3000 && !fishScattered) {
         fishScattered = true;
         for (var si = 0; si < fish.length; si++) {
@@ -1152,7 +1081,6 @@ document$.subscribe(function () {
         }
       }
 
-      /* Re-accumulate when scrolling back above 3000m (2× rate) */
       if (depth < 3000 && fishScattered) {
         fishScattered = false;
         fishWasScattered = true;
@@ -1164,11 +1092,9 @@ document$.subscribe(function () {
         }
       }
 
-      /* Gradually activate/deactivate fish to match target */
       if (!fishScattered) {
         var activeCount = 0;
         for (var ci = 0; ci < fish.length; ci++) if (fish[ci].active) activeCount++;
-        /* 2× activation rate when re-accumulating after scatter */
         var activateRate = fishWasScattered ? 2 : 1;
         if (activeCount < targetCount) {
           fishActivateDebt += activateRate * fs;
@@ -1183,7 +1109,6 @@ document$.subscribe(function () {
         if (fishWasScattered && activeCount >= targetCount) fishWasScattered = false;
       }
 
-      /* Steer toward mouse + draw */
       for (var i = 0; i < fish.length; i++) {
         var f = fish[i];
         if (!f.active) continue;
@@ -1199,7 +1124,6 @@ document$.subscribe(function () {
         var dx = fishMousePos[0] - f.x;
         var dy = fishMousePos[1] - f.y;
         var dist = Math.sqrt(dx * dx + dy * dy);
-        /* Comfort zone — fish ignore cursor when within 80px, avoiding clustering */
         if (dist > 80) {
           f.newAngle = angleFromVector(dx, dy);
           f.speedMult = 1 + dist * 0.5;
@@ -1215,13 +1139,12 @@ document$.subscribe(function () {
     fishAnimId = requestAnimationFrame(fishLoop);
   }
 
-  /* Resize handler for dive canvases — keeps bubble/fish rendering crisp */
   var diveResizeHandler = null;
   if (isDive && !reducedMotion) {
     diveResizeHandler = function () {
       vw = window.innerWidth;
       vh = window.innerHeight;
-      /* Resizing resets context state — setTransform avoids stacking scales */
+      /* Resizing a canvas resets its transform */
       if (bubbleCanvas) {
         bubbleCanvas.width = Math.round(vw * canvasScale);
         bubbleCanvas.height = Math.round(vh * canvasScale);
@@ -1241,9 +1164,6 @@ document$.subscribe(function () {
     window.addEventListener('resize', diveResizeHandler);
   }
 
-  /* Creature canvas — shared by Longlightning, Darkmaws, Glowspirals,
-     Thoughtwater, and algae blooms. Higher res than bubble/fish canvases
-     because these creatures have fine detail (spiral paths, noise textures). */
   var creatureCanvas = null;
   var creatureCtx = null;
   var creatureAnimId = null;
@@ -1257,15 +1177,13 @@ document$.subscribe(function () {
     creatureCtx = creatureCanvas.getContext('2d');
     creatureCtx.scale(creatureScale, creatureScale);
 
-    /* Increments once per drawn frame — continuously-varying gradients
-       (mood cycling, lure pulse) rebuild every 3rd frame off this. */
+    /* Slow-changing gradients rebuild every 3rd frame, which skips most of the allocations */
     var creatureFrameCount = 0;
 
-    /* Union of all five creature systems' spawn bands (eels/blooms span the widest) */
+    /* m; the union of the five creatures' spawn bands */
     var CREATURE_MIN_DEPTH = 200;
     var CREATURE_MAX_DEPTH = 11000;
 
-    /* Color interpolation for Thoughtwater mood cycling */
     function lerpColor(a, b, t) {
       return [
         Math.round(a[0] + (b[0] - a[0]) * t),
@@ -1274,7 +1192,6 @@ document$.subscribe(function () {
       ];
     }
 
-    /* Depth-to-opacity for creatures with min/max depth ranges */
     function depthAlpha(depth, minD, maxD) {
       var fadeIn = (maxD - minD) * 0.1;
       var fadeOut = (maxD - minD) * 0.1;
@@ -1284,7 +1201,7 @@ document$.subscribe(function () {
       return 1;
     }
 
-    /* Longlightning — bioluminescent eels */
+    /* Longlightning */
     var eels = [];
     var nextEelTime = 0;
 
@@ -1301,7 +1218,6 @@ document$.subscribe(function () {
           pal: palettes.abyss, speed: rand(120, 250), min: 3500, max: 11000, interval: rand(5000, 12000) };
       }
       var dir = Math.random() < 0.5 ? 1 : -1;
-      /* Swim direction — mostly lateral but can angle diagonally or even steeply */
       var angle = dir > 0 ? rand(-0.7, 0.7) : rand(Math.PI - 0.7, Math.PI + 0.7);
       var startX = dir > 0 ? -params.len : vw + params.len;
       var startY = rand(vh * 0.1, vh * 0.9);
@@ -1322,7 +1238,6 @@ document$.subscribe(function () {
 
       var primary = makeEel(0, 0);
       eels.push(primary);
-      /* 40% chance of a mated pair — store cross-references */
       if (Math.random() < 0.4) {
         var mate = makeEel(rand(15, 30) * (Math.random() < 0.5 ? 1 : -1), rand(0.5, 1.5));
         primary.partner = mate;
@@ -1345,7 +1260,6 @@ document$.subscribe(function () {
         e.depthAlpha = e.depthAlpha !== undefined ? e.depthAlpha + (da - e.depthAlpha) * perSteps(0.05, fs) : da;
         if (e.depthAlpha < 0.01 && da <= 0) { eels.splice(i, 1); continue; }
 
-        /* Fleeing eels move 3× faster with bigger wiggles */
         var speedMult = e.fleeing ? 3 : 1;
         var ampMult = e.fleeing ? 2.5 : 1;
 
@@ -1355,7 +1269,6 @@ document$.subscribe(function () {
         head.y += Math.sin(e.angle) * spd;
         var follow = perSteps(0.06, fs);
 
-        /* Full-body sine undulation — gentle wave propagates head→tail */
         var headY0 = head.y;
         for (var s = 0; s < e.segments.length; s++) {
           if (s === 0) {
@@ -1371,7 +1284,6 @@ document$.subscribe(function () {
               cur.x += tdx * pull;
               cur.y += tdy * pull;
             }
-            /* Perpendicular sine offset — relative to travel direction */
             var wavePhase = t * e.waveFreq + e.phaseOff - s * 0.3;
             var perpAmt = Math.sin(wavePhase) * e.waveAmp * ampMult * Math.min(s / 6, 1);
             var perpX = -Math.sin(e.angle) * perpAmt;
@@ -1383,7 +1295,6 @@ document$.subscribe(function () {
         e.scale = 0.85 + Math.sin(t * 0.4 + e.phaseOff * 3) * 0.15;
 
         e.age += fs;
-        /* Small chance of getting eaten — vanish suddenly, partner flees */
         if (!e.fleeing && e.age > 60 && Math.random() < perSteps(0.0003, fs)) {
           if (e.partner && eels.indexOf(e.partner) !== -1) {
             e.partner.fleeing = true;
@@ -1392,8 +1303,6 @@ document$.subscribe(function () {
           eels.splice(i, 1);
           continue;
         }
-        /* Only remove once head has crossed the far edge AND tail has followed.
-           Generous y-bounds because angled eels travel vertically too. */
         var tail = e.segments[e.segments.length - 1];
         var headGone = (e.direction > 0 && head.x > vw + 50) || (e.direction < 0 && head.x < -50) ||
                        head.y > vh + 400 || head.y < -400;
@@ -1406,10 +1315,8 @@ document$.subscribe(function () {
         var edgeFade = 1;
         if (e.age < 30) edgeFade = e.age / 30;
 
-        /* Draw with scale transform for approach/recede illusion */
         var alpha = e.depthAlpha * edgeFade * e.baseAlpha;
         if (alpha < 0.01) continue;
-        /* Desaturate toward pale reddish-white with depth */
         var eelDepthFrac = Math.min(1, Math.max(0, (depth - 200) / 10800));
         var ec = e.color;
         var c = [
@@ -1441,7 +1348,6 @@ document$.subscribe(function () {
           creatureCtx.lineJoin = 'round';
           creatureCtx.stroke();
         }
-        /* Eye — bright dot at head */
         creatureCtx.beginPath();
         creatureCtx.arc(head.x, head.y, e.width * 0.8 * sc, 0, Math.PI * 2);
         creatureCtx.fillStyle = 'rgba(' + Math.min(c[0] + 60, 255) + ',' + Math.min(c[1] + 60, 255) + ',' + Math.min(c[2] + 60, 255) + ',' + (alpha * 0.9).toFixed(3) + ')';
@@ -1450,8 +1356,6 @@ document$.subscribe(function () {
       }
     }
 
-    /* Darkmaws — nearly invisible anglerfish; only the lure is visible.
-       Pale silvery-blue, max 1 on screen, fishhook-shaped stalk. */
     var darkmaws = [];
     var nextDarkmawCheck = 0;
     var darkmawColor = [170, 190, 210];
@@ -1459,7 +1363,7 @@ document$.subscribe(function () {
     function spawnDarkmaw() {
       var dir = Math.random() < 0.5 ? 1 : -1;
       var bw = rand(700, 1200);
-      /* Offset spawn so the lure (which extends forward) enters the viewport first */
+      /* Spawns the stalk's length further out, since the lure leads the body */
       var stalk = bw * rand(0.5, 0.9);
       darkmaws.push({
         x: dir > 0 ? -(bw + stalk) : vw + bw + stalk, y: rand(vh * 0.15, vh * 0.85),
@@ -1481,10 +1385,8 @@ document$.subscribe(function () {
       var daDeep = depthAlpha(depth, 9000, 11000);
       if (now > nextDarkmawCheck) {
         nextDarkmawCheck = now + 5000;
-        /* Only 1 on screen at a time — territorial. Spawn from different zones. */
         if (darkmaws.length < 1) {
           if (daDeep > 0 && Math.random() < 0.4) {
-            /* Massive deep-abyss variant — bigger and faster */
             var bw2 = rand(1400, 2400);
             var stalk2 = bw2 * rand(0.5, 0.9);
             darkmaws.push({
@@ -1521,7 +1423,6 @@ document$.subscribe(function () {
         var a = d.alpha;
         var facing = d.vx >= 0 ? 1 : -1;
 
-        /* Partial front outline — just a hint of the jaw, very faint */
         creatureCtx.beginPath();
         var jawStart = -Math.PI * 0.3;
         var jawEnd = Math.PI * 0.3;
@@ -1539,12 +1440,10 @@ document$.subscribe(function () {
         creatureCtx.lineCap = 'round';
         creatureCtx.stroke();
 
-        /* Fishhook lure stalk — extends forward then curves downward like a sideways J */
         var stalkBaseX = d.x + facing * d.bodyW * 0.4;
         var stalkBaseY = d.y - d.bodyH * 0.1;
         var lureSway = noise(t * 0.6, d.seed + 100) * 18;
         var lureWobbleY = noise(t * 0.4, d.seed + 120) * 12;
-        /* Stalk goes forward-and-slightly-up, then hooks downward */
         var midX = stalkBaseX + facing * d.stalkLen * 0.5 + lureSway * 0.3;
         var midY = stalkBaseY - d.stalkLen * 0.15;
         var lureX = midX + facing * d.stalkLen * 0.1 + lureSway;
@@ -1561,9 +1460,7 @@ document$.subscribe(function () {
         creatureCtx.lineWidth = 1;
         creatureCtx.stroke();
 
-        /* Lure blob — bigger, twitchier, actively hunting */
         var lurePulse = (noise(t * 2.5, d.lurePhase) + 1) * 0.5;
-        /* Fast jitter — high-frequency noise for twitchy movement */
         var jitterX = noise(t * 4, d.lurePhase + 200) * 8;
         var jitterY = noise(t * 3.5, d.lurePhase + 250) * 6;
         lureX += jitterX;
@@ -1572,17 +1469,14 @@ document$.subscribe(function () {
         var lureW = 10 + lurePulse * 8;
         var lureH = lureW * d.lureAspect;
 
-        /* Wide soft glow halo */
         creatureCtx.beginPath();
         creatureCtx.ellipse(lureX, lureY, lureW * 4, lureH * 3, 0, 0, Math.PI * 2);
         creatureCtx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (lureAlpha * 0.06).toFixed(3) + ')';
         creatureCtx.fill();
-        /* Medium glow */
         creatureCtx.beginPath();
         creatureCtx.ellipse(lureX, lureY, lureW * 2.2, lureH * 1.8, 0, 0, Math.PI * 2);
         creatureCtx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (lureAlpha * 0.15).toFixed(3) + ')';
         creatureCtx.fill();
-        /* Bright blobby core — noise-deformed ellipse */
         creatureCtx.beginPath();
         var lSteps = 16;
         for (var ls = 0; ls <= lSteps; ls++) {
@@ -1595,8 +1489,6 @@ document$.subscribe(function () {
           else creatureCtx.lineTo(lpx, lpy);
         }
         creatureCtx.closePath();
-        /* Pulse/jitter make this genuinely continuous — rebuilding every 3rd frame
-           instead of every frame is imperceptible but skips most allocations. */
         if (creatureFrameCount % 3 === 0 || !d.lureGrad) {
           d.lureGrad = creatureCtx.createRadialGradient(lureX, lureY - lureH * 0.2, 0, lureX, lureY, lureH);
           d.lureGrad.addColorStop(0, 'rgba(230, 240, 250,' + lureAlpha.toFixed(3) + ')');
@@ -1608,7 +1500,6 @@ document$.subscribe(function () {
       }
     }
 
-    /* Glowspirals — logarithmic spiral nautilus in small groups */
     var spiralGroups = [];
     var nextSpiralCheck = 0;
 
@@ -1618,10 +1509,8 @@ document$.subscribe(function () {
       var dir = cx < 0 ? 1 : -1;
       var count = randInt(2, 4);
       var spirals = [];
-      /* Distribute around a ring so shells don't overlap */
       var ringRadius = rand(50, 80);
       var angleStart = rand(0, Math.PI * 2);
-      /* Shared orientation — all members face the same way (ballast-stabilized) */
       var groupRotation = rand(0, Math.PI * 2);
       var groupRotSpeed = rand(0.05, 0.15) * (Math.random() < 0.5 ? 1 : -1);
       for (var s = 0; s < count; s++) {
@@ -1632,7 +1521,6 @@ document$.subscribe(function () {
           size: rand(20, 45), bobPhase: rand(0, 10), seed: Math.random() * 1000
         });
       }
-      /* Per-group color variation — randomly bluer or greener than base cyan */
       var colorShift = Math.random() < 0.5
         ? [rand(30, 65), rand(200, 234), rand(212, 240)]
         : [rand(65, 100), rand(234, 255), rand(180, 212)];
@@ -1649,14 +1537,12 @@ document$.subscribe(function () {
       var a = size * 0.08;
       var b = 0.18;
       var c = color;
-      /* Subtle alpha variation via noise */
       var glowAlpha = alpha * (0.85 + noise(t * 0.3, seed) * 0.15);
 
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rotation);
 
-      /* Glow pass */
       ctx.beginPath();
       for (var th = 0.5; th < Math.PI * 4; th += 0.15) {
         var r = a * Math.exp(b * th);
@@ -1670,7 +1556,6 @@ document$.subscribe(function () {
       ctx.lineCap = 'round';
       ctx.stroke();
 
-      /* Bright core */
       ctx.beginPath();
       for (var th = 0.5; th < Math.PI * 4; th += 0.15) {
         var r = a * Math.exp(b * th);
@@ -1683,7 +1568,6 @@ document$.subscribe(function () {
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      /* Bright dot at the spiral opening — the creature peering out */
       var openR = a * Math.exp(b * Math.PI * 4);
       var dotX = Math.cos(Math.PI * 4) * openR;
       var dotY = Math.sin(Math.PI * 4) * openR;
@@ -1711,9 +1595,7 @@ document$.subscribe(function () {
 
         g.cx += g.vx * fs;
         g.cy += g.vy * fs;
-        /* Glowspirals sometimes randomly turn around (they're kinda dumb) */
         if (Math.random() < perSteps(0.0008, fs)) { g.vx = -g.vx; g.vy = -g.vy; }
-        /* Small chance one gets gobbled — group flees in the opposite direction */
         if (!g.fleeing && g.spirals.length > 1 && Math.random() < perSteps(0.0002, fs)) {
           g.spirals.splice(randInt(0, g.spirals.length - 1), 1);
           g.fleeing = true;
@@ -1722,7 +1604,6 @@ document$.subscribe(function () {
         }
         if (g.cx < -150 || g.cx > vw + 150) { spiralGroups.splice(i, 1); continue; }
 
-        /* All members share the group's orientation */
         g.groupRotation += g.groupRotSpeed / 60 * fs;
         for (var s = 0; s < g.spirals.length; s++) {
           var sp = g.spirals[s];
@@ -1734,7 +1615,6 @@ document$.subscribe(function () {
       }
     }
 
-    /* Thoughtwater — mood-shifting jellyfish clusters */
     var jellyClusters = [];
     var nextJellyCheck = 0;
     var moodColors = [
@@ -1785,22 +1665,18 @@ document$.subscribe(function () {
 
         cl.cx += cl.vx * fs;
         cl.cy += cl.vy * fs;
-        /* Small chance to veer slightly — favors current direction */
         if (Math.random() < perSteps(0.001, fs)) {
           cl.vx += (Math.random() - 0.3) * cl.vx * 0.5;
           cl.vy += (Math.random() - 0.5) * 0.3;
         }
         if (cl.cx < -200 || cl.cx > vw + 200) { jellyClusters.splice(i, 1); continue; }
 
-        /* Synchronized mood color */
         var moodT = (t + cl.phaseOffset) % (moodColors.length * cl.transitionDur);
         var moodIdx = Math.floor(moodT / cl.transitionDur);
         var moodFrac = (moodT % cl.transitionDur) / cl.transitionDur;
-        /* Smooth ease for color transitions */
         moodFrac = moodFrac * moodFrac * (3 - 2 * moodFrac);
         var mc = lerpColor(moodColors[moodIdx % 3], moodColors[(moodIdx + 1) % 3], moodFrac);
 
-        /* Per-group tilt — whole cluster sways gently as if caught in a current */
         var groupTilt = cl.tilt + Math.sin(t * cl.tiltSpeed) * 0.08;
         creatureCtx.save();
         creatureCtx.translate(cl.cx, cl.cy);
@@ -1812,18 +1688,14 @@ document$.subscribe(function () {
           var jx = cl.cx + jf.offsetX + noise(t * 0.2, j * 7) * 15;
           var jy = cl.cy + jf.offsetY + noise(t * 0.25, j * 11) * 10;
 
-          /* Bell contraction */
           var contract = 0.7 + Math.sin(t * jf.contractSpeed + jf.contractPhase) * 0.15;
           var bw = jf.bellSize * 0.5;
           var bh = jf.bellSize * 0.35 * contract;
 
-          /* Bell dome — top half of an ellipse via arc */
           var bellAlpha = da * 0.5;
           creatureCtx.beginPath();
           creatureCtx.ellipse(jx, jy, bw, bh, 0, Math.PI, 0, true);
           creatureCtx.closePath();
-          /* Mood color hue-cycles continuously — rebuilding every 3rd frame
-             instead of every frame is imperceptible but skips most allocations. */
           if (creatureFrameCount % 3 === 0 || !jf.bellGrad) {
             jf.bellGrad = creatureCtx.createRadialGradient(jx, jy - bh * 0.3, 0, jx, jy, bw);
             jf.bellGrad.addColorStop(0, 'rgba(' + mc[0] + ',' + mc[1] + ',' + mc[2] + ',' + (bellAlpha * 0.6).toFixed(3) + ')');
@@ -1833,7 +1705,6 @@ document$.subscribe(function () {
           creatureCtx.fillStyle = jf.bellGrad;
           creatureCtx.fill();
 
-          /* Tentacles — wavy lines trailing below the bell */
           for (var ti = 0; ti < jf.tentacles.length; ti++) {
             var tent = jf.tentacles[ti];
             var tentSpread = (ti / (jf.tentacles.length - 1 || 1) - 0.5) * bw * 1.4;
@@ -1857,15 +1728,10 @@ document$.subscribe(function () {
       }
     }
 
-    /* Algae blooms — overlapping soft radial gradient circles whose positions
-       drift via noise, creating organic nebula-like shapes without per-pixel work.
-       Each bloom is a cluster of 6–12 "lobes" sharing one color. */
     var blooms = [];
     var nextBloomCheck = 0;
 
-    /* Bloom lobe colors are desaturated-with-depth but land on the same rounded
-       rgb repeatedly — cache the radial gradient as a sprite and reposition/scale
-       it with drawImage instead of allocating a fresh CanvasGradient every lobe. */
+    /* Rounded lobe colors repeat, so cached sprites save a CanvasGradient per lobe */
     var bloomSprites = {};
     function getBloomSprite(c) {
       var key = c[0] + ',' + c[1] + ',' + c[2];
@@ -1932,7 +1798,6 @@ document$.subscribe(function () {
 
         b.x += b.vx * fs;
         b.y += b.vy * fs;
-        /* Algae drift randomly — they're the most free-floating */
         if (Math.random() < perSteps(0.002, fs)) {
           b.vx += (Math.random() - 0.4) * b.vx * 0.6;
           b.vy += (Math.random() - 0.5) * 0.5;
@@ -1945,7 +1810,6 @@ document$.subscribe(function () {
         }
         if (b.alpha < 0.01) continue;
 
-        /* Desaturate toward white as depth increases — deep algae are pale ghostly patches */
         var depthFrac = Math.min(1, Math.max(0, (depth - 200) / 10800));
         var bc = b.color;
         var c = [
@@ -1953,12 +1817,10 @@ document$.subscribe(function () {
           Math.round(bc[1] + (225 - bc[1]) * depthFrac * 0.7),
           Math.round(bc[2] + (230 - bc[2]) * depthFrac * 0.7)
         ];
-        /* More transparent overall, fading further with depth */
         var alphaScale = 0.6 - depthFrac * 0.3;
 
         for (var l = 0; l < b.lobes.length; l++) {
           var lb = b.lobes[l];
-          /* Strong noise warping on positions — algae are free-floating */
           var lx = b.x + lb.offsetX + noise(t * b.drift, lb.seed) * b.size * 0.5;
           var ly = b.y + lb.offsetY + noise(t * b.drift * 0.8, lb.seed + 50) * b.size * 0.4;
           var lr = lb.radius * (1 + noise(t * 0.3, lb.seed + 100) * 0.35);
@@ -1972,7 +1834,6 @@ document$.subscribe(function () {
       }
     }
 
-    /* Creature canvas rAF loop */
     var lastCreatureMask = '';
     var creatureCleared = false;
     var lastCreatureTime = null;
@@ -1986,7 +1847,6 @@ document$.subscribe(function () {
         return;
       }
       var depth = diveY() / 10;
-      /* Nothing alive and outside every spawn band — clear once, then skip draws */
       if (eels.length === 0 && darkmaws.length === 0 && spiralGroups.length === 0 &&
           jellyClusters.length === 0 && blooms.length === 0 &&
           (depth < CREATURE_MIN_DEPTH || depth > CREATURE_MAX_DEPTH)) {
@@ -1998,7 +1858,6 @@ document$.subscribe(function () {
       creatureFrameCount++;
       creatureCtx.clearRect(0, 0, vw, vh);
 
-      /* Surface mask — same as bubbles/shimmerfish */
       var surfaceOnScreen = vh * 0.66 - diveY();
       var fadeStart = Math.max(0, surfaceOnScreen).toFixed(0);
       var fadeEnd = (Math.max(0, surfaceOnScreen) + 100).toFixed(0);
@@ -2020,13 +1879,10 @@ document$.subscribe(function () {
     creatureAnimId = requestAnimationFrame(creatureLoop);
   }
 
-  /* Phase 7: Abyss unknown — underwater distortion on the "??????" heading.
-     Splits into per-character spans, then rAF applies sine wave flow (R→L)
-     plus layered-sine noise for organic scale/skew jitter. */
   var abyssUnknownAnimId = null;
   var unknownObserver = null;
   if (isDive && !reducedMotion) {
-    /* attr_list can't parse headings made entirely of punctuation */
+    /* Found by text: attr_list can't tag a heading made only of punctuation */
     var unknownH3 = null;
     var h3s = document.querySelectorAll('h3');
     for (var hi = 0; hi < h3s.length; hi++) {
@@ -2045,7 +1901,7 @@ document$.subscribe(function () {
         cs.style.cssText = 'display:inline-block;position:relative;text-align:center;';
         unknownH3.appendChild(cs);
         charSpans.push(cs);
-        /* Tiny glow dot aligned with the period of each ? glyph */
+        /* Placed over the ? glyph's period */
         var dot = document.createElement('span');
         dot.style.cssText = 'position:absolute;bottom:27.5%;left:25.3%;width:4.5px;height:4.5px;border-radius:50%;transform:translateX(-50%);opacity:0;pointer-events:none;';
         cs.appendChild(dot);
@@ -2053,7 +1909,6 @@ document$.subscribe(function () {
       }
       if (permalink) unknownH3.appendChild(permalink);
 
-      /* Dot pulse state — 2–3 rapid sweeps in a random direction, long pause */
       var dotPulse = { active: false, start: 0, dir: 1, sweeps: 0 };
       var nextDotPulse = performance.now() + rand(2000, 5000);
 
@@ -2091,7 +1946,6 @@ document$.subscribe(function () {
           }
         }
 
-        /* Bioluminescent dot pulse — sweeps across the ? dots in sequence */
         if (!dotPulse.active && now > nextDotPulse) {
           dotPulse.active = true;
           dotPulse.start = now;
@@ -2136,7 +1990,6 @@ document$.subscribe(function () {
         abyssUnknownAnimId = requestAnimationFrame(animateUnknown);
       }
 
-      /* ?????? sits ~125,000px down — don't animate it until scroll gets close */
       unknownObserver = new IntersectionObserver(function (entries) {
         if (entries[0].isIntersecting) {
           if (!unknownRunning) {
@@ -2154,7 +2007,6 @@ document$.subscribe(function () {
 
   var abyss = document.querySelector('.ocean-abyss');
 
-  /* Pressure squeeze — 0.5% narrowing per h3 (ecology only) */
   var squeezedEls = [];
   if (!isDive) {
     (function () {
@@ -2172,9 +2024,6 @@ document$.subscribe(function () {
     })();
   }
 
-  /* Predation system — any DOM creature can be eaten. Works on both
-     dive and ecology pages. Wrappers (chains/clusters/siphons) get
-     sequential wink-out; individual elements vanish instantly. */
   var eatTimers = [];
   var eatCheckInterval = null;
   if (!reducedMotion && layers.length > 0) {
@@ -2183,7 +2032,7 @@ document$.subscribe(function () {
       nextEatTimes.push(Date.now() + rand(3000, 10000));
     }
 
-    /* Fade out an element — cancel its animations first for the "lights out" look */
+    /* A running animation overrides the inline opacity */
     function eatElement(el, duration) {
       var anims = el.getAnimations ? el.getAnimations() : [];
       for (var a = 0; a < anims.length; a++) anims[a].cancel();
@@ -2191,12 +2040,9 @@ document$.subscribe(function () {
       el.style.opacity = '0';
     }
 
-    /* Respawn a fresh replacement creature after a delay */
     function scheduleRespawn(layerEl, pal, deadEl, delay) {
       var tid = setTimeout(function() {
         if (deadEl.parentNode) deadEl.parentNode.removeChild(deadEl);
-        /* Spawn one fresh replacement — particles are the simplest and most
-           versatile stand-in regardless of original creature type */
         var dot = document.createElement('div');
         var size = rand(2, 8);
         var alpha = rand(0.3, 0.8);
@@ -2211,7 +2057,6 @@ document$.subscribe(function () {
           'box-shadow:0 0 ' + blur.toFixed(0) + 'px ' + rgba(color, alpha * 0.7) + ';' +
           'opacity:0;transition:opacity 2s ease-in;';
         layerEl.appendChild(dot);
-        /* Fade in */
         requestAnimationFrame(function() { dot.style.opacity = '1'; });
         var dr = rand(20, 50);
         dot.animate([
@@ -2234,7 +2079,6 @@ document$.subscribe(function () {
       var now = Date.now();
       for (var li = 0; li < layers.length; li++) {
         if (now < nextEatTimes[li]) continue;
-        /* Only eat from visible layers */
         if (layers[li].hidden) continue;
         nextEatTimes[li] = now + rand(3000, 10000);
 
@@ -2245,7 +2089,6 @@ document$.subscribe(function () {
 
         var isWrapper = target.children.length > 0;
         if (isWrapper) {
-          /* Sequential wink-out — each child fades with a stagger */
           var dots = target.children;
           var stagger = rand(30, 60);
           for (var d = 0; d < dots.length; d++) {
@@ -2268,19 +2111,14 @@ document$.subscribe(function () {
   var abyssFadeZone = 300;
   var abyssWaveOverhang = 150;
   var header = document.querySelector('.md-header');
-  /* Last-value caches for onScroll's per-tick style writes — deep scroll pins
-     most of these at a stable value for the rest of the descent. */
   var lastHeaderAlpha = -1;
   var lastSnowClip = null;
   var lastSnowOpacity = null;
 
-  /* Dive Audio — scroll-reactive spatial audio with depth-mapped crossfades.
-     All state lives inside the closure returned by initDiveAudio(). */
   var diveAudio = null;
   var audioBasePath = '../../assets/audio/';
 
-  /* Double-buffer loop track — two <audio> elements crossfade at loop points
-     so there's no click/gap at the seam */
+  /* Two <audio> elements crossfade at the loop point, so the seam has no gap */
   function createLoopTrack(ctx, src, outputNode) {
     var XFADE = 2.0;
     var elA = new Audio();
@@ -2378,7 +2216,7 @@ document$.subscribe(function () {
         elA.removeEventListener('timeupdate', onTimeUpdate);
         elB.removeEventListener('timeupdate', onTimeUpdate);
         elA.pause(); elB.pause();
-        // An empty src makes the element fetch the page URL; clearing the attribute releases it without a request
+        // An empty src fetches the page URL; removing the attribute doesn't
         [elA, elB].forEach(function(el) { el.removeAttribute('src'); el.load(); });
       }
     };
@@ -2392,7 +2230,6 @@ document$.subscribe(function () {
     masterGain.gain.value = initialVolume;
     masterGain.connect(ctx.destination);
 
-    /* Storm track — has a low-pass filter for the underwater transition */
     var stormFilter = ctx.createBiquadFilter();
     stormFilter.type = 'lowpass';
     stormFilter.frequency.value = 22050;
@@ -2402,7 +2239,6 @@ document$.subscribe(function () {
     stormGain.connect(masterGain);
     var storm = createLoopTrack(ctx, audioBasePath + 'surface/OsminokMegastorm.ogg', stormFilter);
 
-    /* Depth ambient tracks */
     var nearSurfGain = ctx.createGain();
     nearSurfGain.gain.value = 0;
     nearSurfGain.connect(masterGain);
@@ -2423,7 +2259,6 @@ document$.subscribe(function () {
     abyssGain.connect(masterGain);
     var abyss = createLoopTrack(ctx, audioBasePath + 'below/4-Abyss.ogg', abyssGain);
 
-    /* Track play/pause state to avoid redundant calls */
     var tracks = [
       { loop: storm, gain: stormGain, playing: false },
       { loop: nearSurf, gain: nearSurfGain, playing: false },
@@ -2432,7 +2267,6 @@ document$.subscribe(function () {
       { loop: abyss, gain: abyssGain, playing: false }
     ];
 
-    /* One-shot buffer storage */
     var buffers = {};
     var loading = {};
 
@@ -2457,7 +2291,6 @@ document$.subscribe(function () {
       return src;
     }
 
-    /* One-shot state */
     var hasPlunged = false;
     var lastPlungeIdx = -1;
     var lastSurfacingIdx = -1;
@@ -2471,13 +2304,10 @@ document$.subscribe(function () {
     var nextAmbientInterval = rand(8000, 20000);
     var prevDepth = 0;
 
-    /* Lazy load flags */
     var lurkingLoaded = false;
     var depthsLoaded = false;
     var abyssLoaded = false;
 
-    /* Passby pool config — add new rows to extend.
-       Overlapping depth ranges get weighted random selection. */
     var passbyPools = [
       { id: 'A', count: 18, min: 200,  max: 4000,  loaded: false },
       { id: 'B', count: 14, min: 3000, max: 7000,  loaded: false },
@@ -2495,7 +2325,7 @@ document$.subscribe(function () {
 
     function loadEarly() {
       nearSurf.load();
-      /* Only the shallowest pool(s) decode on "Dive!" — deeper ones lazy-load in updateDepth */
+      /* updateDepth loads the deeper pools */
       var shallowestMin = passbyPools[0].min;
       for (var pm = 1; pm < passbyPools.length; pm++) {
         if (passbyPools[pm].min < shallowestMin) shallowestMin = passbyPools[pm].min;
@@ -2505,7 +2335,7 @@ document$.subscribe(function () {
       });
     }
 
-    /* Crossings play in order, each a decoded variant other than the last; one still undecoded after 1.5 s drops */
+    /* Crossings play in order, and one with no decoded variant after 1.5 s drops */
     var lastShot = { plunge: -1, surfacing: -1 };
     var shotQueue = [];
     var shotWait = 0;
@@ -2533,7 +2363,6 @@ document$.subscribe(function () {
       hasPlunged = true;
       filterSlammed = true;
       filterHeldUntil = 0;
-      /* SLAM the low-pass filter — hard cut, then updateDepth tapers gradually */
       stormFilter.frequency.cancelScheduledValues(ctx.currentTime);
       stormFilter.frequency.setTargetAtTime(400, ctx.currentTime, 0.05);
       if (isNext) { shot('plunge', 4); return; }
@@ -2543,13 +2372,12 @@ document$.subscribe(function () {
       playBuffer('plunge' + idx, masterGain);
     }
 
-    /* Always re-arms the plunge; the sound waits out its cooldown */
     function surface(sound) {
       hasPlunged = false;
       filterSlammed = false;
       filterHeldUntil = 0;
       stormFilter.frequency.cancelScheduledValues(ctx.currentTime);
-      /* The cancel can strand a duck or release mid-ramp, and dive-next's waves cross the line with no scroll */
+      /* The cancel can strand a ramp midway, and dive-next's waves cross the line with no scroll to correct it */
       if (isNext) reopen(0.3);
       if (!sound) return;
       lastSurfaceTime = Date.now();
@@ -2560,7 +2388,7 @@ document$.subscribe(function () {
       playBuffer('surfacing' + sIdx, masterGain);
     }
 
-    /* A crest breaking over the view: a shallow duck that lets go within a second */
+    /* A crest breaking over the view */
     function wash() {
       if (!filterSlammed) {
         var f = stormFilter.frequency, t = ctx.currentTime;
@@ -2586,14 +2414,14 @@ document$.subscribe(function () {
       filterHeldUntil = t + sec;
     }
 
-    /* Back above the line without a surfacing: open a plunge's slam; a wash duck lets go by itself */
+    /* Back above the line with no surfacing; a wash duck lets go unaided */
     function emerge() {
       if (!filterSlammed) return;
       filterSlammed = false;
       reopen(0.6);
     }
 
-    /* Into the deep after only washes: muffle the storm as a plunge would, without the sound */
+    /* Into the deep after only washes: a plunge's muffle without its sound */
     function sink() {
       if (filterSlammed) return;
       filterSlammed = true;
@@ -2603,7 +2431,7 @@ document$.subscribe(function () {
       filterHeldUntil = t + 1.2;
     }
 
-    /* dive-next follows the engine's air-sea phase: every change is one plunge or one surfacing, on the splash frame */
+    /* The engine fires osminok:waterline on the splash frame */
     function waterline(under, kind) {
       wasUnder = under;
       if (kind === 'plunge') plunge();
@@ -2613,22 +2441,17 @@ document$.subscribe(function () {
       else sink();
     }
 
-    /* Depth-to-gain mapping + one-shot triggers */
-    /* Direct .value assignment avoids bloating the AudioParam automation
-       timeline — at 60fps the per-frame changes are tiny enough to be click-free */
     var filterSlammed = false;
     /* ctx time until which a scheduled duck or release owns the filter */
     var filterHeldUntil = 0;
 
-    /* Storm: full at surface, gone by 500m */
     function stormVolAt(depth) { return depth < 500 ? Math.min(1, 1 - depth / 500) : 0; }
 
+    /* Plain .value writes: per-frame ramps would pile up on the AudioParam timelines */
     function updateDepth(depth) {
       var stormVol = stormVolAt(depth);
       stormGain.gain.value = stormVol;
 
-      /* Low-pass: wide open at surface, then gradual taper after the plunge slam.
-         The slam itself fires in the plunge trigger below (hard cut to 400Hz). */
       if (ctx.currentTime >= filterHeldUntil) {
         if (!filterSlammed) {
           stormFilter.frequency.value = 22050;
@@ -2639,7 +2462,6 @@ document$.subscribe(function () {
         }
       }
 
-      /* NearSurface: fade in 100–400m, peak 400–800m, fade out 800–1200m */
       var nsVol;
       if (depth < 100) nsVol = 0;
       else if (depth < 400) nsVol = (depth - 100) / 300;
@@ -2648,7 +2470,6 @@ document$.subscribe(function () {
       else nsVol = 0;
       nearSurfGain.gain.value = nsVol;
 
-      /* ThingsLurking: fade in 800–1200m, peak 1500–3000m, fade out 3000–4500m */
       var lkVol;
       if (depth < 800) lkVol = 0;
       else if (depth < 1200) lkVol = (depth - 800) / 400;
@@ -2657,7 +2478,6 @@ document$.subscribe(function () {
       else lkVol = 0;
       lurkingGain.gain.value = lkVol;
 
-      /* DepthsBelow: fade in 3500–5000m, peak 5000–10000m, fade out 10000–12000m */
       var dpVol;
       if (depth < 3500) dpVol = 0;
       else if (depth < 5000) dpVol = (depth - 3500) / 1500;
@@ -2666,15 +2486,12 @@ document$.subscribe(function () {
       else dpVol = 0;
       depthsGain.gain.value = dpVol;
 
-      /* Abyss: fade in 10000–12000m, peak 12000m+ */
       var abVol;
       if (depth < 10000) abVol = 0;
       else if (depth < 12000) abVol = (depth - 10000) / 2000;
       else abVol = 1;
       abyssGain.gain.value = abVol;
 
-      /* Play/pause optimization — start/stop tracks based on audibility.
-         Skip play() if the track hasn't buffered yet (isReady check). */
       var vols = [stormVol, nsVol, lkVol, dpVol, abVol];
       for (var i = 0; i < tracks.length; i++) {
         var audible = vols[i] > 0.01;
@@ -2687,7 +2504,6 @@ document$.subscribe(function () {
         }
       }
 
-      /* Lazy load deeper tracks well before their fade-in zones */
       if (!lurkingLoaded && depth > 100) {
         lurkingLoaded = true;
         lurking.load();
@@ -2700,26 +2516,22 @@ document$.subscribe(function () {
         abyssLoaded = true;
         abyss.load();
       }
-      /* Passby pools decode 500m before their range starts, not all at once */
       for (var pIdx = 0; pIdx < passbyPools.length; pIdx++) {
         var pool = passbyPools[pIdx];
         if (!pool.loaded && depth > pool.min - 500) loadPassbyPool(pool);
       }
 
       if (nextLive()) {
-        /* Silent catch-up for a crossing the audio missed, as before Dive! */
+        /* Catches up, silently, on a crossing from before the audio started */
         var under = document.body.classList.contains('osm-next-under');
         if (under !== wasUnder) waterline(under, under ? 'sink' : 'emerge');
       } else {
-        /* Plunge one-shot — triggers at 50% of the surface zone for earlier impact */
         var surfacePx = vh * 0.5;
         if (!hasPlunged && diveY() > surfacePx) plunge();
 
-        /* Surfacing one-shot — random 1-of-2, no repeat, with cooldown */
         if (hasPlunged && diveY() <= surfacePx && Date.now() - lastSurfaceTime > 3000) surface(true);
       }
 
-      /* Passby creatures — plays on both scroll directions + ambient random triggers */
       function tryPassby() {
         if (depth < 200) return;
         var eligible = [];
@@ -2753,7 +2565,7 @@ document$.subscribe(function () {
         src.connect(passbyVol);
         var nodes = [passbyVol, pan];
         var head = passbyVol;
-        /* Half the time the channels swap, so a passby can run the other way */
+        /* Swapped channels make a passby run the other way */
         if (buf.numberOfChannels === 2 && Math.random() < 0.5) {
           var split = ctx.createChannelSplitter(2);
           var swap = ctx.createChannelMerger(2);
@@ -2769,7 +2581,6 @@ document$.subscribe(function () {
         src.onended = function() { nodes.forEach(function(n) { n.disconnect(); }); };
       }
 
-      /* Scroll-triggered passbys — either direction */
       var depthDelta = Math.abs(depth - lastPassbyDepth);
       if (depthDelta >= nextPassbyDist) {
         lastPassbyDepth = depth;
@@ -2777,7 +2588,7 @@ document$.subscribe(function () {
         tryPassby();
       }
 
-      /* Ambient passbys — an 8–20 s timer on top of the distance trigger, checked only while scrolling: the descent is what startles them */
+      /* Checked only while scrolling, on purpose: the descent is what startles them */
       if (Date.now() - lastAmbientPassby > nextAmbientInterval) {
         lastAmbientPassby = Date.now();
         nextAmbientInterval = rand(8000, 20000);
@@ -2796,11 +2607,11 @@ document$.subscribe(function () {
       startStorm: function() {
         storm.load();
         storm.play();
-        /* Gentle 2s ramp — the track opens with a huge thunderclap */
+        /* The track opens with a huge thunderclap */
         stormGain.gain.setTargetAtTime(1, ctx.currentTime, 0.7);
         tracks[0].playing = true;
       },
-      /* Applies a depth's state at once, keeping the storm's ramp from silence */
+      /* Applies a depth at once, except that the storm ramps up from silence */
       settle: function(depth) {
         updateDepth(depth);
         var g = stormGain.gain, t = ctx.currentTime;
@@ -2849,7 +2660,6 @@ document$.subscribe(function () {
     'Plotting course: down...'
   ];
 
-  /* dive-next's volume: a wave fills to the value and a glowspiral rides its end; the native range sits on top, unseen */
   function waveSlider(input) {
     var box = document.createElement('span');
     box.className = 'osm-volume';
@@ -2865,16 +2675,14 @@ document$.subscribe(function () {
     return box;
   }
 
-  /* Light Eaters: past EAT_FROM m, eat (0–1) is the larger of the depth toward the page's foot and the time
-     spent down there, which falls back on the way up. The foot is always fully eaten. */
-  var EAT_FROM = 12000;
+  /* Light Eaters: eat (0–1) is the larger of progress from EAT_FROM to the page's foot and time spent below EAT_FROM */
+  var EAT_FROM = 12000; // m
   var EAT_IN = 40; // s to eat everything
   var EAT_OUT = 6; // s to grow it all back
   var EAT_BITS = 48;
   var eat = 0, eatTime = 0, eatDepth = 0, eatTick = 0, eatLast = 0, eatShown = -1, eatenBits = -1, bitsReady = false;
   var eatRolls = [];
   for (var eb = 0; eb < EAT_BITS; eb++) eatRolls.push(0.08 + 0.92 * Math.random());
-  /* One mask for every line and slider: EAT_BITS strips, each gone once eat passes its roll */
   function eatMask(level) {
     var stops = [];
     for (var b = 0; b < EAT_BITS; b++) {
@@ -2883,7 +2691,7 @@ document$.subscribe(function () {
     }
     return 'linear-gradient(to right, ' + stops.join(', ') + ')';
   }
-  /* Splits el's text, permalink aside, into spans that osminok.css fades one by one against --osm-eat */
+  /* Splits text into spans that osminok.css fades one by one against --osm-eat */
   function bitify(el, named) {
     if (el.dataset.osmBits) return;
     el.dataset.osmBits = '1';
@@ -2942,7 +2750,6 @@ document$.subscribe(function () {
     else eatTick = eatLast = 0;
   }
 
-  /* dive-next's Dive! button keeps a fixed size, so its label shrinks to fit */
   function setBtnLabel(btn, text) {
     var span = btn.querySelector('.dive-overlay__btn-text');
     if (!span) {
@@ -2965,8 +2772,7 @@ document$.subscribe(function () {
     }
   }
 
-  /* dive-next holds Dive! until the engine has built its pipelines and settled on a tier; a click before then
-     meets every shader compile. Returns a cleanup, or null when nothing was held. */
+  /* An early click meets every shader compile. Returns a cleanup, or null when nothing was held */
   function holdDiveButton(btn) {
     var S0 = window.__osmNext;
     if (S0 && (S0.ready || S0.failed)) return null;
@@ -3002,7 +2808,6 @@ document$.subscribe(function () {
     }
     var poll = setInterval(function() {
       var S = window.__osmNext;
-      // A failed engine or a wait past 30 s releases the button anyway
       if (!(S && (S.ready || S.failed)) && Date.now() - started < 30000) return;
       stop();
       btn.classList.remove('dive-overlay__btn--fading');
@@ -3014,7 +2819,6 @@ document$.subscribe(function () {
 
   var releaseDiveHold = null;
   var nextResize = null;
-  /* Overlay wiring — "Dive!" button starts audio, dismisses overlay */
   if (isDive) {
     var overlay = document.getElementById('dive-overlay');
     var diveBtn = document.getElementById('dive-btn');
@@ -3029,7 +2833,7 @@ document$.subscribe(function () {
         window.addEventListener('resize', nextResize);
       }
 
-      /* Show quality tier so users know they can override; dive-next's engine picks its own */
+      /* dive-next's engine picks a separate tier */
       if (qualityTier !== 'high' && !isNext) {
         var tierNote = document.createElement('p');
         tierNote.className = 'dive-overlay__tier';
@@ -3038,14 +2842,12 @@ document$.subscribe(function () {
         if (motionWarning) motionWarning.after(tierNote);
       }
 
-      /* Read saved volume */
       try { var savedVol = localStorage.getItem('mommyship-dive-volume'); }
       catch (e) { var savedVol = null; }
       if (savedVol !== null) volSlider.value = savedVol;
       if (isNext) waveSlider(volSlider);
 
-      /* Pre-fetch raw audio bytes while user reads overlay (Batch 1).
-         Decoded later on the real AudioContext after "Dive!" click. */
+      /* Raw bytes only: the AudioContext that decodes them waits for the Dive! click */
       var prefetched = {};
       var prefetchFiles = {
         plunge1: 'surface/Plunge1.ogg', plunge2: 'surface/Plunge2.ogg',
@@ -3053,7 +2855,7 @@ document$.subscribe(function () {
         surfacing1: 'surface/Surfacing1.ogg',
         surfacing2: 'surface/Surfacing2.ogg'
       };
-      /* dive-next's small splashes for a crest washing over the view; keyed wash1, wash2, … */
+      /* Splashes for wash(), keyed wash1, wash2, … */
       var washFiles = [
       ];
       if (isNext) washFiles.forEach(function(f, i) { prefetchFiles['wash' + (i + 1)] = f; });
@@ -3071,8 +2873,6 @@ document$.subscribe(function () {
 
         diveAudio = initDiveAudio(vol);
 
-        /* Decode pre-fetched buffers on the live AudioContext.
-           Fallback re-fetch for any that haven't arrived yet. */
         Object.keys(prefetchFiles).forEach(function(key) {
           var raw = prefetched[key];
           if (raw) {
@@ -3081,7 +2881,7 @@ document$.subscribe(function () {
               .then(function(decoded) { diveAudio._buffers[key] = decoded; })
               .catch(function() {});
           } else if (!diveAudio._buffers[key]) {
-            /* Pre-fetch still in flight or failed — re-fetch via the engine's loader */
+            /* The prefetch failed or is in flight */
             fetch(audioBasePath + prefetchFiles[key])
               .then(function(r) { return r.arrayBuffer(); })
               .then(function(buf) { return diveAudio._ctx.decodeAudioData(buf); })
@@ -3094,13 +2894,11 @@ document$.subscribe(function () {
         diveAudio.loadEarly();
         if (isNext) diveAudio.settle(diveY() / 10);
 
-        /* Dismiss overlay */
         overlay.classList.add('dive-overlay--hidden');
         overlay.addEventListener('transitionend', function() {
           overlay.style.display = 'none';
         }, { once: true });
 
-        /* Migrate volume slider to header */
         var headerInner = document.querySelector('.md-header__inner');
         if (headerInner && subBtn) {
           var headerVol = document.createElement('div');
@@ -3113,7 +2911,6 @@ document$.subscribe(function () {
           hSlider.setAttribute('aria-label', 'Dive volume');
           headerVol.appendChild(hSlider);
           if (isNext) waveSlider(hSlider);
-          /* Place after submarine button so all controls group together */
           subBtn.after(headerVol);
 
           hSlider.addEventListener('input', function() {
@@ -3133,7 +2930,6 @@ document$.subscribe(function () {
     var pct = scrollMax > 0 ? window.scrollY / scrollMax : 0;
 
     if (isDive) {
-      /* Phase 5: Depth-mapped bio opacity + parallax */
       var depth = diveY() / 10;
       for (var i = 0; i < layers.length; i++) {
         var L = layers[i];
@@ -3143,8 +2939,7 @@ document$.subscribe(function () {
         else if (depth <= L.peak[1]) opacity = 1;
         else if (depth < L.fadeOut[1]) opacity = 1 - (depth - L.fadeOut[0]) / (L.fadeOut[1] - L.fadeOut[0]);
         else opacity = 0;
-        /* Pull invisible layers out of the render tree so the compositor
-           skips their ~550 child animations entirely */
+        /* display: none takes a layer's hundreds of animations off the compositor */
         var visible = opacity > 0;
         if (!visible && !L.hidden) {
           L.el.style.display = 'none';
@@ -3163,10 +2958,8 @@ document$.subscribe(function () {
         }
       }
 
-      /* Marine snow parallax + clip below ocean surface.
-         Offset uses sine curve so it oscillates gently rather than
-         accumulating off-screen at deep depths. */
       if (snowContainer) {
+        /* A sine, since a linear parallax leaves the screen at depth */
         var snowOff = Math.sin(diveY() * 0.0004) * vh * 0.15;
         snowContainer.style.transform = 'translateY(' + snowOff.toFixed(0) + 'px)';
         var surfacePx = vh * 0.66;
@@ -3176,7 +2969,6 @@ document$.subscribe(function () {
           snowContainer.style.clipPath = snowClip;
           lastSnowClip = snowClip;
         }
-        /* Fade in 100–500m, full 500–10,000m, fade out 10,000–12,000m */
         var snowFade;
         if (depth < 100) snowFade = 0;
         else if (depth < 500) snowFade = (depth - 100) / 400;
@@ -3192,7 +2984,6 @@ document$.subscribe(function () {
       if (diveAudio) diveAudio.updateDepth(depth);
 
       if (isNext) {
-        // The depth meter dims from the top down past 9 km, then nearly all of it by the page's foot
         var dim = Math.min(1, Math.max((depth - 9000) / 3000, 0));
         var footM = (document.documentElement.scrollHeight - vh - airPx) / 10;
         var gone = footM > EAT_FROM ? Math.min(1, Math.max((depth - EAT_FROM) / (footM - EAT_FROM), 0)) : 0;
@@ -3207,7 +2998,6 @@ document$.subscribe(function () {
         }
       }
 
-      /* Submarine + volume fade toward ghost by shimmerfish scatter depth */
       if (subBtn) {
         var subAlpha = depth < 3000 ? 1 - (depth / 3000) * 0.85 : 0.15;
         subBtn.style.opacity = subAlpha.toFixed(2);
@@ -3218,7 +3008,6 @@ document$.subscribe(function () {
         hVol.style.opacity = volAlpha.toFixed(2);
       }
     } else {
-      /* Ecology: scroll-percentage bio zones */
       for (var i = 0; i < layers.length; i++) {
         var L = layers[i];
         var visible = pct >= L.start;
@@ -3237,11 +3026,9 @@ document$.subscribe(function () {
       }
     }
 
-    /* Header fades to transparent — dive: by ~100m, ecology: by 80% scroll */
     if (header) {
       var headerAlpha;
       if (isNext) {
-        // Half opaque at the page top, clear by sea level
         headerAlpha = airPx > 0 ? Math.min(1, Math.max(-diveY() / airPx, 0)) * 0.5 : 0;
       } else if (isDive) {
         headerAlpha = Math.min(1, Math.max(1 - diveY() / 1000, 0)) * 0.92;
@@ -3259,7 +3046,6 @@ document$.subscribe(function () {
       }
     }
 
-    /* Brightness ramp + abyss mask (ecology only — dive layers handle themselves) */
     if (!isDive) {
       var boost = 1;
       if (pct > 0.4) boost = 1 + ((pct - 0.4) / 0.6);
@@ -3287,7 +3073,6 @@ document$.subscribe(function () {
     }
   }
 
-  /* rAF-throttled scroll */
   var scrollTicking = false;
   function onScrollThrottled() {
     if (!scrollTicking) {
@@ -3301,7 +3086,6 @@ document$.subscribe(function () {
   function osminokWaterline(e) { if (diveAudio && nextLive()) diveAudio.waterline(e.detail.under, e.detail.kind); }
   if (isNext) window.addEventListener('osminok:waterline', osminokWaterline);
 
-  /* Cleanup — Material's instant navigation triggers this on page change */
   osminokCleanup = function () {
     for (var i = 0; i < layers.length; i++) layers[i].el.remove();
     window.removeEventListener('scroll', onScrollThrottled);
@@ -3339,7 +3123,6 @@ document$.subscribe(function () {
     if (creatureCanvas) creatureCanvas.remove();
     if (eatCheckInterval) clearInterval(eatCheckInterval);
     for (var et = 0; et < eatTimers.length; et++) clearTimeout(eatTimers[et]);
-    /* Restore Back to Top button text */
     if (topBtn) {
       topBtn.childNodes.forEach(function (n) {
         if (n.nodeType === 3 && n.textContent.trim()) n.textContent = '\n  Back to top\n';
@@ -3352,7 +3135,6 @@ document$.subscribe(function () {
     if (headerVol) headerVol.remove();
   };
 
-  /* Creature generation functions */
   function populate(container, pal, cfg) {
     genParticles(container, pal, cfg.particles);
     genChains(container, pal, cfg.chains);

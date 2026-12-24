@@ -1,5 +1,3 @@
-/* Asteroid quad fragment shader with complementary IGN dither discard. */
-
 import {
   Discard, float, Fn, fract, If, max, mix, screenCoordinate, smoothstep, varyingProperty, vec4,
 } from 'three/tsl';
@@ -13,7 +11,7 @@ const vTintColor = varyingProperty('vec3', 'vTintColor');
 const vRimColor = varyingProperty('vec3', 'vRimColor');
 
 export const main = /*@__PURE__*/ Fn(([spriteSheet]) => {
-  // Sample before discarding so 2×2 mipmap derivatives stay uniform under WGSL/Naga.
+  // Before the discard, which breaks the uniformity WGSL's mipmap derivatives need
   const texA = spriteSheet.sample(vUv0);
   const texB = spriteSheet.sample(vUv1);
   const tex = mix(texA, texB, vBlend).toVar();

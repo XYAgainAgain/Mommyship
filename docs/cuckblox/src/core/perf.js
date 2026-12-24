@@ -1,9 +1,6 @@
-// Performance tradeoffs that cost a little of the look, all off by default, plus one diagnostic. Any can be turned on for
-// one page load with ?perf=, comma-separated: dpr:2 caps the canvas's pixel density, pixelated scales it up unsmoothed,
-// nofringe drops the tube's red and blue fringe (to test what it costs), and viewport lists the page's height readings.
+// ?perf= flags, comma-separated: dpr:<1–8>, pixelated, nofringe, viewport
 export const PERF_DEFAULTS = { dpr: Infinity, pixelated: false, nofringe: false, viewport: false };
 
-/** The flags in effect, plus `label` (the ones turned on, as typed) for the FPS counter. */
 export function perfFlags(search = globalThis.location?.search ?? '') {
   const flags = { ...PERF_DEFAULTS };
   const on = [];
@@ -19,7 +16,7 @@ export function perfFlags(search = globalThis.location?.search ?? '') {
 
 export const PERF = perfFlags();
 
-/** A fixed, invisible box sized by `css`, for reading values JavaScript can't ask for directly (env(), dvh). */
+/** For reading values JavaScript can't ask for, such as env() and dvh. */
 export function probe(css) {
   const el = document.createElement('div');
   el.setAttribute('aria-hidden', 'true');
@@ -28,7 +25,7 @@ export function probe(css) {
   return el;
 }
 
-/** The safe-area insets in px, read off a probe padded by env(). */
+/** `el` is a probe styled with INSET_CSS. */
 export function readInsets(el) {
   const cs = getComputedStyle(el);
   return { top: parseFloat(cs.paddingTop), right: parseFloat(cs.paddingRight), bottom: parseFloat(cs.paddingBottom), left: parseFloat(cs.paddingLeft) };
@@ -36,7 +33,7 @@ export function readInsets(el) {
 
 export const INSET_CSS = 'padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);';
 
-/** ?perf=viewport: every reading that decides the terminal's height, at the top of the page since the bottom is what gets cut off. */
+/** At the top of the page, since the bottom is what gets cut off. */
 export function showViewportReadout(target) {
   const insetProbe = probe(INSET_CSS);
   const units = Object.fromEntries(['dvh', 'svh', 'lvh'].map((u) => [u, probe(`height: 100${u};`)]));
@@ -61,7 +58,7 @@ export function showViewportReadout(target) {
     ].join('\n');
   };
   update();
-  // Polled as well as event-driven, since an inset can change with no resize event at all
+  // An inset can change with no resize event
   setInterval(update, 500);
   window.addEventListener('resize', update);
   window.visualViewport?.addEventListener('resize', update);

@@ -1,5 +1,3 @@
-/* Galaxy Map */
-
 @font-face {
   font-family: "Bungee Outline";
   src: url("../assets/fonts/BungeeOutline-Regular.woff2") format("woff2");
@@ -37,6 +35,7 @@
   --gx-font: 'League Spartan', system-ui, sans-serif;
   --gx-panel-gap: 14px;
   --gx-font-display: 'Bungee Outline', cursive;
+  --gx-mosaic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 4' preserveAspectRatio='none' shape-rendering='crispEdges'%3E%3Crect width='9' height='4' fill='%2350506a'/%3E%3Cpath fill='%23c9c6d6' d='M1 1h1v1h-1zM3 2h1v1h-1zM4 1h1v1h-1zM6 0h1v1h-1zM7 2h1v1h-1z'/%3E%3Cpath fill='%239a98ae' d='M0 2h1v1h-1zM1 0h1v1h-1zM2 1h1v1h-1zM3 0h1v1h-1zM5 2h1v1h-1zM6 3h1v1h-1zM8 1h1v1h-1z'/%3E%3Cpath fill='%23727189' d='M0 0h1v1h-1zM2 3h1v1h-1zM4 3h1v1h-1zM5 1h1v1h-1zM7 1h1v1h-1zM8 3h1v1h-1zM4 0h1v1h-1z'/%3E%3C/svg%3E");
 }
 
 html, body {
@@ -56,7 +55,6 @@ canvas { display: block; }
   inset: 0;
 }
 
-/* Loading overlay */
 .gx-loading {
   position: fixed;
   inset: 0;
@@ -144,7 +142,12 @@ canvas { display: block; }
   opacity: 0.9;
 }
 
-/* UI overlay root */
+.gx-btn.gx-loading-exit {
+  border: 1px solid var(--gx-border-bright);
+  color: var(--gx-text);
+  text-decoration: none;
+}
+
 .gx-ui {
   position: fixed;
   inset: 0;
@@ -214,7 +217,6 @@ canvas { display: block; }
   }
 }
 
-/* Search */
 .gx-search {
   position: absolute;
   left: 50%;
@@ -229,7 +231,7 @@ canvas { display: block; }
   backdrop-filter: blur(12px);
   border: 1px solid var(--gx-border);
   border-radius: 8px;
-  padding: 8px 12px 8px 34px;
+  padding: 8px 56px 8px 34px;
   color: var(--gx-text);
   font-family: var(--gx-font);
   font-size: 11pt;
@@ -316,7 +318,125 @@ canvas { display: block; }
   text-transform: capitalize;
 }
 
-/* Nav right */
+.gx-search-item.gx-filtered > * { opacity: 0.5; }
+
+/* Map filter */
+.gx-filter-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 48px;
+  height: 28px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--gx-text-dim);
+  font: 700 10pt/1 var(--gx-font);
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s;
+
+  & svg { width: 15px; height: 15px; flex-shrink: 0; }
+  &:hover, &[aria-expanded="true"] { color: var(--gx-text); background: var(--gx-hover); }
+  &.active { color: var(--gx-accent); }
+}
+/* The font's figures sit high in their line box */
+.gx-filter-badge { font-variant-numeric: tabular-nums; translate: 0 1px; }
+
+.gx-filter-panel {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  width: min(420px, 100vw - 24px);
+  max-height: calc(100dvh - 104px);
+  margin-top: 4px;
+  background: var(--gx-panel);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--gx-border);
+  border-radius: 8px;
+  z-index: 100;
+
+  &.open { display: flex; flex-direction: column; }
+}
+.gx-filter-groups {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gx-border-bright) var(--gx-input);
+}
+.gx-chips { display: grid; gap: 6px; }
+.gx-chips-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gx-chips-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gx-chips-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.gx-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--gx-border);
+  border-radius: 5px;
+  background: var(--gx-input);
+  color: var(--gx-text-dim);
+  font: 600 10pt/1 var(--gx-font);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+
+  &:hover { color: var(--gx-text); background: var(--gx-hover); }
+  &[aria-pressed="true"] {
+    color: var(--gx-text);
+    border-color: var(--gx-accent);
+    background: rgba(131, 50, 172, 0.45);
+  }
+  &[aria-pressed="mixed"] { color: var(--gx-text); border-color: var(--gx-border-bright); border-style: dashed; }
+}
+.gx-chip[data-value="station"] { grid-column: 1 / -1; }
+.gx-chips-2 .gx-chip { justify-content: flex-start; }
+.gx-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.gx-filter-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 14px;
+  border-top: 1px solid var(--gx-border);
+  font-size: 10pt;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.gx-btn.gx-filter-clear {
+  color: var(--gx-text);
+
+  &[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+}
+:is(.gx-filter-btn, .gx-chip, .gx-filter-clear):focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 1px; }
+
+@media (pointer: coarse) {
+  .gx-filter-btn::after { content: ''; position: absolute; inset: -8px 0; }
+  .gx-chip, .gx-filter-clear { min-height: 44px; }
+  .gx-chips-7 { gap: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gx-filter-btn, .gx-chip { transition: none; }
+}
+
 .gx-nav-right {
   margin-left: auto;
   display: flex;
@@ -343,7 +463,6 @@ canvas { display: block; }
 .gx-ed-export-nav:hover { background: var(--gx-hover); border-color: var(--gx-border-bright); }
 .gx-ed-export-nav.visible { display: block; }
 
-/* Yellow warning state after edits are detected */
 .gx-ed-export-nav.dirty {
   background: rgba(200, 170, 40, 0.2);
   border-color: rgba(200, 170, 40, 0.5);
@@ -391,7 +510,6 @@ canvas { display: block; }
 .gx-btn-icon { padding: 5px 7px; }
 .gx-btn-icon svg { width: 15px; height: 15px; display: block; }
 
-/* Settings dropdown */
 .gx-settings {
   display: none;
   position: absolute;
@@ -484,7 +602,6 @@ canvas { display: block; }
   padding-top: 8px;
   border-top: 1px solid var(--gx-border);
 }
-/* The on-open page only means something inside the installed app */
 html:not(.pwa-standalone) #open-page-row { display: none; }
 .gx-settings-select { justify-content: space-between; }
 .gx-settings-select select {
@@ -503,7 +620,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 }
 .gx-offline-btn:disabled { opacity: 0.6; cursor: default; }
 
-/* Workspace — panel positioned below settings dropdown */
 .gx-workspace {
   flex: 1;
   display: flex;
@@ -513,10 +629,11 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   overflow: hidden;
 }
 
-/* Context panel — content-sized */
+/* Context panel */
 .gx-panel {
   display: none;
   width: 380px;
+  max-width: 100%;
   max-height: 100%;
   flex-shrink: 1;
   pointer-events: auto;
@@ -600,7 +717,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   gap: 12px;
 }
 
-/* REC TERM: C.U.C.K. stations' door into CUCKBLOX, its square lined up under the close button */
+/* CUCKBLOX link on C.U.C.K. stations; its square matches .gx-panel-close */
 .gx-recterm {
   --cuck: #7ed957;
   display: flex;
@@ -667,7 +784,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 .gx-panel-body {
   overflow-y: auto;
   padding: 14px 14px 24px;
-  /* Flexbox needs this or overflow-y: auto is ignored */
+  /* overflow-y does nothing in a flex item without it */
   min-height: 0;
 }
 
@@ -676,13 +793,12 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 .gx-panel-body::-webkit-scrollbar-thumb { background: var(--gx-border-bright); border-radius: 3px; }
 .gx-panel-body::-webkit-scrollbar-thumb:hover { background: var(--gx-accent); }
 
-/* Firefox scrollbar */
 .gx-panel-body {
   scrollbar-width: thin;
   scrollbar-color: var(--gx-border-bright) var(--gx-input);
 }
 
-/* Panel content components */
+/* Panel content */
 .gx-p-section { margin-bottom: 16px; }
 .gx-p-section:last-child { margin-bottom: 0; }
 
@@ -785,7 +901,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 .gx-p-fuddruckers input { accent-color: var(--gx-warning); width: 14px; height: 14px; }
 
-/* Panel subtitle */
 .gx-panel-subtitle {
   font-size: 11pt;
   font-style: italic;
@@ -795,7 +910,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 }
 .gx-panel-subtitle:empty { display: none; }
 
-/* Extracted inline style classes */
 .gx-p-mono { font-family: monospace; font-size: 9.5pt; color: var(--gx-text-dim); }
 .gx-p-muted { color: var(--gx-text-muted); }
 .gx-p-accent { color: var(--gx-accent); }
@@ -809,12 +923,122 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   margin-right: 4px;
 }
 
-/* Physics lines and weight editor */
+/* Physics and Starlight */
 .gx-p-ok { color: var(--gx-success); }
 
 .gx-p-weight {
   grid-column: 1 / -1;
   container-type: inline-size;
+}
+
+.gx-p-wrow { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; }
+.gx-strip + .gx-p-weight { margin-top: 6px; }
+
+/* Transparent, so the text keeps its width and screen readers read it */
+.gx-p-censor {
+  position: relative;
+  white-space: nowrap;
+  color: transparent;
+  cursor: help;
+  outline: none;
+  transition: color 0.15s;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--gx-mosaic) center / 100% 100% no-repeat;
+    image-rendering: pixelated;
+    transition: opacity 0.15s;
+  }
+
+  &:is(:hover, :focus) { color: inherit; }
+  &:is(:hover, :focus)::after { opacity: 0; }
+  &:focus-visible { outline: 1px solid var(--gx-accent); outline-offset: 2px; }
+}
+
+.gx-p-lit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+
+  .gx-p-label { margin-bottom: 0; }
+}
+
+.gx-p-zone {
+  --zone: var(--gx-success);
+  padding: 2px 7px;
+  font-size: 10.5pt;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--zone);
+  background: oklch(from var(--zone) l c h / 14%);
+  border: 1px solid oklch(from var(--zone) l c h / 40%);
+  border-radius: 4px;
+
+  small { font-size: inherit; font-weight: 500; letter-spacing: 0; color: oklch(from var(--zone) 88% calc(c * 0.6) h); }
+}
+.gx-p-zone-hot { --zone: #f28a63; }
+.gx-p-zone-cold { --zone: #6aa8ff; }
+.gx-p-zone-off { --zone: var(--gx-text-dim); }
+
+.gx-strip {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  overflow: visible;
+
+  text { font: 600 8.5pt var(--gx-font); text-anchor: middle; fill: #c0c0d0; }
+  .gx-strip-tick { fill: var(--gx-text-muted); }
+  stop { stop-color: var(--sun); }
+  #gx-strip-sun stop:first-child { stop-color: color-mix(in oklab, var(--sun), white 65%); }
+  #gx-strip-heat stop { stop-color: #f06a3a; }
+  #gx-strip-chill stop { stop-color: #6aa8ff; }
+}
+
+.gx-strip-star { fill: var(--sun); }
+.gx-strip-line { stroke: var(--gx-text-dim); stroke-opacity: 0.45; }
+.gx-strip-mark { stroke: var(--gx-text-muted); }
+.gx-strip-hot { fill: url(#gx-strip-heat); }
+.gx-strip-cold { fill: url(#gx-strip-chill); }
+.gx-strip-maybe { fill: var(--gx-success); fill-opacity: 0.1; }
+.gx-strip-in { fill: var(--gx-success); fill-opacity: 0.22; stroke: var(--gx-success); stroke-opacity: 0.55; }
+
+.gx-strip-world {
+  cursor: pointer;
+
+  &.dim :not(.gx-strip-hit) { opacity: 0.35; }
+  &:hover :is(text, .gx-strip-dot) { opacity: 1; }
+  &:hover text { fill: var(--gx-text); }
+}
+.gx-strip-hit { fill: transparent; }
+.gx-strip-dot { fill: oklch(from var(--world) max(l, 0.62) c h); }
+.gx-strip-glow { fill: var(--gx-success); opacity: 0.7; filter: url(#gx-strip-blur); }
+.gx-strip-ring { fill: none; stroke: var(--gx-accent); stroke-width: 1.5; }
+
+.gx-strip-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 12px;
+  margin-top: 6px;
+  font-size: 9.5pt;
+  color: var(--gx-text-dim);
+
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    border-radius: 2px;
+    vertical-align: -1px;
+  }
+  .gx-strip-in { background: rgba(65, 234, 212, 0.45); }
+  .gx-strip-maybe { background: rgba(65, 234, 212, 0.16); }
+  .gx-strip-hot { background: rgba(240, 106, 58, 0.35); }
+  .gx-strip-cold { background: rgba(106, 168, 255, 0.35); }
 }
 
 .gx-p-mine {
@@ -884,7 +1108,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   }
 
   button[aria-pressed="true"] { color: var(--gx-bg); background: var(--gx-accent); }
-  /* Inset, since the group's overflow clips an outer ring */
+  /* Inset: the group's overflow clips an outer ring */
   button:focus-visible { outline: 2px solid var(--gx-text); outline-offset: -2px; }
 }
 
@@ -907,7 +1131,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   .gx-p-wedit label { grid-column: 1 / -1; }
 }
 
-/* NAVICOMPUTER — system hierarchy tree */
+/* Navicomputer */
 .gx-nav-tree { margin-top: 4px; }
 .gx-nav-item {
   display: flex;
@@ -958,7 +1182,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   transition: max-height 0.35s ease, opacity 0.2s ease;
 }
 
-/* Floating NAVICOMPUTER panel (both views); bottom clears the status bar by the workspace's 20px */
+/* max-height clears the status bar by the workspace's 20px */
 .gx-navicomputer {
   display: none;
   position: fixed;
@@ -977,7 +1201,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   flex-direction: column;
   pointer-events: auto;
 }
-/* Fixed side columns: Back/Forward only dim when disabled, so the title never shifts */
 .gx-navi-header {
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) 26px;
@@ -1027,10 +1250,8 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 .gx-navicomputer-body::-webkit-scrollbar-track { background: var(--gx-input); border-radius: 3px; }
 .gx-navicomputer-body::-webkit-scrollbar-thumb { background: var(--gx-border-bright); border-radius: 3px; }
 .gx-nav-lanes { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--gx-border); }
-/* All branches expanded in edit mode */
 .gx-navicomputer-body .gx-nav-children { max-height: none; opacity: 1; }
 
-/* Shared nebula gradient text style for panel headers */
 .gx-nebula-text {
   background: linear-gradient(90deg, var(--board-approved-violet), #F679E5, #41ead4, #3633ff, #FF90E0, var(--board-approved-violet));
   background-size: 300% 100%;
@@ -1044,7 +1265,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   text-align: center;
   animation: navi-glow 69s linear infinite;
 }
-/* GALAXY FORGE header — above the right panel, reverse nebula gradient */
 .gx-forge-title {
   text-align: right;
   margin-bottom: 8px;
@@ -1068,7 +1288,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   100% { background-position: 300% 50%; }
 }
 
-/* Stats display */
 .gx-p-toxic {
   display: inline-block;
   width: 14px;
@@ -1078,12 +1297,10 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   fill: #909315;
 }
 
-/* Editor mode — panel width override */
+/* Editor */
 .gx-panel.gx-editor-active { width: 440px; }
 
-/* Editor field layout */
 .gx-ed-section { margin-bottom: 14px; }
-/* Editor tooltips — 1500ms delay, shown above the field */
 .gx-ed-tooltip {
   position: fixed;
   max-width: 240px;
@@ -1213,7 +1430,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   transition: border-color 0.15s;
 }
 
-/* Stepped size slider */
 .gx-ed-slider-wrap {
   display: flex;
   align-items: center;
@@ -1269,7 +1485,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   white-space: nowrap;
 }
 
-/* Color field — swatch + hex with dashed underline */
 .gx-ed-color-field {
   display: flex;
   align-items: center;
@@ -1310,7 +1525,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   cursor: pointer;
 }
 
-/* Expand/collapse color picker */
 .gx-ed-color-picker {
   max-height: 0;
   overflow: hidden;
@@ -1339,7 +1553,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   margin-bottom: 6px;
 }
 
-/* Small circle indicator on the SV square */
 .gx-ed-sv-cursor {
   position: absolute;
   width: 12px;
@@ -1366,7 +1579,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   margin-bottom: 6px;
 }
 
-/* Vertical line indicator on the hue bar */
 .gx-ed-hue-cursor {
   position: absolute;
   top: -1px;
@@ -1407,7 +1619,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   border: 1px solid var(--gx-border);
 }
 
-/* Tag editing */
 .gx-ed-tag-wrap {
   display: flex;
   flex-wrap: wrap;
@@ -1481,7 +1692,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 .gx-ed-autocomplete-item:hover,
 .gx-ed-autocomplete-item.highlighted { background: var(--gx-hover); }
 
-/* Checkbox row */
 .gx-ed-checkbox-row {
   display: flex;
   align-items: center;
@@ -1500,7 +1710,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 .gx-ed-checkbox-row input { accent-color: var(--gx-warning); width: 14px; height: 14px; cursor: pointer; }
 
-/* Action buttons */
 .gx-ed-actions {
   display: flex;
   align-items: center;
@@ -1537,7 +1746,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 .gx-ed-btn-danger.confirming { background: rgba(224, 64, 80, 0.3); border-color: var(--gx-danger); }
 .gx-ed-actions .spacer { flex: 1; }
 
-/* Editor nothing-selected state */
 .gx-ed-empty {
   text-align: center;
   padding: 20px 10px;
@@ -1551,8 +1759,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   margin-bottom: 4px;
 }
 
-/* Disabled fields (anomaly/nebula subtypes) */
-/* MK spectral class — three dropdowns in a row */
 .gx-ed-mk-row { display: flex; gap: 4px; flex: 1; min-width: 0; }
 .gx-ed-mk-type { flex: 3; }
 .gx-ed-mk-sub { flex: 1; min-width: 42px; }
@@ -1563,7 +1769,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   cursor: not-allowed;
 }
 
-/* Controls popup */
 .gx-controls-popup {
   display: none;
   pointer-events: auto;
@@ -1578,16 +1783,30 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   border-radius: 8px;
   padding: 14px 18px;
   font-size: 10pt;
-  line-height: 1.8;
+  line-height: 1.6;
   color: var(--gx-text-dim);
   min-width: 220px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100dvh - 108px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gx-border-bright) var(--gx-input);
 }
 
 .gx-controls-popup.open { display: block; }
-.gx-controls-popup b { color: var(--gx-accent); font-weight: 600; margin-right: 0.3em; }
-.gx-controls-popup .guide-track { opacity: 0.6; font-style: italic; }
+.gx-controls-popup section:not([hidden]) ~ section { margin-top: 8px; }
+.gx-controls-popup h3 {
+  color: var(--gx-text);
+  font-size: 10pt;
+  font-weight: 700;
+}
+.gx-controls-popup dl > div {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  column-gap: 0.8em;
+}
+.gx-controls-popup dt { color: var(--gx-accent); font-weight: 600; }
 
-/* Scale bar */
 .scale-bar {
   position: fixed;
   bottom: 32px;
@@ -1628,12 +1847,10 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 .scale-bar-label { margin-top: 4px; }
 
-/* Status bar */
 .gx-status {
   pointer-events: auto;
   position: relative;
-  /* Equal side tracks keep the stats centered; the sides claim their width first, so the
-     stats line truncates instead of sliding under Controls or the readout */
+  /* Equal side tracks center the stats and claim width first, so the stats line truncates */
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
   column-gap: 14px;
@@ -1676,7 +1893,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   justify-content: flex-end;
 }
 
-/* FPS + coordinates */
 .gx-status-readout {
   min-width: 0;
   overflow: hidden;
@@ -1694,14 +1910,12 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   text-align: center;
 }
 
-/* Phones: the stats line goes and the readout gets whatever Controls and Fullscreen leave */
 @media (width < 600px) {
   .gx-status { grid-template-columns: max-content minmax(0, 1fr); }
   .gx-status-center { display: none; }
   .gx-status-end { grid-column: 2; }
 }
 
-/* System labels (CSS2D) */
 .system-label {
   color: var(--gx-text);
   font-family: var(--gx-font);
@@ -1735,7 +1949,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 .system-label.label-landmark.selected { font-size: 28px; }
 
-/* Zone labels */
 .zone-label {
   color: #5ce1e6;
   font-family: var(--gx-font);
@@ -1751,7 +1964,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   opacity: 0.8;
 }
 
-/* Screenshot mode — hides all UI for clean captures */
 .screenshot-active .gx-nav-left,
 .screenshot-active .gx-search,
 .screenshot-active .gx-controls-popup,
@@ -1770,15 +1982,84 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 .screenshot-active .gx-nav:hover { opacity: 0.8; }
 
-/* 2D mode — hide 3D-only controls, suppress 3D canvas interaction.
-   Pause/T=0 stay (they drive the shared clock); Muse/Photo are 3D-only. */
+/* Pause and T=0 stay in 2D: they drive the shared clock */
 .view-2d .experience { pointer-events: none; visibility: hidden; }
 .view-2d #btn-muse,
 .view-2d #btn-screenshot,
 .view-2d #btn-muse + .gx-btn-sep,
 .view-2d #mode-buttons .gx-btn-sep:has(+ #btn-screenshot) { display: none !important; }
 
-/* 2D flat map */
+/* No WebGPU */
+.map-only .gx-needs-3d { display: none; }
+
+/* Below this, a centered search box slides under the buttons */
+@media (width < 1544px) {
+  .gx-search { position: relative; left: auto; transform: none; flex: 0 1 320px; min-width: 0; }
+  .gx-nav:has(.gx-ed-export-nav.visible) .gx-title { display: none; }
+  .gx-filter-panel { left: 0; translate: none; }
+}
+@media (width < 1160px) {
+  .gx-title { display: none; }
+}
+
+/* Below this, a one-row nav runs off the right edge */
+@media (width < 820px) {
+  .gx-nav { flex-wrap: wrap; gap: 8px; padding: 12px; }
+  .gx-search { flex: 1; width: auto; }
+  .gx-filter-panel { position: fixed; top: 54px; left: 12px; right: 12px; width: auto; }
+  .gx-nav-right { flex: 1 0 100%; margin-left: 0; gap: 4px; justify-content: space-between; }
+  .gx-nav-right .gx-btn:not(.gx-btn-icon) { padding: 5px 6px; font-size: min(10pt, 3vw); letter-spacing: 0.02em; }
+  .gx-settings { top: 100px; right: 12px; }
+  .gx-navicomputer { top: 112px; max-height: calc(100dvh - 166px); }
+  .gx-compass-dock { top: 84px; }
+}
+/* The 3D view's extra buttons need a third row */
+@media (width < 500px) {
+  body:not(.map-only, .view-2d) .gx-nav-right { flex-wrap: wrap; }
+  body:not(.map-only, .view-2d) .gx-settings { top: 142px; }
+  body:not(.map-only, .view-2d) .gx-navicomputer { top: 154px; max-height: calc(100dvh - 208px); }
+}
+
+.gx-dialog {
+  container-type: inline-size;
+  width: min(420px, calc(100vw - 40px));
+  margin: auto;
+  background: var(--gx-panel);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--gx-border-bright);
+  border-radius: 8px;
+  color: var(--gx-text);
+  font-family: var(--gx-font);
+}
+.gx-dialog::backdrop { background: rgba(5, 5, 12, 0.6); }
+.gx-dialog > * { padding: 0 20px; }
+.gx-dialog > h2 { padding-top: 18px; }
+.gx-dialog > p {
+  padding-top: 10px;
+  font-size: 12pt;
+  line-height: 1.45;
+}
+.gx-dialog-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 18px;
+  padding-bottom: 18px;
+}
+.gx-dialog-actions .gx-btn {
+  flex: 1;
+  padding: 8px;
+  white-space: normal;
+  border: 1px solid var(--gx-border-bright);
+}
+.gx-dialog-actions .gx-btn:focus-visible { outline: 2px solid var(--gx-accent); outline-offset: 2px; }
+.gx-dialog .gx-short { display: none; }
+@container (width < 380px) {
+  .gx-dialog .gx-full { display: none; }
+  .gx-dialog .gx-short { display: inline; }
+}
+
+/* 2D map */
 .gx-map2d {
   position: fixed;
   inset: 0;
@@ -1793,7 +2074,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 .gx-map2d.active { display: block; }
 .gx-map2d * { user-select: none; }
 
-/* The dock carries the Navicomputer scoot so the compass keeps its own mini-mode transform */
+/* A separate box, since mini mode sets the compass's transform */
 .gx-compass-dock {
   position: absolute;
   top: 48px;
@@ -1806,7 +2087,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* Parks beside the open panel (left 20 + its width + gap 14), top-aligned with it */
+/* 26px: Navicomputer left 20 + gap 14 − dock left 8 */
 .gx-navi-open .gx-compass-dock { transform: translate(calc(min(300px, 100vw - 40px) + 26px), 28px) scale(0.45); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1846,8 +2127,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   100% { transform: rotate(0deg); }
 }
 
-/* Static content gets its own canvas and moves via CSS transforms (compositor work,
-   not per-frame drawImage) */
+/* Moved by CSS transform: compositor work, not a drawImage per frame */
 .gx-map2d-layer {
   position: absolute;
   top: 0;
@@ -1857,7 +2137,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   pointer-events: none;
 }
 
-/* Slight blur keeps the deep-sky stars from out-crisping the lightmap's close-up ones */
+/* Keeps deep-sky stars softer than the lightmap's */
 .gx-m2-bg {
   z-index: 1;
   filter: blur(0.5px);
@@ -1875,20 +2155,18 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   filter: brightness(1.12) contrast(1.16);
 }
 
-/* map2d.js bakes these filters into the raster where canvas filters exist (background blur at
-   repaint, stars as pre-blurred sprites, the lightmap grade in its idle double-buffer canvas),
-   sparing a per-frame compositor pass */
+/* map2d.js bakes the same filters into the raster (LM_FILTER is the lightmap's), sparing a pass per frame */
 .gx-m2-bg.gx-m2-baked,
 .gx-m2-stars.gx-m2-baked,
 .gx-m2-lightmap.gx-m2-baked { filter: none; }
 
-/* Asteroid field paints above the lightmap glow (later in DOM at equal z), below the vector markers.
-   Normal compositing — the rocks are opaque with their own alpha, not additive glow. */
+/* Above the lightmap: later in the DOM at equal z */
 .gx-m2-asteroids {
   z-index: 3;
 }
 
 .gx-map2d-canvas {
+  touch-action: none;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1928,8 +2206,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 .gx-map2d-labels .gx-zone-label-2d { left: 0; top: 0; }
 
-/* Fixed-coordinate labels; map2d.js pans them with one transform on this box, which rides its
-   own layer so the glow-shadowed text isn't re-rasterized every pan frame */
+/* A compositor layer, so a pan doesn't re-rasterize the shadowed text */
 .gx-m2-static-labels {
   position: absolute;
   left: 0;
@@ -1937,7 +2214,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   will-change: transform;
 }
 
-/* 2D zone labels */
 .gx-zone-label-2d {
   position: absolute;
   transform-origin: 0 0;

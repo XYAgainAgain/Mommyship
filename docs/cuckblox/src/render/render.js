@@ -1,5 +1,4 @@
-// CUCKBLOX Canvas2D renderer: Lightblocks' block animations (glow fades, slides, implosions, fly-ins) drawn as
-// a hologram. It only listens to engine events and reads engine state; it never touches the rules.
+// Animations adapted from Falling Lightblocks (Apache 2.0, credited in engine.js). Reads engine state, never changes it.
 import { COLS, ROWS, VISIBLE_ROWS, EMPTY, pieceTemplates } from '../core/engine.js';
 import { DEFAULT_THEME, starAt } from '../themes/themes.js';
 import { TEXT } from '../text.js';
@@ -23,20 +22,16 @@ const HOLD_FADE_TIME = 0.5;
 const PAUSE_FADE = 0.2;
 const CALLOUT_OPACITY = 0.9;
 const CALLOUT_SECONDS = 2;
-// HUD labels glitch at a third of the usual Staryllic rate; values never do
 const HUD_STARYLLIC = 0.3;
 const GAME_OVER_CALLOUT_SECONDS = 10;
-// A dive run names the zone it starts in this long after Go
 const ZONE_CALLOUT_DELAY = 1;
-// HUD numbers count up as Lightblocks' ScoreLabel does: score at 2,000 a second or faster to land within a second,
-// lines at 100 a second; level changes and score gains of 1,000+ flash for a second (PlayScreen's score table)
+// From Lightblocks' ScoreLabel and PlayScreen; speeds are per second
 const SCORE_COUNT_SPEED = 2000;
 const SCORE_COUNT_MAX_TIME = 1;
 const LINES_COUNT_SPEED = 100;
 const EMPHASIS_TIME = 1;
 const SCORE_EMPHASIS_GAIN = 1000;
-// Special clears throw sparks from the cleared rows, Lightblocks' default explode.p in board cells (34 units each):
-// 50 at once plus 750 a second tapering to none over 0.1 s, flying 44–53 cells a second under rising gravity
+// Lightblocks' default explode.p, in board cells (34 units each)
 const SPARK_BURST = 50;
 const SPARK_RATE = 750;
 const SPARK_EMIT_TIME = 0.1;
@@ -47,31 +42,26 @@ const SPARK_SIZE = 50 / 34;
 const SPARK_SPREAD = 30 / 34;
 const SPARK_JITTER = 15 / 34;
 const FONT = '"Departure Mono", ui-monospace, monospace';
-// Starry themes: silver five-point stars with a lit-cobalt rim, the XYAgain pond eels' look
 const STAR_SILVER = '#ebf0ff';
 const STAR_RIM = '#5980ff';
 const STAR_RADII = [0.24, 0.29, 0.34];
 const STAR_INNER = 0.42;
 const STAR_FLARE_TIME = 0.8;
-// Osminok Ocean: a zone crossing dissolves the block palette in quarter steps, game over darkens the well, and
-// 20 km down gets its own callout
 const DIVE_FADE_TIME = 2;
 const DIVE_FADE_STEPS = 4;
 const LOST_DARKEN_TIME = 1.5;
 const LOST_DARKNESS = 0.7;
 const DEEPEST_CALLOUT = 20000;
 const KM = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
-// toLocaleString('en-US') builds a formatter on every call; the HUD formats every draw
+// The HUD formats every draw, and toLocaleString() builds a formatter per call
 const WHOLE = new Intl.NumberFormat('en-US');
-// Text widths are pure functions of size and string, so measure() keeps them; a full memo simply starts over
 const MEASURE_CACHE = 2000;
 const WHOLE_KM = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-// Text and glow sprites are keyed by everything they're drawn from, so they outlive theme switches and are capped by
-// bitmap bytes instead: one long bloomed menu line at phone density outweighs a hundred HUD digits
+// In bytes, since one long menu line outweighs a hundred HUD digits
 const TEXT_CACHE_BYTES = 40 * 2 ** 20;
 const GLOW_CACHE_BYTES = 24 * 2 ** 20;
 
-/** Sprites (ImageBitmaps, or `{ img }` records holding one) under a byte budget, least recently used out first. */
+/** Sprites are ImageBitmaps, or `{ img }` records holding one. */
 class SpriteLRU {
   constructor(budget) {
     this.budget = budget;
@@ -91,7 +81,6 @@ class SpriteLRU {
     return e.sprite;
   }
 
-  /** The newest sprite always stays, even one over budget on its own. */
   set(key, sprite) {
     const old = this.map.get(key);
     if (old) this.#drop(key, old);
@@ -118,7 +107,6 @@ class SpriteLRU {
   }
 }
 
-// A scene module loads only once a theme that uses it is picked, and the theme still renders if it's missing
 const SCENES = {
   osminok: () => import('../scenes/osminok-scene.js').then((m) => m.OsminokScene),
   'cozy-storm': () => import('../scenes/cozy-storm.js').then((m) => m.CozyStormScene),
@@ -141,8 +129,6 @@ const GLYPHS = {
   X: ['#.#', '#.#', '.#.', '#.#', '#.#'],
 };
 
-// Menu icons, five rows tall: Marathon's rising stairs (it speeds up), Retro's crosshair (precision), Practice's equals
-// (one speed), the rankings' bar chart, and shuffle's crossing arrows
 export const ICONS = {
   marathon: ['....#', '...##', '..###', '.####', '#####'],
   retro: ['..#..', '.###.', '##.##', '.###.', '..#..'],
@@ -150,12 +136,10 @@ export const ICONS = {
   rankings: ['....#', '..#.#', '..#.#', '#.#.#', '#.#.#'],
   shuffle: ['##...##', '..#.##.', '...#...', '..#.##.', '##...##'],
 };
-// A menu's hint, and one that's about another row than the one lit
 const HINT_ALPHA = 0.8;
 const HINT_DIM = 0.3;
 
-// Controller buttons for `{name}` tokens in menu text, drawn on Departure Mono's own pixel grid (a capital is 8 px
-// tall, an advance 7 px wide). Each is 14×9: two character advances, top row one pixel above the capitals.
+// Buttons for `{name}` tokens, 14×9 on Departure Mono's pixel grid: two 7 px advances, one row above its 8 px capitals
 const PIXEL_LETTERS = {
   L: ['#..', '#..', '#..', '#..', '###'],
   R: ['##.', '#.#', '##.', '#.#', '#.#'],
@@ -168,7 +152,6 @@ const BLANK_ROW = '..............';
 const BUMPER = [BLANK_ROW, '..##########..', ...Array(5).fill('.############.'), '..##########..', BLANK_ROW];
 const TRIGGER = ['....######....', '..##########..', ...Array(7).fill('.############.')];
 const FACE = ['..#####..', '.#######.', ...Array(5).fill('#########'), '.#######.', '..#####..'].map((r) => `..${r}...`);
-/** Knocks a label out of a button's fill, its first letter at the given row and column. */
 function knockout(shape, top, left, label) {
   const rows = shape.map((r) => [...r]);
   [...label].forEach((ch, i) => PIXEL_LETTERS[ch].forEach((line, y) => [...line].forEach((c, x) => {
@@ -190,7 +173,7 @@ export const BUTTONS = {
 const BUTTON_TOKEN = /\{(\w+)\}/g;
 const BUTTON_ADVANCES = 2;
 
-// A tap on the wordmark sends a glow ring outward: cells per second, ring half-width in cells, and lifetime
+// The wordmark's tap ring: cells/s, half-width in cells, seconds
 const PULSE_SPEED = 40;
 const PULSE_BAND = 3;
 export const PULSE_LIFE = 1;
@@ -204,16 +187,15 @@ const EMPHASIS = '**';
 const WAVE = '*';
 const DIM_MARK = '~';
 const MARKER = /(\*\*|\*|~)/;
-// A ~dimmed~ run draws at this share of its line's opacity
 const DIM_RUN = 0.5;
-// Waved letters bob by whole device pixels: height in font pixels, speed in radians a second, phase step per letter
+// Font px, rad/s, and rad per letter
 const WAVE_HEIGHT = 1.25;
 const WAVE_SPEED = 7;
 const WAVE_STEP = 0.7;
-// Text as measured: markers take no width, and button tokens count as the blank advances their glyph fills
+// For measuring: a button token is as wide as the blank advances its glyph fills
 const unmarked = (str) => str.replace(/[*~]/g, '').replace(BUTTON_TOKEN, ' '.repeat(BUTTON_ADVANCES));
 
-/** Splits marked text into runs (**emphasis**, *wave*, ~dimmed~) and reports which markers are still open at the end. */
+/** Also returns which markers are open at the end. */
 function markedRuns(str) {
   const runs = [];
   let bold = false;
@@ -231,7 +213,6 @@ function markedRuns(str) {
 
 const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 
-// Theme preview for the picker: a small stack with a T dropping in, top row first
 const SWATCH = ['....AAA...', '.....A....', 'XX....XXX.', 'XXX.XXXXXX', 'XXXXX.XXXX'];
 
 class Tween {
@@ -239,7 +220,7 @@ class Tween {
     Object.assign(this, { target, props, duration, ease, delay, onDone, t: 0, from: null });
   }
 
-  /** Returns true when finished. Start values are captured when the delay runs out, like libGDX actions. */
+  /** True when finished. Start values are read when the delay runs out, like libGDX actions. */
   update(dt) {
     if (this.cancelled) return true;
     if (this.delay > 0) {
@@ -276,8 +257,7 @@ class Block {
     this.dead = false;
   }
 
-  /** Replaces any running slide, like BlockActor.setMoveAction. A delayed slide only takes over when it starts
-   *  (Lightblocks schedules those on a Timer), so an in-flight hard drop lands before rows close up. */
+  /** A delayed slide takes over only when it starts, so an in-flight hard drop lands before rows close up. */
   moveTo(x, y, duration, ease = linear, delay = 0) {
     const tween = new Tween(this, { x, y }, duration, ease, delay);
     const takeOver = () => {
@@ -301,7 +281,6 @@ class Block {
     this.lit = on;
   }
 
-  /** A block in the way of a move flares and fades back. */
   flare() {
     if (this.lit) return;
     this.glow = CONFLICT_GLOW;
@@ -317,28 +296,25 @@ class Block {
 }
 
 export class Renderer {
-  /** `maxDpr` caps the canvas's pixel density (a ?perf= flag; uncapped by default). */
   constructor(canvas, { theme = DEFAULT_THEME, reducedMotion = false, maxDpr = Infinity } = {}) {
     this.canvas = canvas;
     this.maxDpr = maxDpr;
-    // Opaque: the page never shows through, so the compositor can skip blending the canvas
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.theme = theme;
     this.reducedMotion = reducedMotion;
-    // Per-frame draw counters: stack redraws, glow sprites, and text sprites
     this.stats = { glow: 0, text: 0, stack: 0, stackMs: 0 };
     this._showGhost = false;
-    // The shell sets this while the sideways touch HOLD button shows; it stands in for the HOLD label
+    // Set by the shell
     this.holdButton = false;
     this.time = 0;
     this.glowCache = new SpriteLRU(GLOW_CACHE_BYTES);
     this.starCache = new Map();
     this.starFlare = null;
     this.textCache = new SpriteLRU(TEXT_CACHE_BYTES);
-    // The HUD's sprites live outside the cache, one per slot, so a counting score can't push the menus' sprites out
+    // One sprite per HUD slot, outside textCache, so a counting score can't push the menus' sprites out
     this.liveText = new Map();
     this.measured = new Map();
-    // A font that arrives after boot stopped waiting changes every width and glyph, so text is measured and drawn again
+    // A font that arrives after boot changes every width and glyph
     globalThis.document?.fonts?.addEventListener?.('loadingdone', () => {
       this.measured.clear();
       this.textCache.clear();
@@ -372,18 +348,14 @@ export class Renderer {
 
   setTheme(theme) {
     this.theme = theme;
-    // Forces the next update to start the new theme's animation at its own current frame
     this.themeStep = -1;
     this.themeT = 0;
-    // Stars are dealt per theme, so blocks pick theirs again from the new one
     for (const b of this.matrix ?? []) if (b) b.star = undefined;
     this.#dropThemeLayers();
     this.#seedDive();
     this.#syncScene();
   }
 
-  /** Holds one backdrop scene while a theme with one is on, and drops it with its sprites on a theme with
-   *  another scene or none. */
   #syncScene() {
     const kind = this.theme.scene ?? null;
     if (kind === this.sceneKind && (this.scene || this.sceneToken)) return;
@@ -403,24 +375,21 @@ export class Renderer {
     }).catch((err) => console.error(`The ${kind} scene failed to start; the theme carries on without it`, err));
   }
 
-  /** Scene sprites come off the shared scratch canvas too, and are freed when the scene is dropped. */
   #sceneBitmap(w, h, paint) {
-    // A closed ImageBitmap reports zero width, so ones the scene already freed can be forgotten
+    // A closed ImageBitmap reports zero width
     if (this.sceneSprites.length > 256) this.sceneSprites = this.sceneSprites.filter((b) => b.width > 0);
     const b = this.#bitmap(w, h, paint);
     this.sceneSprites.push(b);
     return b;
   }
 
-  /** Starts the dive palette at the game's current zone with no crossfade, so restores and theme switches stay quiet. */
   #seedDive() {
     const zone = zoneIndexAt(depthFor(this.game?.lines ?? 0));
     this.dive = { zone, from: zone, t: DIVE_FADE_TIME };
     this.divePalette = { zone, from: zone, fade: 1 };
   }
 
-  /** What the scene reads each frame: zoneT is progress through the zone (0 in the open-ended last one), and lost
-   *  (0–1) is how far the game-over darkening has run. */
+  /** zoneT is 0–1 through the zone (0 in the open-ended last one); lost is 0–1 through the game-over darkening. */
   #diveState() {
     const depth = depthFor(this.game?.lines ?? 0);
     const zone = zoneIndexAt(depth);
@@ -430,7 +399,6 @@ export class Renderer {
     return { depth, zone, zoneT: to ? (depth - from) / (to - from) : 0, time: this.time, lost };
   }
 
-  /** True while the well's own game-over darkening is moving, which it draws only when the scene is missing. */
   #updateDive(dt) {
     const d = this.dive;
     if (d.t < DIVE_FADE_TIME) {
@@ -447,19 +415,16 @@ export class Renderer {
     return !this.scene;
   }
 
-  /** What a scene reads each frame: the dive for Osminok, just the clock for any other. */
   #sceneState() {
     return this.theme.dive ? this.#diveState() : { time: this.time, level: this.game?.level ?? 0, playing: !!this.game && !this.gameOver && !this.paused };
   }
 
   #updateScene(dt) {
     if (!this.scene) return;
-    // reducedMotion can flip live when the system setting changes
     if (this.scene.reducedMotion !== this.reducedMotion) this.scene.setReducedMotion(this.reducedMotion);
     this.scene.update(dt, this.#sceneState());
   }
 
-  /** Every sprite is sized to the canvas, so a resize starts them all over. */
   #dropCaches() {
     this.glowCache.clear();
     this.textCache.clear();
@@ -471,7 +436,6 @@ export class Renderer {
     this.#dropThemeLayers();
   }
 
-  /** The grid, frame, and settled-stack layers are painted in the theme's colors, so a theme switch repaints them. */
   #dropThemeLayers() {
     this.layers?.grid.columns.close?.();
     this.layers?.grid.rows.close?.();
@@ -481,13 +445,11 @@ export class Renderer {
     this.dirty = true;
   }
 
-  /** Frees a sprite cache's bitmaps now instead of whenever garbage collection gets to them. */
   #evict(cache) {
     for (const s of cache.values()) (s.img ?? s).close?.();
     cache.clear();
   }
 
-  /** Builds the picture from the game's current state and follows its events from here on. */
   attach(game) {
     this.unsubscribe?.();
     this.game = game;
@@ -509,7 +471,6 @@ export class Renderer {
     this.gameOver = game.gameOver;
     this.lostT = game.gameOver ? LOST_DARKEN_TIME : null;
     this.#seedDive();
-    // Every attach is a new dive for the scene; the splash waits for the run to go under
     this.scene?.reset({ plunge: false });
     if (game.gameOver) this.scene?.onGameOver();
     for (let y = 0; y < ROWS; y++) {
@@ -540,12 +501,11 @@ export class Renderer {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.game = null;
-    // Back on the title the ocean comes back to life instead of staying in its game-over gloom
     this.scene?.reset({ plunge: false });
     this.dirty = true;
   }
 
-  /** Fades the board, previews included, out while paused so nobody plans moves on a frozen screen. */
+  /** Hides the board, so nobody plans moves while paused. */
   setPaused(paused, { immediately = false } = {}) {
     this.paused = paused;
     this.boardFade = new Tween(this, { boardAlpha: paused ? 0 : 1 }, immediately ? 0 : PAUSE_FADE, linear, 0);
@@ -567,7 +527,6 @@ export class Renderer {
     if (this.game) this.#snapSideBlocks();
   }
 
-  /** Advances animations and notes whether anything moved, so idle frames can skip drawing. */
   update(dt) {
     this.time += dt;
     let busy = false;
@@ -610,14 +569,11 @@ export class Renderer {
         this.dirty = true;
       }
     }
-    // A scene backdrop draws every frame, menus included, until it reports a still picture (a frozen reduced-motion
-    // backdrop); a scene that's missing or still loading has nothing to animate
     if (this.theme.scene) {
       if (this.theme.dive && this.#updateDive(dt)) busy = true;
       this.#updateScene(dt);
       if (this.scene && !this.scene.still) busy = true;
     }
-    // Animated wraps advance at their own frame rate (and hold still for reduced motion)
     const fps = this.reducedMotion ? 0 : this.theme.fps;
     if (fps) {
       const step = Math.floor(this.time * fps);
@@ -643,12 +599,10 @@ export class Renderer {
       case 'clear': this.#onClear(e); break;
       case 'hold': this.#onHold(e); break;
       case 'callout': {
-        // Game over leaves the words to the DO BETTER card; only Osminok's dive calls out how deep it was lost
         if (e.kind === 'gameOver') {
           if (this.theme.dive) this.#queueCallout(TEXT.osminok.lostAt(depthFor(this.game.lines).toLocaleString('en-US')), GAME_OVER_CALLOUT_SECONDS, null);
           break;
         }
-        // The shell can hang a sub-line on a callout first (Consistent's payout under its BLOX line)
         this.#queueCallout(CALLOUT_TEXT[e.kind]?.(e.value) ?? e.kind, CALLOUT_SECONDS, e.sub ?? null);
         break;
       }
@@ -657,8 +611,7 @@ export class Renderer {
     }
   }
 
-  /** Decorative slides (previews flying in, Hold, implosions, rows closing) snap into place for reduced motion;
-   *  the falling piece's own moves keep their short tweens so control stays readable. */
+  /** For decorative slides only: the falling piece keeps its short tweens in reduced motion, so control stays readable. */
   #motion(seconds) {
     return this.reducedMotion ? 0 : seconds;
   }
@@ -716,13 +669,11 @@ export class Renderer {
 
   #onClear({ rows, special }) {
     if (this.theme.dive) this.#onDiveClear(rows);
-    // Osminok's clears bring their own light, bolts and rings, instead of sparks
     else if (special && !this.reducedMotion) this.sparkEmit = { t: 0, x: COLS / 2, y: Math.min(...rows) + rows.length / 2, carry: 0 };
-    // Other scenes hear the clear too, rows counted from the top of the well like the dive's
+    // Scenes count rows from the top of the well, the engine from the floor
     if (!this.theme.dive) this.scene?.onClear?.({ rows: rows.map((y) => VISIBLE_ROWS - 1 - y), lines: rows.length, special: !!special });
-    // Every star on the board flares with the clear: a quarter-strength flare per line
     if (this.theme.stars) {
-      // A clear during a flare picks up from where the stars are now and still lands on a whole fifth of a turn
+      // A clear mid-flare continues from the current angle and lands on a whole fifth of a turn
       const step = (2 * Math.PI) / 5;
       const now = this.#flareState();
       const base = now.turn % step;
@@ -738,8 +689,6 @@ export class Renderer {
         // A piece can lock and clear before any frame deals it a star
         if (b.star === undefined && this.theme.stars) b.star = starAt(x, y, this.theme.stars.density);
         b.setLit(true);
-        // Special clears implode to one point; three-line clears pull each row to its own center
-        // Reduced motion keeps the fade but skips the implosion
         if (special && !this.reducedMotion) b.moveTo(4.5, rows[0] - 0.5 + rows.length / 2, CLEAR_HOLD, fade);
         else if (rows.length >= 3 && !this.reducedMotion) b.moveTo(4.5, y, CLEAR_HOLD, fade);
         b.alphaTo(0, CLEAR_FADE, linear, CLEAR_HOLD, () => { b.dead = true; });
@@ -759,12 +708,10 @@ export class Renderer {
     }
   }
 
-  /** Names the dive zone shortly after a run starts; does nothing outside a dive theme. */
   announceZone() {
     if (this.game && this.theme.dive) this.zoneCall = this.time + ZONE_CALLOUT_DELAY;
   }
 
-  /** Rolls the HUD numbers toward the game's and times their flashes; true while anything is still moving. */
   #updateHud() {
     const h = this.hud;
     const g = this.game;
@@ -787,7 +734,6 @@ export class Renderer {
     return h.score !== g.score || h.lines !== g.lines || this.#emphasis(h.scoreEmph) > 0 || this.#emphasis(h.levelEmph) > 0;
   }
 
-  /** How strongly a flash that started at `start` still shows, 1 fading to 0. */
   #emphasis(start) {
     return start === null ? 0 : Math.max(0, 1 - (this.time - start) / EMPHASIS_TIME);
   }
@@ -795,7 +741,7 @@ export class Renderer {
   #updateSparks(dt) {
     const e = this.sparkEmit;
     if (e) {
-      // libGDX scales each new spark's life down as the emitter runs: full, then 37% by 44%, then none
+      // libGDX shortens each new spark's life as the emitter runs
       const p = Math.min(1, e.t / SPARK_EMIT_TIME);
       const lifeScale = p < 0.44 ? 1 - (0.63 * p) / 0.44 : 0.37 * (1 - (p - 0.44) / 0.56);
       let count = e.t === 0 ? SPARK_BURST : 0;
@@ -833,13 +779,11 @@ export class Renderer {
     });
   }
 
-  /** Additive glows like block-light.png, fading in to 91% by a third of their life and out by the end. */
   #drawSparks(groupAlpha) {
     if (!this.sparks.length) return;
     const { ctx, layout: L } = this;
-    // Sparks burn in the terminal's frame color, as Lightblocks' burst takes its skin's accent
     const sprite = this.#glowSprite(this.theme.frame);
-    // A glow sprite spans 2.2 cells around its block, so this sizes the whole glow to the spark
+    // An unboosted glow sprite spans 2.2 cells
     const scale = SPARK_SIZE / 2.2;
     const w = sprite.width * scale;
     const h = sprite.height * scale;
@@ -855,7 +799,6 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Cleared lines sink the dive: a new zone dissolves in with its callout, and the scene gets the clear. */
   #onDiveClear(rows) {
     const depth = depthFor(this.game.lines);
     const before = depthFor(this.game.lines - rows.length);
@@ -866,7 +809,6 @@ export class Renderer {
     }
     if (before < DEEPEST_CALLOUT && depth >= DEEPEST_CALLOUT) this.#queueCallout(TEXT.osminok.deepest(), CALLOUT_SECONDS);
     if (before < PLUNGE_DEPTH && depth >= PLUNGE_DEPTH) this.scene?.plunge();
-    // The scene counts rows from the top of the well; the engine counts from the floor
     this.scene?.onClear({ rows: rows.map((y) => VISIBLE_ROWS - 1 - y), lines: rows.length, depth });
   }
 
@@ -894,7 +836,7 @@ export class Renderer {
     return pieceTemplates(type, this.game.mode.srs)[0];
   }
 
-  // SRS pieces sit a row higher in their boxes, so previews come down one
+  // SRS pieces sit a row higher in their boxes
   #nextTargets(type) {
     const o = this.layout.next;
     const dy = this.game.mode.srs ? -1 : 0;
@@ -907,7 +849,6 @@ export class Renderer {
     return this.#relative(type).map(([x, y]) => [o.x + x, o.y + y + dy]);
   }
 
-  // A new preview flies in block by block from alternating screen edges
   #showNext(type, animate) {
     const targets = this.#nextTargets(type);
     const edges = this.layout.edgesInCells;
@@ -946,15 +887,14 @@ export class Renderer {
     });
   }
 
-  // Callouts rise from the bottom of the well, then later ones fade in where the label sits
+  // Callouts
 
-  /** `sub` is a smaller line that rides under the callout (Osminok's final depth). */
   #queueCallout(text, duration, sub = null) {
     if (!this.callout) this.callout = { text, t: 0, first: true, duration, sub };
     else this.callouts.push({ text, duration, sub });
   }
 
-  /** Advances the callout; returns false while it holds still, so a long "GAME OVER" doesn't force redraws. */
+  /** False between its fades, so a long callout doesn't force redraws. */
   #updateCallout(dt) {
     const c = this.callout;
     c.t += dt;
@@ -968,10 +908,8 @@ export class Renderer {
     return !still;
   }
 
-  // Drawing. Anything with a blur (glows, text bloom, the frame) is rendered once into a cached sprite and
-  // blitted after that, and nothing redraws unless something on screen changed.
+  // Drawing. Anything blurred is rendered once into a cached sprite, then blitted.
 
-  /** True when the next draw() would change the picture; the shell skips the frame otherwise. */
   get needsDraw() {
     return this.dirty || this.animating || this.waving || this.time >= this.glyphNext;
   }
@@ -993,9 +931,8 @@ export class Renderer {
     const { ctx, theme } = this;
     const { width: W, height: H } = this.canvas;
     this.dirty = false;
-    // Set again by any waved text this draw, so a wave on screen keeps frames coming
+    // Text drawn this frame sets both again, including the shell's menus after this returns
     this.waving = false;
-    // Lowered by every text() this frame, the shell's menus included (they draw after this returns)
     this.glyphNext = Infinity;
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
@@ -1007,7 +944,7 @@ export class Renderer {
     if (!this.game) return;
 
     const a = this.boardAlpha;
-    // The pressure wins: the water darkens behind the still-lit blocks (the scene darkens its own backdrop)
+    // A loaded scene darkens its backdrop instead
     if (dive?.lost && !this.scene) {
       const w = this.wellRect;
       ctx.globalAlpha = LOST_DARKNESS * fade(dive.lost);
@@ -1018,7 +955,6 @@ export class Renderer {
     if (a > 0.001) {
       this.#drawWell(a);
       if (this.showGhost && this.ghost.length) this.#drawGhost(a);
-      // Settled, unlit blocks are drawn once into a cached layer; only moving or glowing blocks draw each frame
       const settled = [];
       const moving = [...this.dying];
       const active = new Set(this.game.activeBlocks().map(([x, y]) => y * COLS + x));
@@ -1040,7 +976,6 @@ export class Renderer {
     if (a > 0.001) this.#drawCallout(a);
   }
 
-  /** Scene drawing is fenced off so whatever canvas state it leaves behind can't leak into the game. */
   #drawScene(method, dive) {
     this.ctx.save();
     this.scene[method](this.ctx, this.wellRect, dive);
@@ -1059,8 +994,7 @@ export class Renderer {
     return c;
   }
 
-  /** A still image painted on one shared scratch canvas and kept as an ImageBitmap. Firefox caps how many
-   *  GPU canvases a page may hold and drops the rest to slow software drawing, so sprites must not be canvases. */
+  /** Sprites must not be canvases: Firefox caps GPU canvases per page and draws the rest in slow software. */
   #bitmap(w, h, paint) {
     const W = Math.max(1, Math.ceil(w));
     const H = Math.max(1, Math.ceil(h));
@@ -1074,15 +1008,14 @@ export class Renderer {
     if (s.width !== W) s.width = W;
     if (s.height !== H) s.height = H;
     const g = s.getContext('2d');
-    // Setting the width, even to itself, also clears the canvas and its drawing state
+    // Setting the width, even to the same value, clears the canvas and its state
     if (g.reset) g.reset();
     else s.width = W;
     paint(g);
     return s.transferToImageBitmap();
   }
 
-  /** Grid and glowing frame, each rendered once per size and theme. Both are almost empty, so each draw blits only
-   *  their lit parts: the grid's lines as thin strips, the frame's glow as three bands. */
+  /** Both layers are almost empty, so draws blit only the grid's lines and the frame's three bands. */
   #wellLayers() {
     if (this.layers) return this.layers;
     const { theme, layout: L } = this;
@@ -1098,9 +1031,7 @@ export class Renderer {
       for (const y of ys) { g.moveTo(0, y + 0.5); g.lineTo(w, y + 0.5); }
       g.stroke();
     });
-    // The stroked grid's lit pixels are copied into two tiny bitmaps, a 1 px strip per line, so they keep whatever
-    // the browser drew (crossings come out lit once or twice depending on the rasterizer). Columns keep the
-    // crossings and rows leave them out, so every pixel is blitted exactly once
+    // A 1 px strip per line; columns keep the crossings and rows drop them, so every pixel is blitted once
     const columns = this.#bitmap(xs.length, h, (g) => xs.forEach((x, i) => g.drawImage(full, x, 0, 1, h, i, 0, 1, h)));
     const rows = this.#bitmap(w, ys.length, (g) => {
       ys.forEach((y, i) => g.drawImage(full, 0, y, w, 1, 0, i, w, 1));
@@ -1143,7 +1074,6 @@ export class Renderer {
     ctx.globalAlpha = frameAlpha * groupAlpha;
     const x = L.wellX - margin;
     const y = L.wellY - margin;
-    // 1:1 at whole pixels, so each band lands exactly as that part of a full blit would
     for (const [sx, sy, sw, sh] of bands) ctx.drawImage(frame, sx, sy, sw, sh, x + sx, y + sy, sw, sh);
     ctx.globalAlpha = 1;
   }
@@ -1165,18 +1095,16 @@ export class Renderer {
 
   #drawStack(settled, groupAlpha) {
     const { layout: L } = this;
-    // Room for a glow sprite (half-width 1.1C × boost) centered half a cell inside the well's edge, plus 0.1C slack
+    // A glow sprite's half-width (1.1C × boost) from half a cell inside the well's edge, plus 0.1C slack
     const m = Math.ceil(L.C * Math.max(0.7, 1.1 * (this.theme.glowBoost ?? 1) - 0.4));
     const ox = L.wellX - m;
     const oy = L.wellY - 2 * L.C - m;
-    // Settled blocks never move without a tween, so the same blocks in the same order mean the same picture
+    // Settled blocks never move without a tween, so the same list means the same picture
     const prev = this.stackLayer?.blocks;
-    // Osminok's settled blocks thin out the deeper the dive goes, so the ocean shows through the stack
     const clarity = this.theme.dive && this.game ? Math.round(clarityAt(depthFor(this.game.lines)) * 100) / 100 : 1;
     const same = prev && this.stackLayer.step === this.themeStep && this.stackLayer.palette === this.divePalette && this.stackLayer.clarity === clarity && prev.length === settled.length && prev.every((b, i) => b === settled[i]);
     if (!same) {
       const t0 = performance.now();
-      // The one canvas that changes often, so it's reused (and resized) rather than replaced
       const w = COLS * L.C + 2 * m;
       const h = ROWS * L.C + 2 * m;
       const layer = (this.stackCanvas ??= this.#makeCanvas(w, h));
@@ -1185,8 +1113,7 @@ export class Renderer {
       const lctx = layer.getContext('2d');
       lctx.clearRect(0, 0, layer.width, layer.height);
       this.#drawBlocks(settled, 1, lctx, ox, oy, clarity);
-      // Everything above the highest settled block's glow stays clear, so the blit starts there; a pixel of slack
-      // covers glows that land between pixels
+      // The blit starts at the highest block's glow, with a pixel of slack for glows between pixels
       let high = -1;
       for (const b of settled) high = Math.max(high, b.y);
       const top = high < 0 ? h : Math.max(0, Math.floor((ROWS - 1 - high) * L.C + m + (L.C - this.#glowSize(L.C)) / 2) - 1);
@@ -1231,7 +1158,6 @@ export class Renderer {
     return s;
   }
 
-  /** One star centered at (cx, cy); `flare` adds a second, additive copy on top. */
   #drawStar(ctx, cx, cy, C, star, alpha, angle, scale, flare = 0) {
     const sprite = this.#starSprite(star.size, C);
     const half = (sprite.width * scale) / 2;
@@ -1252,8 +1178,6 @@ export class Renderer {
     return this.reducedMotion ? 1 : 1 - star.depth * (Math.sin(t * star.rate * Math.PI * 2 + star.phase) * 0.5 + 0.5);
   }
 
-  /** How bright and how far turned the stars are right now: a flare rises fast from wherever the last one left off,
-   *  then fades, while the turn eases out onto its target. */
   #flareState() {
     const f = this.starFlare;
     if (!f) return { flare: 0, turn: 0 };
@@ -1262,8 +1186,7 @@ export class Renderer {
     return { flare, turn: this.reducedMotion ? 0 : f.base + (f.target - f.base) * circleOut(p) };
   }
 
-  /** A block is dealt its star from the board cell where it settles and keeps it through row drops and its clear,
-   *  so stars never pop on or off mid-slide. Falling pieces carry none; the pattern appears as you stack. */
+  /** A block keeps the star of the cell where it settles, so stars never pop on or off mid-slide. */
   #drawStars(groupAlpha) {
     const { ctx, theme, layout: L } = this;
     const C = L.C;
@@ -1282,15 +1205,13 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Bodies first, then every glow on top additively, as Lightblocks' BlockGroup draws its two passes. Below full
-   *  `clarity` the fill and glow fade but a solid outline stays, so a block never disappears. */
+  /** Bodies first, then additive glows, as in Lightblocks' BlockGroup. */
   #drawBlocks(blocks, groupAlpha, ctx = this.ctx, ox = 0, oy = 0, clarity = 1) {
     const { theme, layout: L } = this;
     const C = L.C;
     const pad = Math.max(1, Math.round(C / 17));
     const core = C * 0.24;
     const outline = Math.max(1, Math.round(C / 12));
-    // Glow fades slower than the fill, so deep blocks still read as living light
     const glowClarity = 0.3 + 0.7 * clarity;
     ctx.globalCompositeOperation = 'source-over';
     for (const b of blocks) {
@@ -1341,7 +1262,6 @@ export class Renderer {
       g.shadowBlur = C * 0.45 * boost;
       g.fillStyle = color;
       g.globalAlpha = 0.8;
-      // A boosted theme stacks the blurred fill for a wider, hotter halo in the same shade
       for (let pass = 0; pass < Math.ceil(boost); pass++) g.fillRect(m - C * 0.44, m - C * 0.44, C * 0.88, C * 0.88);
       g.globalAlpha = 1;
       g.shadowBlur = 0;
@@ -1354,18 +1274,16 @@ export class Renderer {
     return s;
   }
 
-  /** A glow sprite's side for a block of size C. */
   #glowSize(C) {
     return Math.ceil(C * 2.2 * (this.theme.glowBoost ?? 1));
   }
 
-  /** The width every menu panel gets, so title art can line up with it. */
   menuWidth() {
     const L = this.layout;
     return Math.min(L.W - L.unit * 2, Math.max(COLS * L.C + L.unit * 4, L.unit * 26));
   }
 
-  /** Font sizes snap to the font's 11 px pixel grid so the pixel letters stay crisp. */
+  /** Snaps to Departure Mono's 11 px grid, so its pixels stay crisp. */
   fontPx(size) {
     return this.#fontPx(size);
   }
@@ -1393,7 +1311,7 @@ export class Renderer {
     return w;
   }
 
-  /** The largest size, up to `size` and never below 1, at which str fits in maxWidth. */
+  /** Never below 1, even when str doesn't fit. */
   fitSize(str, maxWidth, size) {
     const step = 11 / this.layout.unit;
     let s = size;
@@ -1401,8 +1319,7 @@ export class Renderer {
     return Math.max(1, s);
   }
 
-  /** Splits text into lines no wider than maxWidth at the given size, also breaking at every newline. Emphasis
-   *  markers are closed and reopened around each break so every line stands on its own. */
+  /** Markers are closed and reopened around each break, so every line stands alone. */
   wrap(str, maxWidth, size = 1) {
     const out = [];
     for (const paragraph of str.split('\n')) {
@@ -1422,12 +1339,10 @@ export class Renderer {
     });
   }
 
-  /** A centered line whose `{name}` tokens draw as controller button glyphs in `glyphColor`. */
   #buttonLine(line, cx, y, style, glyphColor) {
     const runs = line.split(BUTTON_TOKEN);
     if (runs.length === 1) return this.text(line, cx, y, { ...style, align: 'center' });
     const { ctx } = this;
-    // Whole font pixels, so the glyphs land on the same grid as the letters around them
     const px = this.#fontPx(1) / 11;
     let x = Math.round(cx - this.measure(unmarked(line)) / 2);
     ctx.beginPath();
@@ -1448,8 +1363,6 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** A centered line whose **marked** runs draw with the `marked` text options (the canvas stand-in for bold) and
-   *  whose *waved* runs bob letter by letter, old RuneScape style. Reduced motion holds the wave still. */
   #markedLine(line, cx, y, plainStyle, marked) {
     const { runs } = markedRuns(line);
     if (runs.length === 1 && !runs[0].bold && !runs[0].wave && !runs[0].dim) return this.text(runs[0].text, cx, y, { ...plainStyle, align: 'center' });
@@ -1474,8 +1387,7 @@ export class Renderer {
     }
   }
 
-  /** A string rendered once, bloom and outline included, then reused until the text or size changes. A `live` slot
-   *  holds just its latest sprite, for text that changes every frame. */
+  /** A `live` slot holds only its latest sprite, for text that changes every frame. */
   #textSprite(str, px, color, glow, outline, spacing = 0, bold = false, live = null) {
     const key = `${px}|${color}|${glow}|${outline}|${spacing}|${bold}|${str}`;
     let s = live ? this.liveText.get(live) : null;
@@ -1495,7 +1407,6 @@ export class Renderer {
     const chars = [...str];
     const boldShift = bold ? Math.max(1, Math.round(px / 11)) : 0;
     const width = m.width + spacing * Math.max(0, chars.length - 1) + boldShift;
-    // The font is monospaced, so spaced text is each character at its own advance plus the extra gap
     const advance = m.width / Math.max(1, chars.length) + spacing;
     const strike = (g, fn, dx) => {
       if (!spacing) return g[fn](str, pad + dx, pad + ascent);
@@ -1527,11 +1438,10 @@ export class Renderer {
     return s;
   }
 
-  /** Text on the 11 px pixel grid with a phosphor bloom; y is the baseline. `spacing` adds that many pixels between
-   *  characters, for stretching a line to an exact width. */
+  /** `y` is the baseline; `spacing` is extra px between characters. */
   text(str, x, y, { size = 1, align = 'left', color = this.theme.text, glow = 0.6, alpha = 1, outline = null, spacing = 0, bold = false, staryllic = 1, live = null } = {}) {
     if (!str) return;
-    // The translation layer glitches only in the drawn glyphs; layout and hit boxes keep the Latin string
+    // Only the drawn glyphs glitch; layout and hit boxes keep the Latin string
     const { text: shown, next } = glyphFlicker(str, this.time, { rate: this.reducedMotion ? 0 : staryllic });
     if (next < this.glyphNext) this.glyphNext = next;
     const { img, width, ascent, pad } = this.#textSprite(shown, this.#fontPx(size), color, glow, outline, Math.round(spacing), bold, live);
@@ -1545,7 +1455,7 @@ export class Renderer {
   #drawHud() {
     const { layout: L, game: g, theme } = this;
     const fmt = (n) => WHOLE.format(n);
-    // Each stat as [label key, value, then ever shorter values a narrow portrait column falls back to]
+    // [label key, value, ...shorter values for narrow portrait columns]
     const stat = (key, n) => [key, fmt(n), COMPACT.format(n)];
     const h = this.hud;
     const rows = [stat('score', h.score), stat('lines', h.lines), stat('level', g.level)];
@@ -1560,7 +1470,6 @@ export class Renderer {
     if (L.portrait) {
       const colW = (COLS * L.C) / rows.length;
       const fits = (s) => this.measure(s) <= colW * 0.94;
-      // Text never shrinks below the phone floor: labels abbreviate together, values step down to 1.2M style
       const labels = rows.every(([key]) => fits(TEXT.hud[key])) ? TEXT.hud : TEXT.hudShort;
       rows.forEach(([key, ...values], i) => {
         const x = L.wellX + colW * (i + 0.5);
@@ -1570,7 +1479,6 @@ export class Renderer {
         if (flash[key]) this.text(shown, x, L.statsValueY, { align: 'center', color: theme.calloutText, glow: 0.9, alpha: flash[key], live: `${key}+` });
       });
     } else {
-      // One size for every value, shrunk only when the widest would spill out of the side panel
       const size = Math.min(...rows.map(([, v]) => this.fitSize(v, L.statsWidth, 2)));
       rows.forEach(([key, v], i) => {
         const y = L.statsY + i * L.unit * (2.4 + size);
@@ -1601,13 +1509,11 @@ export class Renderer {
       alpha = t < 0.2 ? fade(t / 0.2) : t < 0.2 + c.duration ? 1 : 1 - fade(Math.min(1, (t - 0.2 - c.duration) / 0.3));
     }
     const [, sy] = this.#toScreen(0, rise);
-    // Near-white with a dark outline so callouts read over a full stack; long ones shrink to fit the well
     if (c.fitFor !== L) {
       c.fitFor = L;
       c.size = this.fitSize(unmarked(c.text), COLS * L.C * 0.96, 2);
       if (c.sub) c.subSize = this.fitSize(c.sub, COLS * L.C * 0.96, 1);
     }
-    // A marked word in a callout takes the theme's own color with a stronger bloom
     this.#markedLine(c.text, L.wellX + (COLS * L.C) / 2, sy, {
       size: c.size, alpha: alpha * CALLOUT_OPACITY * boardAlpha, glow: 0.5, color: theme.calloutText, outline: theme.calloutOutline,
     }, { color: theme.text, glow: 0.9 });
@@ -1618,35 +1524,30 @@ export class Renderer {
     }
   }
 
-  /** Menu panel over the well. Items are { label, value?, adjustable? }; returns their hit boxes in canvas pixels. */
   #menuMetrics({ title, lines = [], items = [], hint, slot, breaks = [], hintBreak = false }) {
     const L = this.layout;
     const unit = L.unit;
-    // Rows stay at least 44 CSS px tall so they work as touch targets
+    // At least 44 CSS px, for touch
     const rowH = Math.max(unit * 2.4, 44 * L.dpr);
     const width = this.menuWidth();
     const breakH = unit * 1.2;
     const dividers = breaks.filter((i) => i > 0 && i < items.length).length + (hint && hintBreak ? 1 : 0);
-    // A null line is a divider, like `breaks` between rows
+    // A null line is a divider
     const wrapped = lines.flatMap((l) => (l === null ? [null] : this.wrap(l, width - unit * 3)));
     const lineBreaks = wrapped.filter((l) => l === null).length;
     const hintLines = hint ? this.wrap(hint, width - unit * 3) : [];
     const titleH = title ? unit * 3.6 : 0;
     const slotH = slot ? slot.height(width - unit * 4) + unit : 0;
-    // Where the first row starts, measured from the panel's top edge
     const rowsTop = unit * 1.5 + titleH + (wrapped.length - lineBreaks) * unit * 1.9 + lineBreaks * breakH + (wrapped.length ? unit : 0) + slotH;
     const height = rowsTop - unit * 1.5 + items.length * rowH + dividers * breakH + hintLines.length * unit * 1.7 + (hint ? unit : 0) + unit * 2;
     return { rowH, width, breakH, wrapped, hintLines, titleH, slotH, rowsTop, height };
   }
 
-  /** How tall a menu panel would be, so a screen can lay out art around it. */
   menuHeight(menu) {
     return this.#menuMetrics(menu).height;
   }
 
-  /** `breaks` puts dividers above those rows (`hintBreak` above the hint), and a `hintRow` dims the hint unless that
-   *  row is selected. A panel too tall for its room scrolls by `scroll`, `follow` keeps the selected row in view, and
-   *  `lastMenu` reports the offset and visible band for hit tests. */
+  /** Returns the rows' hit boxes in canvas px, and leaves the scroll offset and visible band in `lastMenu`. */
   drawMenu(menu) {
     const { title, items = [], selected = 0, hint, hintRow, top, slot, breaks = [], hintBreak = false, scroll = 0, follow = true, lineStaryllic = 1 } = menu;
     const { ctx, theme, layout: L } = this;
@@ -1654,7 +1555,7 @@ export class Renderer {
     const { rowH, width, breakH, wrapped: lines, hintLines, titleH, slotH, rowsTop, height } = this.#menuMetrics(menu);
     const x0 = Math.round((L.W - width) / 2);
     const regionBottom = L.H - unit * 0.5;
-    // However little room the art leaves, at least two rows stay visible and usable, even if the panel overlaps it
+    // At least two rows stay usable, even if the panel overlaps the art
     const regionTop = Math.min(top ?? unit, regionBottom - rowH * 2);
     const room = regionBottom - regionTop;
     let y0;
@@ -1682,7 +1583,7 @@ export class Renderer {
     ctx.globalAlpha = 0.88;
     ctx.fillStyle = theme.background;
     ctx.fillRect(x0, y0, width, height);
-    // A wide faint stroke under a thin one stands in for a blurred glow, at a fraction of the cost
+    // Two strokes stand in for a blurred glow at a fraction of the cost
     ctx.strokeStyle = theme.frame;
     ctx.globalAlpha = 0.12;
     ctx.lineWidth = lw * 4;
@@ -1732,11 +1633,9 @@ export class Renderer {
       const shown = on && !item.icon ? `■ ${label}` : label;
       const color = on ? theme.text : theme.dimText;
       const baseline = y + rowH * 0.62;
-      // Emphasis on a row keeps the row's own color and goes bold, so the selected row still stands out
       this.#markedLine(shown, cx, baseline, { color, glow: on ? 0.7 : 0.2, staryllic: item.staryllic ?? 1 }, { bold: true, glow: on ? 0.9 : 0.35 });
       if (item.icon) this.#drawIcon(ICONS[item.icon], cx - this.measure(unmarked(shown)) / 2 - unit * 0.8, baseline, color);
       const box = { x: x0, y, w: width, h: rowH };
-      // Where the ← → of an adjustable value sit, a character wider each side so they're easy to hit
       if (item.adjustable && item.value !== undefined) {
         const text = unmarked(shown);
         const advance = this.measure(text) / text.length;
@@ -1752,7 +1651,6 @@ export class Renderer {
     hintLines.forEach((h, i) => this.#buttonLine(h, cx, y + unit * (1.8 + i * 1.7), { color: theme.dimText, glow: 0, alpha: hintAlpha }, theme.text));
     if (maxScroll) {
       ctx.restore();
-      // Little triangles at the panel's edges say there's more above or below
       const tri = (yTip, up) => {
         const w = unit * 0.7;
         ctx.globalAlpha = 0.8;
@@ -1770,7 +1668,6 @@ export class Renderer {
     return boxes;
   }
 
-  /** A pixel icon, five rows tall, whose right edge sits at `right`, sized to the menu text's cap height on that baseline. */
   #drawIcon(icon, right, baseline, color) {
     if (!icon) return;
     const { ctx } = this;
@@ -1783,14 +1680,12 @@ export class Renderer {
     }));
   }
 
-  /** The wordmark's block size for a given width budget and height cap, so a screen can plan around it. */
   wordmarkCell(maxWidth, maxCell = Infinity) {
     const cols = WORDMARK_TEXT.length * 4 - 1;
     return Math.max(4, Math.floor(Math.min(maxWidth / cols, this.layout.H / 15, maxCell)));
   }
 
-  /** The title wordmark, built from lit blocks that switch on in a sweep (instantly with reduced motion). `pulse`
-   *  ({ col, row, age } in wordmark cells and seconds) adds a glow ring spreading from a tap. */
+  /** `pulse` is { col, row, age }, in wordmark cells and seconds. */
   drawWordmark(cx, cy, maxWidth, sinceShown, pulse = null, maxCell = Infinity) {
     const cols = WORDMARK_TEXT.length * 4 - 1;
     const cell = this.wordmarkCell(maxWidth, maxCell);
@@ -1807,7 +1702,6 @@ export class Renderer {
         let glow = this.reducedMotion ? 0.7 : 0.55 + 0.45 * Math.max(0, 1 - (sinceShown - col * 0.025 - 0.2) / 0.6);
         if (pulse && pulse.age < PULSE_LIFE) {
           const fadeOut = 1 - pulse.age / PULSE_LIFE;
-          // Reduced motion gets the brightening without the travelling ring
           const ring = this.reducedMotion ? 1 : Math.max(0, 1 - Math.abs(Math.hypot(col - pulse.col, ry - pulse.row) - pulse.age * PULSE_SPEED) / PULSE_BAND);
           glow += 0.6 * ring * fadeOut;
         }
@@ -1827,7 +1721,6 @@ export class Renderer {
     return { left: x0, right: x0 + cols * cell, top: y0, bottom: y0 + 5 * cell, cell, animating: !this.reducedMotion && sinceShown < cols * 0.025 + 0.8 };
   }
 
-  /** A small sample of a theme for the picker: settled stack, a lit falling T, and the well frame. */
   drawThemeSwatch(theme, x, y, width) {
     const { ctx } = this;
     const cell = Math.floor(width / COLS);
@@ -1843,7 +1736,7 @@ export class Renderer {
     const cells = [];
     SWATCH.forEach((row, r) => [...row].forEach((c, col) => {
       if (c === '.') return;
-      // Board coordinates from the bottom so board-space wraps show their lower rows
+      // Counted from the bottom, so patterns show their lower rows
       cells.push({ col, r, by: SWATCH.length - 1 - r, zone: c === 'A' ? 'active' : 'stack', type: c === 'A' ? 1 : (col + r) % 7 });
     }));
     for (const b of cells) {
@@ -1868,7 +1761,6 @@ export class Renderer {
     return { height: cell * SWATCH.length + pad * 4 };
   }
 
-  /** The touch guide under a finger: rotate arrow at the touch point, slide arrows at the drag threshold. */
   drawTouchPanel(panel) {
     const { ctx, theme, layout: L } = this;
     const k = L.dpr;
@@ -1882,7 +1774,6 @@ export class Renderer {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = Math.max(2, 2.5 * k);
-    // A three-quarter arc with an arrowhead pointing the way the tap will turn the piece
     const start = panel.cw ? -Math.PI * 0.75 : -Math.PI * 0.25;
     const end = panel.cw ? Math.PI * 0.75 : Math.PI * 1.25;
     ctx.beginPath();
@@ -1904,8 +1795,7 @@ export class Renderer {
     if (panel.showDrop) this.text('↓', x, y + t + L.unit * 1.2, { ...glyph, align: 'center' });
   }
 
-  /** The on-screen Hold button, in CSS px like pointer events: Lightblocks' strip right of the well, four cells tall
-   *  from the well's top (from under the Next preview in landscape) out to the screen edge. */
+  /** CSS px, like pointer events. */
   holdButtonRect() {
     const L = this.layout;
     if (!L) return null;
@@ -1918,7 +1808,6 @@ export class Renderer {
     return { x: x / k, y: top / k, w: w / k, h: (L.C * 4) / k };
   }
 
-  /** A big sideways HOLD reading down the strip, with no frame around it. */
   drawHoldButton() {
     const r = this.holdButtonRect();
     if (!r) return;
@@ -1934,7 +1823,6 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** A pause button in the top strip, shown once someone plays by touch. */
   drawPauseButton() {
     const { ctx, theme, layout: L } = this;
     const s = Math.max(14 * L.dpr, L.unit * 0.9);
@@ -1947,8 +1835,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Scanlines and vignette in one cached layer, for hosts that can't overlay CSS (a cockpit texture).
-   *  Pages should use the CSS overlay instead; it costs the canvas nothing. */
+  /** For hosts that can't overlay CSS, such as a cockpit texture. Pages use the CSS overlay, which costs the canvas nothing. */
   drawHologramPass() {
     const { ctx } = this;
     const { width: W, height: H } = this.canvas;
@@ -1967,19 +1854,18 @@ export class Renderer {
   }
 }
 
-/** Smallest text size, in CSS px, by the screen's short side: phones and tablets are read from farther away. */
+/** The smallest text size, in CSS px. */
 export function textTargetCss(shortSideCss) {
   if (shortSideCss < 600) return 16;
   if (shortSideCss < 1024) return 18;
   return 14;
 }
 
-/** The frame bitmap's nonempty parts as [sx, sy, sw, sh] bands (left side, right side, bottom between them). Each
- *  reaches four blur sigmas past its stroke, beyond where browsers cut the blur off, so what's skipped is empty.
- *  Computed rather than read back, since a readback pushes the shared scratch canvas off the GPU. */
+/** The frame's nonempty [sx, sy, sw, sh] bands, computed because a readback pushes the scratch canvas off the GPU. */
 function frameBands(m, w, h, lw, blur) {
   const W = w + 2 * m;
   const H = h + 2 * m;
+  // Four blur sigmas, past where browsers cut the blur off
   const reach = Math.ceil(lw / 2 + 4 * (blur / 2)) + 2;
   const left = Math.min(W, Math.ceil(m - lw + reach));
   const right = Math.max(left, Math.floor(m + w + lw - reach));
@@ -1988,8 +1874,7 @@ function frameBands(m, w, h, lw, blur) {
   return [[0, 0, left, H], [right, 0, W - right, H], [left, bottom, right - left, H - bottom]];
 }
 
-/** Lays the screen out in board cells. Landscape puts stats and Hold left of the well and Next right of it;
- *  portrait stacks a stats row and the Hold/Next row above the well, like Lightblocks. */
+/** `next`, `hold`, and `edgesInCells` are in board cells; everything else is canvas px. */
 export function computeLayout(W, H, dpr = 1) {
   const portrait = W / H < 0.95;
   const gridUnit = (cssPx) => Math.max(11, Math.ceil((cssPx * dpr) / 11) * 11);
@@ -1998,8 +1883,7 @@ export function computeLayout(W, H, dpr = 1) {
   let C;
   let unit;
   if (portrait) {
-    // Header rows: stats label and value, then the preview labels, then a 2.4-cell preview row. Each side of the well
-    // keeps a line and a half of text clear, so the sideways touch HOLD always fits on narrow phones
+    // 22.4 is the well plus a 2.4-cell preview row; u × 3 keeps room beside the well for the sideways touch HOLD
     const fit = (u) => Math.max(8, Math.floor(Math.min((H * 0.95 - header(u)) / 22.4, (W * 0.98 - u * 3) / 10)));
     C = fit(minUnit);
     unit = Math.max(minUnit, Math.floor((C * 0.5) / 11) * 11);
@@ -2019,9 +1903,7 @@ export function computeLayout(W, H, dpr = 1) {
     const previewLabelY = L.statsValueY + unit * 2.0;
     const previewTop = previewLabelY + unit * 0.6;
     L.wellY = Math.round(previewTop + C * 2.4);
-    // A preview's upper row lines up with previewTop
     const originY = VISIBLE_ROWS - 2 + (L.wellY - previewTop) / C;
-    // Hold sits 4.5 cells left of Next on the preview row, as Lightblocks lays out portrait
     L.hold = { x: 1.5, y: originY };
     L.next = { x: 6, y: originY };
     L.holdLabel = { x: wellX + 1.5 * C, y: previewLabelY };
@@ -2038,7 +1920,6 @@ export function computeLayout(W, H, dpr = 1) {
     L.statsY = L.wellY + C * 7.5;
   }
   const wellY = L.wellY;
-  // Screen edges in board cells, for the next-piece fly-in
   L.edgesInCells = {
     left: -wellX / C,
     right: (W - wellX) / C,

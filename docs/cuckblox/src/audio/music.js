@@ -1,32 +1,26 @@
-// CUCKBLOX music: plays a song bundle exported from Sine Sculptor through its Elementary player, on the context the
-// SFX made. The shell says what it wants (play, pause, stop, level); this applies it once everything arrives.
+// Plays Sine Sculptor song bundles through its Elementary player, on the sound effects' context
 import { COLS, VISIBLE_ROWS } from '../core/engine.js';
 import { analyzeSong, keyAt, transposeAt, SONG_PPQ } from './key.js';
 
 export const MAX_VOLUME = 10;
 
-/** Steps of 3 dB, with 6 at -14 dB; 0 is off. */
 const volumeDb = (volume) => -14 + (volume - 6) * 3;
 
-// Muffling sweeps a low-pass from open (above hearing) down to this floor, exponentially so each step sounds even
 const OPEN_HZ = 20000;
 const MUFFLED_HZ = 400;
 const MUFFLE_RAMP = 2.5;
 const muffleHz = (amount) => OPEN_HZ * (MUFFLED_HZ / OPEN_HZ) ** amount;
-// Under the pause menu the song carries on behind a closed door: this muffled, this much quieter, this quickly
 export const HUSH_HZ = 700;
 export const HUSH_DB = -6;
 const HUSH_RAMP = 0.3;
 const SILENT_DB = -100;
 
-// What the music is doing to the sound, for the theme ambience to copy. The pause shape matches the player's own
-// treatments ({ mode, muffleHz, fadeSeconds }) plus a level change in dB; the ending is a Sine Sculptor cue's action
+// Treatments the theme ambience copies; a pause is the player's { mode, muffleHz, fadeSeconds } plus a dB change
 const OPEN = Object.freeze({ phase: 'open' });
 export const HUSH = Object.freeze({ phase: 'pause', mode: 'muffled', muffleHz: HUSH_HZ, fadeSeconds: HUSH_RAMP, db: HUSH_DB });
 export const TAPE_STOP = Object.freeze({ action: 'tapeStop', seconds: 0.75 });
 
-/** The song's game-over cue as { action, seconds }, the player's own default tape stop for a song without a cue
- *  list, or null when its list has none. The player matches the cue by name first, then id. */
+/** null when the song's cue list has no game-over. The player matches a cue by name first, then id. */
 function endingOf(bundle) {
   const cues = typeof bundle === 'object' ? bundle?.song?.cues : undefined;
   if (!Array.isArray(cues)) return TAPE_STOP;
@@ -36,7 +30,7 @@ function endingOf(bundle) {
   return { action: cue.action, seconds: cue.action === 'tapeStop' && seconds <= 0 ? TAPE_STOP.seconds : seconds };
 }
 
-/** Whether a player's dials() lists a dial, whether it reports names, { id } objects, or a map keyed by name. */
+/** A player's dials() may return names, { id } objects, or a map keyed by name. */
 function hasDial(dials, name) {
   if (!dials) return false;
   if (Array.isArray(dials)) return dials.some((d) => (typeof d === 'string' ? d : d?.id ?? d?.name) === name);
@@ -63,18 +57,16 @@ function tempoOf(bundle) {
   return { base: Number.isFinite(base) && base > 0 ? base : 120, dial: entry?.[0] ?? null, points: tempo?.points ?? null };
 }
 
-// What onGameEvent derives from play, sent to songs that list them; all rest at 0 between runs
 const SIGNALS = ['height', 'combo', 'progress'];
 const restingSignals = () => ({ height: 0, combo: 0, progress: 0 });
-// A newer cue cancels one still waiting for its beat, so each moment sends only its biggest news the song defines
+// A newer cue cancels one still waiting for its beat, so each moment sends only its biggest
 const CUE_PRIORITY = ['payout', 'level-up', 'back-to-back', 'special', 'clear'];
 
-/** Board fullness 0–1, measured like the engine's critical check (column heights over the visible well). */
+/** 0–1, measured like the engine's critical check. */
 const heightOf = (game) => game.fill / (COLS * VISIBLE_ROWS);
 
 export class Music {
-  /** @param {{ playerUrl: string, bundleUrl: string, base?: string, volume?: number }} opts volume runs 0 (off) to 10;
-   *  both URLs resolve against base, the game's root */
+  /** `volume` runs 0 (off) to 10; both URLs resolve against `base`, the game's root. */
   constructor({ playerUrl, bundleUrl, base = new URL('../../', import.meta.url).href, volume = 5 }) {
     this.base = base;
     this.playerUrl = playerUrl;
@@ -89,30 +81,28 @@ export class Music {
     this.songToken = 0;
     this.shell = null;
     this.depth = 0;
-    // What the loaded song handles itself; version 1 bundles and older players handle neither
+    // What the loaded song handles; version 1 bundles and older players handle neither
     this.ownPause = null;
     this.ownDepth = false;
     this.songDials = null;
     this.signals = restingSignals();
-    // The run the signals describe, its level, and whether the engine just called a back-to-back
     this.game = null;
     this.runLevel = 0;
     this.backToBack = false;
     this.wantedCues = new Set();
-    // The loaded song's key timeline, and whether its game-over ending is still playing out
     this.keys = null;
     this.tempo = null;
     this.transition = null;
     this.transitionEpoch = 0;
     this.ending = false;
     this.endingCue = TAPE_STOP;
-    // A pause the hidden tab made, which must not wake up when a song arrives; and who is told about treatments
+    // True for a hidden tab's pause, which an arriving song must not wake
     this.hidden = false;
     this.treatment = OPEN;
     this.listeners = new Set();
   }
 
-  /** Calls `fn` with the current treatment now and on every change; returns the unsubscribe. */
+  /** Calls `fn` now and on every change; returns the unsubscribe. */
   onTreatment(fn) {
     this.listeners.add(fn);
     fn(this.treatment);
@@ -130,13 +120,12 @@ export class Music {
     }
   }
 
-  // Silent music or a song without its own pause leaves the game's hush, so anything copying it never skips a pause
+  // Silent music answers HUSH too, so the ambience never skips a pause
   #pauseTreatment() {
     return this.volume > 0 && this.ownPause ? { phase: 'pause', db: 0, ...this.ownPause } : HUSH;
   }
 
-  /** Fetches the player and the song once the shared context exists. A failure leaves the game silent, never broken.
-   *  The player also fades itself out in a hidden tab, which silences songs whose own pause keeps playing. */
+  /** Never rejects. The player fades out in a hidden tab, even for songs whose pause keeps playing. */
   load(context) {
     if (!context) return Promise.resolve();
     this.loading ??= (async () => {
@@ -155,7 +144,6 @@ export class Music {
     return this.loading;
   }
 
-  /** Fetches a bundle ahead of a shuffle change without disturbing the song that is playing. */
   preloadBundle(url) {
     const href = new URL(url, this.base).href;
     let preload = this.preloads.get(href);
@@ -175,19 +163,18 @@ export class Music {
     return preload;
   }
 
-  /** Swaps the song; the new one starts from the top the next time music plays. */
   setBundle(url) {
     if (url === this.bundleUrl) return;
     this.#cancelTransition();
     this.bundleUrl = url;
-    // The player shell outlives a song that failed to load, so another tune can still be picked
+    // The shell outlives a song that failed to load, so another can still be picked
     const player = this.shell;
     if (!player) return;
-    // The old song carries on until the new one arrives, so a slow fetch never drops to silence
+    // The old song plays on until the new one arrives
     this.#loadSong(player).catch((error) => console.warn('CUCKBLOX tune is unavailable:', error));
   }
 
-  /** Fades out, waits in silence, then launches a preloaded song. Returns false if it cannot begin. */
+  /** Resolves false if it cannot begin. */
   async transitionTo(url, level, { fadeSeconds = 1, gapMs = 2500 } = {}) {
     const epoch = ++this.transitionEpoch;
     let bundle;
@@ -214,7 +201,6 @@ export class Music {
     return true;
   }
 
-  // Only the newest request lands, so picking tunes quickly never ends on a stale one
   async #loadSong(player) {
     const token = ++this.songToken;
     const bundle = await this.preloadBundle(this.bundleUrl);
@@ -251,36 +237,36 @@ export class Music {
     this.songDials = player.dials?.() ?? null;
     this.ownDepth = hasDial(this.songDials, 'depth');
     this.player = player;
-    // A song that lands under the pause menu brings its own pause, so the hush and the treatment follow it
+    // A song that lands under the pause menu may bring a different pause
     if (this.treatment.phase === 'pause') {
       if (!this.hidden && this.want !== 'stopped') this.want = this.#canMuffle() && !this.ownPause ? 'hushed' : 'paused';
       this.#treat(this.#pauseTreatment());
     }
-    // A song switched mid-run starts from the run's state rather than gliding up from its defaults
+    // Jumps, so a song switched mid-run doesn't glide up from its defaults
     this.#sendSignals(true);
     this.#apply();
   }
 
-  /** 0 stops the music; coming back from 0 mid-run starts the song from the top. */
+  /** Coming back from 0 mid-run restarts the song. */
   setVolume(volume) {
     this.#cancelTransition();
     this.volume = Math.min(MAX_VOLUME, Math.max(0, Math.round(volume)));
     this.#apply();
   }
 
-  /** The speed level that sets the tempo; the bundle clamps it to its own range. */
+  /** The bundle clamps it to its range. */
   setLevel(level) {
     this.level = level;
     this.player?.setDial('level', level);
   }
 
-  /** Dive depth in meters, for songs with their own depth rule; songs without one get setMuffle's low-pass instead. */
+  /** Songs without a depth rule get setMuffle's low-pass instead. */
   setDepth(meters) {
     this.depth = meters;
     if (this.ownDepth) this.player?.setDial('depth', meters);
   }
 
-  /** 0 plays the song open, 1 fully muffled, as if heard through deep water; changes glide rather than jump. */
+  /** 0 is open, 1 fully muffled. */
   setMuffle(amount) {
     const next = Math.min(1, Math.max(0, amount));
     if (next === this.muffle) return;
@@ -288,7 +274,6 @@ export class Music {
     this.#shape(MUFFLE_RAMP);
   }
 
-  /** Starts from the top, or carries on from a pause. */
   play() {
     this.want = 'playing';
     this.ending = false;
@@ -297,20 +282,19 @@ export class Music {
     this.#treat(OPEN);
   }
 
-  /** The pause menu's sound: the song's own pause treatment if it brings one, otherwise it keeps going muffled and
-   *  quieter under the player's host low-pass (or simply pauses on a player without one). */
+  /** Uses the song's pause treatment if it has one; else it plays on muffled, or pauses on a player without setMuffle. */
   hush() {
     this.#cancelTransition();
     this.hidden = false;
-    // Told even while the song is silent or stopped, so the ambience still takes the pause
     if (this.want !== 'stopped') {
       this.want = this.#canMuffle() && !this.ownPause ? 'hushed' : 'paused';
       this.#apply();
     }
+    // Sent even when stopped, so the ambience still takes the pause
     this.#treat(this.#pauseTreatment());
   }
 
-  /** Stops time in the song, for when nobody can hear it anyway (a hidden tab). */
+  /** For a hidden tab. */
   pause() {
     this.#cancelTransition();
     if (this.want === 'playing' || this.want === 'hushed') this.want = 'paused';
@@ -328,7 +312,7 @@ export class Music {
     this.want = 'stopped';
     this.hidden = false;
     this.ending = false;
-    // Every stop ends or restarts a run, so the next event (from whichever game) resyncs everything
+    // The next event resyncs everything, whichever game it comes from
     this.game = null;
     this.signals = restingSignals();
     this.backToBack = false;
@@ -336,8 +320,7 @@ export class Music {
     this.#apply();
   }
 
-  /** Game over: the song plays its own ending (Sine Sculptor's 0.75 s tape stop by default) if it has one, else stops.
-   *  The treatment names that ending, or the default tape stop when the music is silent or has none. */
+  /** Plays the song's game-over cue if it has one, else stops. */
   endRun() {
     this.#cancelTransition();
     let ending = false;
@@ -351,7 +334,7 @@ export class Music {
       this.#halt();
       return;
     }
-    // The cue owns the player now; the next play() or stop() takes it back
+    // The cue owns the player until the next play() or stop()
     this.want = 'stopped';
     this.ending = true;
     this.game = null;
@@ -359,14 +342,12 @@ export class Music {
     this.backToBack = false;
   }
 
-  /** The key the music is in right now, { root: 0–11 (0 = C), mode: 'major' | 'minor' }, or null while no song is
-   *  heard (off, stopped, loading, or frozen under the pause menu). Never throws. */
+  /** { root: 0–11 (0 = C), mode: 'major' | 'minor' }, or null while no song is heard. Never throws. */
   currentKey() {
     try {
       const keys = this.keys;
       const player = this.player;
       if (!keys?.segments.length || !player || !this.#audible()) return null;
-      // The heard position in song ticks (SONG_PPQ), looping with the song
       const key = keyAt(keys, player.getPositionTicks?.());
       if (!key) return null;
       const shift = keys.transpose ? transposeAt(keys.transpose, player.getDial?.(keys.transpose.dial)) : 0;
@@ -376,7 +357,7 @@ export class Music {
     }
   }
 
-  /** How far through its loop the song is, 0–1, or null when nothing audible is playing or its length is unknown. */
+  /** 0–1 through the loop, or null when unheard or its length is unknown. */
   songPhase() {
     try {
       const length = this.keys?.lengthTicks;
@@ -389,12 +370,11 @@ export class Music {
     }
   }
 
-  /** Whether a shuffle fade or its silent gap owns the current song. */
   isTransitioning() {
     return !!this.transition;
   }
 
-  /** Seconds until the loop point at the song's current tempo, or null when the player cannot report it. */
+  /** To the loop point at the current tempo, or null when unknown. */
   songSecondsRemaining() {
     try {
       const length = this.keys?.lengthTicks;
@@ -410,15 +390,14 @@ export class Music {
     }
   }
 
-  // Playing or hushed, a song whose own pause keeps playing, or the game-over ending until the player stops
   #audible() {
     if (this.volume <= 0 || this.player.getState?.() === 'stopped') return false;
     if (this.want === 'playing' || this.want === 'hushed') return true;
+    // A 'muffled' pause keeps the song playing
     if (this.want === 'paused') return this.ownPause?.mode === 'muffled';
     return this.ending;
   }
 
-  // A song the key finder can't read leaves the sound effects in A minor, never the music broken
   #analyze(bundle) {
     try {
       return typeof bundle === 'object' ? analyzeSong(bundle) : null;
@@ -428,7 +407,7 @@ export class Music {
     }
   }
 
-  /** Every engine event, plus the shell's own { type: 'payout' }; turns play into dials and cues for the song. */
+  /** Takes every engine event, plus the shell's { type: 'payout' }. */
   onGameEvent(event, game) {
     try {
       this.#onGameEvent(event, game);
@@ -439,18 +418,18 @@ export class Music {
 
   #onGameEvent(event, game) {
     if (!event) return;
-    // A finished game's last events (after the shell's stop) must not wake the signals back up
+    // A finished game's last events, after the shell's stop, must not wake the signals
     if (game && game !== this.game && !game.gameOver) this.#follow(game);
     switch (event.type) {
       case 'spawn':
-        // Spawns come after every lock and its clears, so the board has settled
+        // A spawn follows a lock and its clears, so the board has settled
         if (game) this.#signal('height', heightOf(game));
         break;
       case 'combo':
         this.#signal('combo', Math.max(0, event.height));
         break;
       case 'callout':
-        // The engine's own call, so Retro (no back-to-backs) and the rule that only clears break a chain both hold
+        // The engine's call, so Retro (no back-to-backs) and the chain rules hold
         if (event.kind === 'double') this.backToBack = true;
         break;
       case 'clear': {
@@ -475,7 +454,6 @@ export class Music {
     }
   }
 
-  // A new or restored run: pick up wherever it stands, jumping rather than gliding there
   #follow(game) {
     this.game = game;
     this.runLevel = game.level;
@@ -499,13 +477,13 @@ export class Music {
     }
   }
 
-  // Gathers a moment's cues (a clear and the shell's payout arrive in either order) and sends one after it
+  // A clear and the shell's payout arrive in either order, so a microtask gathers both
   #cue(name) {
     if (this.wantedCues.size === 0) queueMicrotask(() => this.#flushCues());
     this.wantedCues.add(name);
   }
 
-  // cue() answers false for a name the song lacks, so the next one down gets its turn; held or silent music skips all
+  // cue() answers false for a name the song lacks
   #flushCues() {
     const wanted = this.wantedCues;
     this.wantedCues = new Set();
@@ -534,7 +512,6 @@ export class Music {
     return typeof this.shell?.setMuffle === 'function';
   }
 
-  // The dive and the pause menu each close the player's host low-pass; whichever is lower wins
   #shape(ramp) {
     const hushed = this.want === 'hushed';
     const dive = this.ownDepth ? OPEN_HZ : muffleHz(this.muffle);

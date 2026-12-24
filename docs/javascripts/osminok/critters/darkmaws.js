@@ -8,14 +8,14 @@ import { TUNING } from './tuning.js';
 
 const BAND = [3500, 11000], DEEP = [9000, 11000];
 const LURE = [170 / 255, 190 / 255, 210 / 255];
-const X0 = -1.6, X1 = 1.1, Y0 = -1.2, Y1 = 1.2; // body quad in half-body units: tail behind, jaw ahead
+const X0 = -1.6, X1 = 1.1, Y0 = -1.2, Y1 = 1.2; // body quad, in half-body units
 const BODY_HZ = 0.05;
-const CLEAR = 6; // m kept between the body and any hunter in depth
+const CLEAR = 6; // m of depth kept between the body and any hunter
 
-/* atan2 is undefined at (0, 0) in WGSL and GLSL; a signed nudge keeps x off zero */
+/* Mirrors safeAtan in impostor.js */
 const safeAtan = (y, x) => atan(y, x.add(step(0, x).mul(2e-5).sub(1e-5)));
 
-/* CPU twins of the kit's waterAt() and haze(), for values that are constant across a mesh */
+/* CPU twins of waterAt() and haze() in core/water.js */
 function waterAtCPU(depth, out) {
   if (depth < 0) { const c = WATER.sky.value; return out.set(c.r, c.g, c.b); }
   const s = WATER.surface.value, a = WATER.absorb.value, f = WATER.floor.value, [b0, b1] = WATER.black.value.toArray();
@@ -31,19 +31,18 @@ const depthAlpha = (d, [a, b]) => {
 
 const mouthAt = (x) => x.sub(0.3).mul(-0.25).sub(0.05);
 const gapeAt = (x) => smoothstep(0.3, 0.9, x).mul(0.09);
-/* Body-local x span of the tooth rows; the lip wobble never reaches back past 0.9 */
+/* Body-local x; the lip wobble never reaches back past 0.9 */
 const TEETH_X = [0.4, 0.86];
-/* Pixel widths come from x and y, not the distance: k jumps at cell edges, and its derivative would draw seams */
+/* aa comes from x and y, not from d: k jumps at cell edges, and its derivative draws seams */
 const cover = (d, aa) => d.div(aa.max(1e-6)).mul(-1).add(0.5).clamp(0, 1);
 
-/* Shape reads only body-local x, y and the per-maw seed, never light or time */
 function jaw(x, y, seed, n, side, shift) {
   const w = (TEETH_X[1] - TEETH_X[0]) / n;
   const k0 = floor(x.sub(TEETH_X[0]).div(w).sub(shift));
   const lip = mouthAt(x).add(gapeAt(x).mul(side));
   const fx = fwidth(x), fy = fwidth(y);
   let cov = float(0), glint = float(0), shade = float(0);
-  // A fang reaches at most 1.1 cells from its cell's center (jitter, curl, and width), so three cells cover every pixel
+  // A fang reaches at most 1.1 cells from its cell's center, so three cells cover every pixel
   for (const dk of [-1, 0, 1]) {
     const k = k0.add(dk);
     const h = hash21(vec2(k.add(side > 0 ? 4 : 54), seed));
@@ -53,7 +52,6 @@ function jaw(x, y, seed, n, side, shift) {
     const len = gapeAt(xc).mul(mix(0.9, 2.3, h.mul(h))).mul(step(0.75, h2).mul(0.25).add(1));
     const halfW = h3.mul(0.07 * w).add(0.1 * w);
     const v = lip.sub(y).mul(side).div(len.max(1e-4));
-    // Most fangs curl back toward the throat (−x); a few splay forward
     const u = x.sub(xc).add(mix(-0.8, 2.2, h2).mul(0.35 * w).mul(v.mul(v)));
     const taper = halfW.mul(pow(max(v.oneMinus(), 0), 1.5));
     const c = cover(abs(u).sub(taper), fx).mul(cover(v.negate(), fy.div(len.max(1e-4)))).mul(cover(v.sub(1).mul(len), fy)).mul(valid);
@@ -83,9 +81,7 @@ function bodyMaterial(U, lightBuffer) {
   const teeth = max(top.cov, bottom.cov), glint = max(top.glint, bottom.glint), shade = max(top.shade, bottom.shade);
   const shape = max(max(body, tail), teeth);
   const light = lightBuffer ? lightBuffer.lightAt() : vec3(0, 0, 0);
-  // Darker than the water around it, so it reads only where it hides something brighter
   const skin = U.water.mul(U.skin).add(light.mul(U.sheen));
-  // The lure lights its teeth directly, as a point light; the light buffer adds everyone else's glow
   const toLure = positionWorld.xy.sub(U.p3.xy).div(U.reach);
   const lureLit = vec3(...LURE).mul(U.lureAlpha).mul(U.lureTooth).div(dot(toLure, toLure).add(1));
   const bone = vec3(0.85, 0.82, 0.74).mul(light.mul(U.toothLight).add(lureLit).add(U.toothBase)).mul(shade.max(1e-3).div(teeth.max(1e-3)));
@@ -96,7 +92,7 @@ function bodyMaterial(U, lightBuffer) {
 
   const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
   material.colorNode = color;
-  // Opaque and depth-writing, so glows behind it fail the depth test; a stipple fades it in without blending
+  // Opaque, so glows behind it fail the depth test; a stipple fades it in
   material.opacityNode = shape.mul(U.alpha).greaterThan(hash21(floor(screenCoordinate.xy))).select(1, 0);
   material.alphaTest = 0.5;
   return material;
@@ -131,7 +127,7 @@ function lureMaterials(U) {
   return { main, light };
 }
 
-/* Knobs the materials read per maw, so each one can take a separate share of a range; size and speed vary on the CPU only */
+/* Knobs the materials read per maw; size and speed vary on the CPU only */
 const SHADED = ['skin', 'sheen', 'rim', 'glint', 'gain', 'lureTooth'];
 const VARIED = [...SHADED, 'size', 'speed'];
 const STAGE_MAX = 7;
@@ -147,7 +143,6 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
   const U = uniforms;
   const quad = new THREE.PlaneGeometry(1, 1), strip = new THREE.PlaneGeometry(1, 1, 24, 1);
 
-  /* Per-maw state, resolved shaded knobs, and four meshes; the materials read these over the knob uniforms */
   const makeUnit = () => {
     const v3 = () => uniform(new THREE.Vector3());
     const R = {
@@ -172,7 +167,7 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
 
   let maw = null, check = 2, time = 0, summoned = false, centered = false, forceDeep = null;
   let staged = [], stageRing = { dist: 90, dir: 1 };
-  /* Distance span (m) of the hunters in view, which the flat, depth-writing body must never cut through */
+  /* Distance span (m) of the hunters in view, which the flat body must never cut through */
   const span = (camera) => {
     let lo = Infinity, hi = -Infinity;
     for (const h of shared?.hunters ?? []) {
@@ -181,7 +176,7 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
     }
     return lo <= hi ? [lo - CLEAR, hi + CLEAR] : null;
   };
-  /* Moves the body in depth about the camera without changing its size or place on screen */
+  /* Moves the body in depth, keeping its size and place on screen */
   const rescale = (m, dist, camera) => {
     const f = dist / m.dist, c = camera.position;
     m.bw *= f; m.bh *= f; m.stalk *= f; m.vx *= f;
@@ -194,12 +189,11 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
     let to;
     if (S && side(m.dist) === 0) to = S[0] >= 20 && m.dist - S[0] < S[1] - m.dist ? clearOfMurk(S[0], -1) : clearOfMurk(S[1], 1);
     else if (!S || side(m.base) === side(m.dist)) to = m.dist + (m.base - m.dist) * (1 - Math.exp(-dt * 0.5));
-    // Held short of its base by a hunter, so it parks here: never on a murk slab, and never toward the hunters
+    // A hunter holds it short of its base, so it parks here, clear of the murk slabs
     else to = clearOfMurk(m.dist, m.dist <= S[0] ? -1 : 1);
     if (Math.abs(to - m.dist) > 1e-3) rescale(m, to, camera);
   };
 
-  /* Draws the shape and size a pass would give; r is the patrol rng or a stage rng */
   const makeMaw = (r, camera, deep, dir) => {
     const rr = (a, b) => a + (b - a) * r();
     const tanHalf = Math.tan((camera.fov * Math.PI) / 360), dist = deep ? clearOfMurk(110, 1) : clearOfMurk(70);
@@ -214,7 +208,6 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
   };
   const spawn = (camera, deep) => { maw = makeMaw(rng, camera, deep); };
 
-  /* m.seed is the id each knob's range hashes */
   const place = (unit, m, y, camera, key) => {
     const R = unit.R, f = m.dir, at = (k) => varyJS(U, k, m.seed);
     const s = at('size'), P = (px) => pxAt(px, m.pxDist ?? m.dist) * s;
@@ -234,7 +227,7 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
     const v = Math.abs(m.vx * at('speed'));
     shared?.stirrers.push({ key: `maw${key}`, x: m.x + f * bw * 0.3, y, z: z - 0.05, r: P(40), v }, { key: `lure${key}`, x: lx, y: ly, z, r: P(30), v });
     const pulse = (noise1(time * 2.5, m.seed + 7) + 1) * 0.5;
-    // A stipple threshold short of 1 leaves holes that crawl over a moving body
+    // A stipple short of 1 leaves holes that crawl over a moving body
     R.alpha.value = m.alpha > 0.99 ? 1 : m.alpha;
     R.toothSeed.value = m.seed;
     R.lureAlpha.value = m.alpha * (0.4 + pulse * 0.6);
@@ -257,7 +250,7 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
   const api = {
     group, lightGroup, uniforms,
     stageInfo: { dist: 160, distRange: [30, 600], turntable: false, maxCount: STAGE_MAX },
-    /* mode 'off' | 'single' | 'handful'; dist m; yaw in degrees picks the facing (cos ≥ 0 faces right); pitch is ignored */
+    /* As in glowspirals.js, but yaw only picks a side to face and pitch is ignored */
     stage({ mode = 'off', count = 5, dist = 160, yaw = 0, seed = 1 } = {}) {
       if (mode === 'off') { staged = []; return; }
       const n = mode === 'single' ? 1 : Math.min(Math.max(Math.round(count), 1), STAGE_MAX);
@@ -271,7 +264,7 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
         const r = mulberry32((Math.imul(seed >>> 0, 0x9E3779B1) + k * 0x85EBCA6B) >>> 0);
         const m = makeMaw(r, cam, r() < 0.3, dir);
         m.seed = Math.floor(r() * 1e6);
-        // World size it would have at 70 m, so a deep one shows as much bigger on screen as it does in the dive
+        // World size at 70 m, so a deep one stays bigger on screen
         const f = 70 / m.base;
         m.bw *= f; m.bh *= f; m.stalk *= f; m.vx *= f;
         m.pxDist = 70;
@@ -279,10 +272,8 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
       });
     },
     setDensity() {},
-    /* Starts a pass on the next update, from off screen or (for tuning) in view */
     summon(inView = false, deep = null) { summoned = true; centered = inView; forceDeep = deep; },
     peek() { api.summon(true); },
-    /* At most one at a time, rolled every 5 s while the view is inside its band */
     update(dt, camera, frame) {
       time += dt;
       if (staged.length) {
@@ -290,13 +281,13 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
         let prev = -Infinity;
         for (const { m, k } of staged) {
           const ang = (k / n) * Math.PI * 2 + Math.PI / 2;
-          // Each card a little farther than the last, since the bodies write depth, and none on a murk slab
+          // Each a little farther than the last, since the bodies write depth
           m.dist = prev = clearOfMurk(Math.max(stageRing.dist + k * 2, prev + 2), 1);
           const halfH = tanHalf * m.dist * (n > 1 ? 1 : 0);
           m.dir = stageRing.dir;
           m.alpha = 1;
           m.y0 = c.y + Math.sin(ang) * halfH * 0.45;
-          // The body runs about 0.8 widths back of x and the lure about 0.85 ahead, so x is the animal's middle
+          // The body runs ~0.8 widths behind x and the lure ~0.85 ahead, so x is the middle
           m.x = c.x + Math.cos(ang) * halfH * camera.aspect * 0.55;
           place(units[k], m, m.y0 + Math.sin(time * 0.3 + m.bob) * pxAt(50, m.pxDist) * varyJS(U, 'size', m.seed), camera, k + 1);
         }

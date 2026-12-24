@@ -1,5 +1,3 @@
-/* TSL material for instanced 3D asteroids (5 vertex buffers). */
-
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import {
@@ -21,7 +19,7 @@ const rotateAxis = (v, axis, angle) => {
   return v.mul(c).add(cross(axis, v).mul(s)).add(axis.mul(dot(axis, v)).mul(sub(float(1.0), c)));
 };
 
-// Per-archetype values must stay uniforms: a baked-in constant would give every archetype a separate pipeline.
+// Per-archetype values must stay uniforms: a constant gives every archetype a separate pipeline
 export function createRockMaterial({
   lightmap,
   gritTexture,
@@ -88,7 +86,7 @@ export function createRockMaterial({
     const across = normalize(cross(mainAxis, refAxis)).toVar();
 
     const speed = add(float(0.7), mul(float(0.6), fract(tint.mul(float(7.919)))));
-    // Matches flipAnimDir() continuity formula (-2 × rotationTime - oldOffset).
+    // flipAnimDir() in asteroids.js offsets against this formula
     const spinPhase = uRockTime.add(timeOffset).mul(uSpinRate).mul(speed).mul(animDir).toVar();
 
     const scaled = positionLocal.xyz.mul(rockScale).toVar();
@@ -146,7 +144,6 @@ export function createRockMaterial({
     const coreKey = normalize(worldCenter.negate().add(vec3(0.0, 45.0, 0.0)));
     const worldView = normalize(cameraPosition.sub(worldPos)).toVar();
 
-    // Rotate light and view into rock space for shadow marches and triplanar slopes.
     const invGal = (v) => vec3(v.x.mul(cosA).add(v.z.mul(sinA)), v.y, v.x.negate().mul(sinA).add(v.z.mul(cosA)));
     const toRockSpace = (v) => toRockSpaceBase(invGal(v));
 
@@ -182,7 +179,6 @@ export function createRockMaterial({
     vTintColor.assign(mix(baseTint.mul(float(0.4)), illum.add(baseTint.mul(float(0.15))), smoothstep(float(0.02), float(0.15), illumBright)));
     vRimColor.assign(illum.mul(float(0.25)).add(baseTint.mul(float(0.12))));
 
-    // Vertex output stays mesh-local so TSL emits standard MVP transform.
     return vec3(rotX, p4.y, rotZ).add(worldCenter);
   })();
 
@@ -204,7 +200,7 @@ export function createRockMaterial({
     const signY = select(out.y.greaterThanEqual(float(0.0)), float(1.0), float(-1.0));
     const signZ = select(out.z.greaterThanEqual(float(0.0)), float(1.0), float(-1.0));
 
-    // Explicit .level(lod) keeps taps valid in non-uniform control flow under WGSL/Naga.
+    // An explicit .level(), since WGSL rejects implicit derivatives in non-uniform control flow
     const sampleTriplanar = (freq, cRot, sRot, uvOff, lod) => {
       const rot2 = (uv) => vec2(
         uv.x.mul(cRot).sub(uv.y.mul(sRot)),
@@ -298,7 +294,6 @@ export function createRockMaterial({
     const fillN = clamp(dot(n, counterDir), float(0.0), float(1.0)).mul(float(0.095)).mul(ao);
     const floorAmt = mix(float(0.025), float(0.085), ao).mul(wrapDiff).add(fillN);
     const lit = smoothstep(float(0.03), float(0.76), dot(n, lightDir)).mul(float(1.0).sub(shadow.mul(float(0.92)))).mul(mix(float(0.42), float(1.0), ao));
-    // View-facing fill, scaled by AO, keeps crater interiors legible.
     const bounce = ndotV.mul(float(0.048)).mul(ao);
     const ridgeLit = ridgeBase.mul(mix(float(0.22), float(1.35), lit));
     const shade = mix(floorAmt, float(1.36), lit).add(bounce).mul(mix(float(0.20), float(1.0), ao)).mul(microAO).add(ridgeLit);

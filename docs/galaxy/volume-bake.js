@@ -106,7 +106,6 @@ function dataToTexture(data, res) {
   return texture;
 }
 
-/* Bake seeded 3D FBM noise, checking IndexedDB cache first */
 export async function bakeVolumeTexture(opts = {}) {
   const seed       = opts.seed ?? VOLUME_SEED;
   const res        = opts.resolution ?? RESOLUTION;

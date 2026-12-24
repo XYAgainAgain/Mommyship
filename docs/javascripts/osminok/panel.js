@@ -122,15 +122,14 @@ export function createPanel(api) {
       toggle = panel = null;
       document.getElementById('osm-dev-style')?.remove();
     },
-    /* Instant navigation can drop body children; the engine's observer calls this */
+    /* Instant navigation can drop body children */
     reattach() {
       if (toggle && !toggle.isConnected) document.body.append(toggle);
       if (panel && !panel.isConnected) document.body.append(panel);
     },
-    /* True from mount() to unmount(), even while instant navigation has the toggle detached */
+    /* Stays true while instant navigation has the toggle detached */
     get mounted() { return !!toggle; },
     render,
-    /* Redraws an open panel, so its controls show values the engine set by itself */
     refresh() { if (panel && !panel.hidden) render(); },
   };
 }

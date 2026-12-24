@@ -19,9 +19,7 @@ import { createRain, RAIN_KNOBS } from './rain.js';
 import { createSpray, createSeaSpray, createPlunge } from './spray.js';
 import { createBeacon, BEACON_ISLANDS, BEACON_KNOBS } from './island.js';
 
-/* Density per engine tier (quality.js names); 'desktop' and 'phone' alias high and low. `channels` and `lights`
-   size the strike pools, `cols` × `rows` the sea mesh, `foam` the foam memory's side, `pocks` the rain-pock layers,
-   and `plain` drops the towers; CLOUD_TIERS sizes the cloud march. */
+/* By quality.js tier name: `channels` and `lights` size the strike pools, `foam` the foam memory's side in texels */
 export const SKY_TIERS = {
   high: { curtains: [3, 72], noise: 256, rain: 7000, splash: 700, spray: 2600, seaSpray: 3200, plunge: 1800, channels: 5, lights: 6, cols: 256, rows: 384, trains: 8, foam: 384, pocks: 2 },
   medium: { curtains: [2, 56], noise: 256, rain: 4500, splash: 520, spray: 1600, seaSpray: 2200, plunge: 1300, channels: 4, lights: 4, cols: 192, rows: 288, trains: 8, foam: 320, pocks: 2 },
@@ -37,29 +35,28 @@ export const SKY_DEFAULTS = {
   silver: 1.15, godRays: 1.69, fft: true, chopSize: 1.4, chopSharp: 0.5, foamFade: 0.5, bend: 28,
 };
 
-/* [lo, hi] of each value the storm intensity drives, reached at the intensity's own min and max. `storm` is that
-   range, which the intensity wanders; `window` follows the wave slope over the camera instead. */
+/* [lo, hi] over the storm intensity's range, which is `storm`; `window` follows the wave slope instead */
 export const SKY_DRIVE = {
   storm: [0.8, 1], wind: [45, 100], rate: [100, 1000], boltRate: [60, 300], rain: [0.6, 1], stormLight: [0.25, 0.5],
   height: [50, 80], period: [10, 18], window: [0, 1], foamBias: [0.86, 0.96],
   seaFoam: [0.35, 1], foamLife: [6, 18], spindrift: [0.9, 1.5],
 };
 const G = 9.81;
-// Kit values the live skies take over, kept from before the first one: a tier change builds the new sky first
+// Kit values from before the first live sky; a tier change overlaps two
 const held = { skies: 0, surge: [0, 0], handoff: 0, level: 0.3, bubbles: [1, 1, 0, 100] };
-// Near-surface bubble thinning while a sky lives: (top band share, share below, swell kick, band m)
+// In BUBBLE_KEYS order; the band is in m
 const BUBBLE_THIN = [0.12, 0.06, 0.8, 100];
 const BUBBLE_KEYS = ['top', 'deep', 'kick', 'band'];
-// The intensity's wander as (amplitude, period s, seeded phase multiple) sines around 0.5
+// (amplitude, period s, seeded phase multiple)
 const WANDER = [[0.25, 53, 1], [0.15, 89, 2.3], [0.1, 31, 4.1]];
 const wanderAt = (t, q) => WANDER.reduce((w, [a, T, m]) => w + a * Math.sin((TAU_JS * t) / T + m * q), 0.5);
 /* ∫ wanderAt dt */
 const wanderSum = (t, q) => WANDER.reduce((w, [a, T, m]) => w - ((a * T) / TAU_JS) * Math.cos((TAU_JS * t) / T + m * q), 0.5 * t);
 
 const AURORA_ODDS = 0.3;
-const CEILING_MAX = 170; // m; below this the underside is lost in haze
-const CEILING_FADE = 50; // m over which it fades out before then
-const PHASE_MARGIN = 1.5; // m past 0 m before the air-sea phase may change, so a view parked at 0 m can't flip it
+const CEILING_MAX = 170; // m deep
+const CEILING_FADE = 50; // m
+const PHASE_MARGIN = 1.5; // m, so a view parked at 0 m can't flip the air-sea phase
 const softCap = (x, cap) => cap * (1 - Math.exp(-x / cap));
 const BASE_TINT = swatch(0xd4e6ff);
 const TAU_JS = Math.PI * 2;
@@ -68,8 +65,7 @@ const DRIFT_WRAP = 20000; // m
 
 const uni = (x) => ({ get: () => x.value, set: (v) => { x.value = v; } });
 const prop = (o, k) => ({ get: () => o[k], set: (v) => { o[k] = v; } });
-/* Insertion order is setKnobs' order: `cover` pins the cover, then `wander` may free it again, and `pins` comes
-   last. A driven knob that is not pinned stays out of knobValues. */
+/* Knobs apply in insertion order: `wander` after `cover`, which pins the cover, and `pins` last */
 const knobApi = (knobs) => ({
   knob: (key) => knobs[key],
   knobValues: () => Object.fromEntries(Object.entries(knobs).filter(([, a]) => !a.skip?.()).map(([k, a]) => [k, a.get()])),
@@ -78,11 +74,10 @@ const knobApi = (knobs) => ({
   },
 });
 
-/* A value that follows a 0–1 signal from lo to hi until its knob is set, which pins it */
+/* Follows a 0–1 signal from lo to hi until its knob is set, which pins it */
 function driver([lo, hi], apply) {
   const d = { lo, hi, pinned: false, value: lo };
   d.knob = { get: () => d.value, set: (v) => { d.pinned = true; d.value = v; apply(v, true); }, skip: () => !d.pinned };
-  // Moving an end hands the value back to its signal
   const end = (k) => ({ get: () => d[k], set: (v) => { d[k] = v; d.pinned = false; } });
   d.loKnob = end('lo');
   d.hiKnob = end('hi');
@@ -94,21 +89,19 @@ function driver([lo, hi], apply) {
   return d;
 }
 
-/* Writes a slow uniform only past `eps`, since each changed uniform is a GPU upload in every material reading it */
+/* Skips changes under `eps`: each one is a GPU upload in every material reading the uniform */
 const coarse = (x, eps) => (v, exact) => { if (exact || Math.abs(v - x.value) >= eps) x.value = v; };
 
 const driverKnobs = (drive) => Object.fromEntries(Object.entries(drive).flatMap(([k, d]) => [[k, d.knob], [`${k}Lo`, d.loKnob], [`${k}Hi`, d.hiKnob]]));
-/* The pinned drivers' keys; setting it pins exactly those, so a saved set restores both values and pins */
 const pinsKnob = (drive) => ({
   get: () => Object.keys(drive).filter((k) => drive[k].pinned),
   set: (keys) => { for (const [k, d] of Object.entries(drive)) d.pinned = keys.includes(k); },
 });
 
-/* Panel rows as [key, label, min, max, step] for sky.knob(key), shared by the sky lab and the dive's dev panel.
-   `wander`, `flashes`, `flashLimit`, `fft`, `foamView`, `aurora` ('auto' | 'on' | 'off'), and `pins` are knobs with no row. */
 const driven = (key, label, min, max, step) => [
   [key, label, min, max, step], [`${key}Lo`, `${label}, low`, min, max, step], [`${key}Hi`, `${label}, high`, min, max, step],
 ];
+/* [key, label, min, max, step] rows for sky.knob(key); not every knob has one */
 export const SKY_KNOBS = [
   {
     title: 'Storm',
@@ -187,8 +180,7 @@ export const SKY_KNOBS = [
   ...BEACON_KNOBS,
 ];
 
-/* The storm's light with nothing drawn: the lightning schedule, SKYLIGHT, and WATER.surface = WATER.base × the
-   light. createSky runs one; a lab with no sky can run one alone, so its flashes match the dive's exactly. */
+/* The storm's light with nothing drawn, so a lab with no sky can match the dive; writes SKYLIGHT and WATER.surface */
 export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights = 6, flashes = true, flashLimit = true } = {}) {
   const u = createSkyUniforms(channels + lights);
   for (const k of ['storm', 'wind', 'cover', 'rain', 'hazeStrength', 'hazeStart']) u[k].value = SKY_DEFAULTS[k];
@@ -198,18 +190,17 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
     seed,
     time: 0,
     steps: 0,
-    aurora: SKY_DEFAULTS.aurora, // 'auto' follows the seed; 'on' | 'off'
-    // While `coverWander` is on, the cover drifts between these over minutes and the gaps open and close
+    aurora: SKY_DEFAULTS.aurora, // 'on' | 'off' | 'auto', which follows the seed
     coverWander: SKY_DEFAULTS.coverWander,
     coverMin: SKY_DEFAULTS.coverMin,
     coverMax: SKY_DEFAULTS.coverMax,
     auroraSeeded: hash(seed, 7, 77) < AURORA_ODDS,
     flashes,
-    hold: false, // pins SKYLIGHT.flash on, for tuning what the strikes light
-    stormLight: SKY_DEFAULTS.stormLight, // daylight that reaches the sea, before the storm and cover take theirs
+    hold: false, // pins SKYLIGHT.flash on
+    stormLight: SKY_DEFAULTS.stormLight, // daylight, before the storm and cover dim it
     rate: SKY_DEFAULTS.rate,
     boltRate: SKY_DEFAULTS.boltRate,
-    level: 1, // 0–1, where the intensity sits in its range
+    level: 1,
     strike: null,
     cloudSum: 0,
     lit: { bolts: 0, all: 0 },
@@ -225,7 +216,6 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
   };
   const drive = state.drive;
   const boltCurve = { key: '', n: 0, phase: () => 0 };
-  // Per pool slot, the first `channels` of them drawn as bolts: the storm's entry, its world x, and its sea glow
   const placed = Array.from({ length: channels + lights }, () => ({ e: null, x: 0, sea: 0 }));
   const mixed = new THREE.Color(), slotColor = new THREE.Color();
   const entries = Array(channels + lights).fill(null);
@@ -242,7 +232,6 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
     state.time += dt;
     const t = state.time;
     if (state.coverWander) {
-      // Two slow beats with seeded phases, so the cover never settles into one rhythm
       const p = TAU_JS * hash(state.seed, 11, 111);
       const w = 0.5 + 0.3 * Math.sin((TAU_JS * t) / 170 + p) + 0.2 * Math.sin((TAU_JS * t) / 290 + 2.7 * p);
       writeCover(state.coverMin + (state.coverMax - state.coverMin) * w);
@@ -254,13 +243,11 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
     for (const k of ['wind', 'rate', 'boltRate', 'rain', 'spindrift', 'stormLight']) drive[k].follow(state.level);
 
     const wantAurora = state.aurora === 'on' || (state.aurora === 'auto' && state.auroraSeeded) ? 1 : 0;
-    // Fades over a few seconds; snaps on the first step and on a frozen clock, and lands exactly
     const eased = u.aurora.value + (wantAurora - u.aurora.value) * (1 - Math.exp(-0.6 * Math.max(dt, 0)));
     u.aurora.value = state.steps === 0 || dt === 0 || Math.abs(wantAurora - eased) < AURORA_MIN ? wantAurora : eased;
     state.steps++;
 
-    // The schedules run on fixed slot grids, since a rate change renumbers the slots. Flashes thin by hash; bolts
-    // keep the slots where a count curve, a pure function of time, crosses a whole number, so they stay evenly spaced.
+    // The slot grids stay fixed, since a rate change renumbers them: flashes thin by hash, bolts by a running count
     const ceil = (d) => Math.max(d.lo, d.hi, d.value);
     const B = drive.boltRate, S = drive.storm;
     const follows = !B.pinned && !S.pinned && S.hi - S.lo > 1e-6;
@@ -313,7 +300,6 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
       if (glow > 0.01) lit++;
     });
     if (seaBest === 0) u.seaHit.value.w = 0;
-    // The lit strikes' colors weighted by their light, max channel 1; white when none is lit
     const peak = Math.max(mixed.r, mixed.g, mixed.b);
     if (peak > 1e-4) mixed.multiplyScalar(1 / peak);
     else mixed.setRGB(1, 1, 1);
@@ -326,13 +312,11 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
     state.lit.bolts = bolting;
     state.lit.all = lit;
 
-    // SKYLIGHT is the one source for light from above, and the water's surface light follows it
     const dim = Math.min(1, state.stormLight * (1 - 0.8 * u.storm.value * (0.4 + 0.6 * u.cover.value)));
     writeStormLight(dim);
     writeLevel(dim);
     SKYLIGHT.flash.value = state.hold ? HOLD_FLASH : 2 * u.flash.value;
     SKYLIGHT.flashX.value = state.hold ? camX : best ? u.strike.value.x : 0;
-    // Through the cover's gaps and toward grey, so the shafts below carry only a tint of the curtains' color
     const sa = SKYLIGHT.aurora.value.copy(u.auroraLow.value).lerp(u.auroraHigh.value, 0.4);
     const grey = (sa.r + sa.g + sa.b) / 3;
     sa.lerp(slotColor.setRGB(grey, grey, grey), 0.35).multiplyScalar(0.08 * u.aurora.value * (0.3 + 0.7 * (1 - u.cover.value)));
@@ -363,9 +347,8 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
       state.auroraSeeded = hash(s, 7, 77) < AURORA_ODDS;
       storm.reseed(s);
     },
-    /* `age` (s) starts the strike partway through, for still captures; `target` (world m) ends a bolt mid-air */
+    /* `age` (s) starts the strike partway through; `target` (world m) ends a bolt mid-air */
     strikeNow: (ground = true, age = 0, target = null) => storm.force(state.time - age, ground, target),
-    /* Hands the kit back its undimmed surface light and a dark sky; `level` defaults to the one found at creation */
     restore(level = levelWas) {
       WATER.surface.value.copy(WATER.base.value);
       SKYLIGHT.level.value = level;
@@ -377,8 +360,7 @@ export function createSkyLight({ seed = SKY_DEFAULTS.seed, channels = 5, lights 
   };
 }
 
-/* The 0 m set piece: megastorm, heaving surface, and the silvery underside for the first ~100 m. `background`
-   replaces scene.backgroundNode; `underwater(depth)` (a vec4 for a depth node ≥ 0) paints it under the wave line. */
+/* `background` replaces scene.backgroundNode; `underwater(depth)` returns its vec4 under the wave line, for a depth node ≥ 0 */
 export function createSky({
   seed = SKY_DEFAULTS.seed, quality = 'high', lightBuffer = null, flashes = true, flashLimit = true, underwater = null, prelude: withPrelude = false,
 } = {}) {
@@ -399,7 +381,6 @@ export function createSky({
   group.name = 'osminok-sky';
   const lightGroup = new THREE.Group();
   lightGroup.name = 'osminok-sky-lights';
-  // Caustics light things in a separate target, so the murk and the water never read them
   const causticGroup = new THREE.Group();
   causticGroup.name = 'osminok-sky-caustics-group';
 
@@ -412,7 +393,6 @@ export function createSky({
   const water = createWaterQuad(u, waves, noise, { channels: C });
   const caustics = createCausticQuad(u, waves, { rich: !tier.plain });
   const bolts = createBolts(u, waves, C);
-  // The island buries the lamp under the sea as drawn, bent and filtered, which can stand far off the cut's height
   const surfaceAt = (x, z) => waves.surfaceAt(x, z, (len) => sea.keepAt(len, -z));
   const beacon = createBeacon(u, waves, seed, { surfaceAt, keepAt: (len, d) => sea.keepAt(len, d), perPixel: !tier.plain });
   const rain = createRain(u, waves, { count: tier.rain, splashes: tier.splash, seed, beacon: beacon.beam });
@@ -421,7 +401,7 @@ export function createSky({
   const plunge = createPlunge(u, waves, { count: tier.plunge, seed, lightBuffer });
   group.add(sea.mesh, far, water, bolts.mesh, rain.mesh, rain.splashMesh, spray.mesh, seaSpray.mesh, plunge.mesh, beacon.group);
   const prelude = withPrelude ? createPreludeQuad(u, { ribbons: !curtains }) : null;
-  // The caller parents it: drawn last over the scene, or alone while the scene's pipelines still compile
+  // Parented by the caller, so it can draw alone while the scene compiles
   const preludeGroup = new THREE.Group();
   preludeGroup.name = 'osminok-sky-prelude-group';
   if (prelude) preludeGroup.add(prelude);
@@ -438,18 +418,17 @@ export function createSky({
     tier: tierName,
     lastDepth: null,
     skyOnScreen: true,
-    // False once the view is past everything the sky draws, so the line buffer stops
-    near: true,
-    phase: null, // 'air' or 'sea'; the engine plays the plunge and surfacing on each change
+    near: true, // false once the view is past everything the sky draws
+    phase: null, // 'air' | 'sea'; engine.js plays a splash on each change
     plungeAt: -Infinity,
-    camY: 0, // world m, last frame
-    auroraRate: 1, // the aurora clock's and fold drift's speed against real time
+    camY: 0, // world m
+    auroraRate: 1, // × real time
     island: BEACON_ISLANDS[Math.floor(hash(seed, 3, 33) * BEACON_ISLANDS.length)],
   });
 
   const background = createBackground(u, waves, underwater);
   const drift = new Float64Array(8);
-  let auroraTime = 0; // s, wrapping every PERIOD
+  let auroraTime = 0; // s
   const foamDrift = [0, 0, 0, 0];
   const W = waves.uniforms;
   for (const k of ['silver', 'godRays']) u[k].value = SKY_DEFAULTS[k];
@@ -462,7 +441,7 @@ export function createSky({
   drive.seaFoam = driver(SKY_DRIVE.seaFoam, coarse(u.seaFoam, 0.004));
   drive.foamLife = driver(SKY_DRIVE.foamLife, coarse(u.foamLife, 0.05));
   W.bend.value = SKY_DEFAULTS.bend;
-  // The FFT chop, built by fitChop on the first WebGPU render or compile while `state.fft` is on; WebGL2 keeps the analytic sea
+  // Built by fitChop on WebGPU only; WebGL2 keeps the analytic sea
   let chop = null;
   Object.assign(state, { seaClock: 0, fft: SKY_DEFAULTS.fft, chopSize: SKY_DEFAULTS.chopSize, chopSharp: SKY_DEFAULTS.chopSharp, foamFade: SKY_DEFAULTS.foamFade, foamBias: 1 });
   if (held.skies++ === 0) {
@@ -472,8 +451,7 @@ export function createSky({
     });
     BUBBLE_KEYS.forEach((k, i) => { BUBBLES[k].value = BUBBLE_THIN[i]; });
   }
-  // The kit's surge runs at the period range's middle as a deep-water swell, set only when that range moves:
-  // a live retune would jump its phase
+  // Set only when the period range moves, since a retune jumps the surge's phase
   let surgeT = 0;
   const surgeTie = () => {
     const T = (drive.period.lo + drive.period.hi) / 2;
@@ -483,12 +461,11 @@ export function createSky({
     CURRENT.surgeLen.value = (G * T * T) / TAU_JS;
     W.lengthPeriod.value = T;
   };
-  // The sky's slanted rays own the water down to RAYS_TO, and the water's shafts take over below
   SHAFTS.handoff.value = RAYS_TO;
 
   let writeAmp = null;
   function syncChop() {
-    // Far above the spectrum's peak, wind enters only through JONSWAP's α ∝ U^0.44 at a fixed fetch
+    // JONSWAP's α ∝ U^0.44 at a fixed fetch
     const c = chop.uniforms;
     writeAmp((state.chopSize / 100) * W.height.value * (u.wind.value / 72.5) ** 0.44);
     c.lambda.value = state.chopSharp;
@@ -496,7 +473,6 @@ export function createSky({
     c.decay.value = state.foamFade;
   }
 
-  /* Reseeds the storm, clouds, beacon, and aurora; rain and spray keep their layout */
   function setSeed(s) {
     const fresh = bakeCloudNoise(s, tier.noise);
     noise.image.data.set(fresh.image.data);
@@ -516,12 +492,10 @@ export function createSky({
     sea.mesh.material.needsUpdate = true;
   }
 
-  /* Everything that moves on the CPU clock */
   function advance(dt) {
     surgeTie();
-    // A rogue crossing the view slows the sea toward paceRogue, so it lingers
     const near = waves.rogueNear((uViewM.value * uAspect.value) / 2, uTextDist.value);
-    // A backward setTime gives dt < 0, and exp() of it blows the pace up past where waves.js can place a rogue
+    // Clamped: setTime can run dt backward, and exp() of that blows the pace up
     state.sidechain += (near - state.sidechain) * (1 - Math.exp(-Math.max(dt, 0) / 1.2));
     W.pace.value = state.pace + (Math.min(state.paceRogue, state.pace) - state.pace) * state.sidechain;
     waves.step(dt);
@@ -532,7 +506,7 @@ export function createSky({
     drift[0] = (drift[0] + (wind * 0.55 * dt) / 4200) % 1;
     drift[6] = (drift[6] + (wind * 0.12 * dt) / 55) % 1;
     drift[7] = (drift[7] + wind * 0.15 * 0.031 * dt) % 1;
-    // Curtains race when the storm and cover are up and idle when they ease; 1 is the folds' 3 tiles per 64 s
+    // 1 is 3 fold tiles per 64 s
     const race = 0.25 + 2.25 * (u.storm.value * u.cover.value) ** 2;
     const at = dt * state.auroraRate;
     drift[1] = (drift[1] + (race * 192 * at) / PERIOD) % 64;
@@ -541,7 +515,7 @@ export function createSky({
     u.auroraCycle.value = auroraTime / PERIOD;
     u.driftA.value.set(drift[0], drift[1], drift[2], 0);
     u.driftB.value.set(0, 0, drift[6], drift[7]);
-    // Unwrapped until DRIFT_WRAP, where the rare jump hides in the churn
+    // The wrap is a visible but rare jump
     for (const [i, rate] of [[0, 0.09], [1, 0.25], [2, 0.03]]) foamDrift[i] = (foamDrift[i] + wind * rate * dt) % DRIFT_WRAP;
     foamDrift[3] = (foamDrift[3] + 0.05 * dt) % DRIFT_WRAP;
     u.driftC.value.fromArray(foamDrift);
@@ -553,14 +527,12 @@ export function createSky({
     plunge.start(state.time, state.camY);
   }
 
-  /* dt drives all motion; the engine's third argument (frame) is accepted and unused */
   function update(dt, camera) {
-    // The drivers move first, so the waves configure on this frame's height and period
+    // Before advance(), so the waves configure on this frame's height and period
     light.step(dt, camera.position.x);
     for (const k of ['height', 'period', 'foamBias', 'seaFoam', 'foamLife']) drive[k].follow(state.level);
     if (chop) syncChop();
     advance(dt);
-    // The window swings with the slope of the cut straight over the camera, eased past the chop's flicker
     const slope = (waves.heightAt(camera.position.x + 1, -uTextDist.value) - waves.heightAt(camera.position.x - 1, -uTextDist.value)) / 2;
     state.tilt += (Math.min(1, Math.max(0, 0.5 + 1.6 * slope)) - state.tilt) * (1 - Math.exp(-Math.max(dt, 0) / 0.3));
     drive.window.follow(state.tilt);
@@ -584,7 +556,6 @@ export function createSky({
       bolts.flush();
     }
 
-    // The underside fades in from one wave height above 0 m to one below it, so nothing jumps at the crossing
     const sink = Math.min(1, Math.max(0, (depth + reach) / (2 * Math.max(reach, 0.5))));
     u.ceiling.value = Math.min(1, Math.max(0, (CEILING_MAX - depth) / CEILING_FADE)) * sink * sink * (3 - 2 * sink);
     placeBand(far, FAR, top, Math.max(-reach - 1, bottom), camY, viewM, aspect, D);
@@ -608,13 +579,12 @@ export function createSky({
     seaSpray.mesh.visible = state.skyOnScreen;
     beacon.update(t, camY, viewM, aspect, D);
 
-    // Sea once the view is wet below 0 m, air once it is dry above it, so a crest washing over the view above 0 m
-    // never spends the plunge. Past the crests' reach the phase follows depth alone, which no scroll speed can skip.
+    // A crest washing over a view above 0 m must not spend the plunge; past the crests' reach, depth alone decides
     const rel = depth + waves.heightAt(0, -D);
     const zone = reach + 3;
     const toSea = depth > zone || (rel >= 0 && depth >= PHASE_MARGIN);
     const toAir = depth < -zone || (rel < 0 && depth <= -PHASE_MARGIN);
-    // A sky built at depth, as a tier change there does, starts at sea with no splash
+    // A sky built at depth starts at sea with no splash
     if (state.phase === null) state.phase = toSea || (rel >= 0 && depth >= 0) ? 'sea' : 'air';
     else if (state.phase === 'air' && toSea) { state.phase = 'sea'; triggerPlunge(); }
     else if (state.phase === 'sea' && toAir) state.phase = 'air';
@@ -678,7 +648,6 @@ export function createSky({
     chop = null;
     curtains?.dispose(curtainsPrelude);
     preludeGroup.removeFromParent();
-    // Any other live sky writes the kit's light every frame, so only the last one hands it back
     if (--held.skies === 0) {
       light.restore(held.level);
       [CURRENT.surgeHz.value, CURRENT.surgeLen.value] = held.surge;
@@ -694,31 +663,30 @@ export function createSky({
     uniforms: u,
     waves: waves.uniforms,
     background,
-    /* Black with the stars and aurora over everything else, when built with `prelude: true`; the engine sets its uniforms */
+    /* null unless built with `prelude: true`; the engine sets its uniforms */
     prelude,
     preludeGroup,
-    /* `(dir) => vec3` behind the clouds and aurora, for a ray scaled so z is −1; set null for the storm glow */
+    /* `(dir) => vec3` for a ray scaled so z is −1; null restores the storm glow */
     get backdrop() { return backdropFn; },
     set backdrop(fn) { setBackdrop(fn); },
     state,
     storm,
     heightAt: waves.heightAt,
-    /* Height (m) of the sea as drawn at world (x, z), bent and filtered; heightAt is the cut line's */
+    /* The sea as drawn, bent and filtered (m); heightAt is the cut line's */
     surfaceAt,
-    /* The cross band's live strength (0–1.2) and heading (rad off +x) */
+    /* 0–1.2, and rad off +x */
     get cross() { return { strength: waves.cross.strength, heading: waves.cross.heading }; },
     setSeed,
     ...knobApi(knobs),
     strikeNow: light.strikeNow,
     aimAt: (fn) => storm.aimAt(fn),
     plunge: triggerPlunge,
-    /* Jumps the clock, waves and clouds included; for still captures and rebuilds. Foam from the old time goes. */
     setTime: (t) => {
       advance(t - state.time);
       state.time = t;
       sea.memory.clear();
     },
-    /* Everything that drifts on the CPU, so a rebuilt sky carries on where the old one stood; set it after setTime */
+    /* CPU drift for a rebuilt sky to carry on from; set it after setTime */
     get motion() {
       return { waves: waves.motion, seaClock: state.seaClock, drift: Array.from(drift), foam: [...foamDrift], clouds: clouds.motion, rain: rain.blown, auroraTime };
     },
@@ -737,7 +705,7 @@ export function createSky({
       rain.blown = m.rain;
     },
     update,
-    /* Draws the cut line and the clouds into their buffers; once a frame after update() and before the light buffer */
+    /* Once a frame, after update() and before the light buffer */
     render(renderer) {
       if (state.near) waves.line.render(renderer);
       if (state.skyOnScreen) clouds.render(renderer);
@@ -745,7 +713,6 @@ export function createSky({
       if (chop && sea.mesh.visible) chop.run(renderer);
       if (sea.mesh.visible) sea.renderFoam(renderer);
     },
-    /* Builds the line, cloud, and chop pipelines at any depth, drawing and dispatching nothing */
     compile(renderer) {
       fitChop(renderer);
       return Promise.all([waves.line.compile(renderer), clouds.compile(renderer), chop?.compile(renderer), sea.compile(renderer)]);

@@ -3,11 +3,10 @@ import { Fn, vec3, vec4, ivec2, uniform, renderGroup, screenUV, textureLoad, flo
 import { uTextDist } from '../core/index.js';
 import { textX, compileQuad } from './common.js';
 
-const SPAN = 512; // m of height the 16-bit packing covers, centered on 0 m: past the tallest rogue at Hs 90
+const SPAN = 512; // m of height packed, centered on 0 m: past the tallest rogue at Hs 90
 const MAX_WIDTH = 4096;
 
-/* The cut solved once per screen column a frame, so masked materials read two texels and skip the per-pixel
-   Gerstner solve. RGBA8 renders on every backend: height in R and G (16 bits), dx/dx0 ÷ 2 in B. */
+/* Solves the cut once per screen column; packed into RGBA8, which every backend renders: height in R and G, dx/dx0 ÷ 2 in B */
 export function createLine(waves) {
   const target = new THREE.RenderTarget(1, 1, { type: THREE.UnsignedByteType, depthBuffer: false });
   const pxSize = new THREE.Vector2();
@@ -24,7 +23,7 @@ export function createLine(waves) {
   const quad = new THREE.QuadMesh(material);
 
   const decode = (t) => vec3(t.r.mul(255 * 256).add(t.g.mul(255)).div(65535).sub(0.5).mul(SPAN), t.b.mul(2), 0);
-  /* (height m, dx/dx0, 0) of the cut under this pixel's column */
+  /* (height m, dx/dx0, 0) at this pixel's column */
   const at = () => {
     const f = clamp(screenUV.x.mul(width).sub(0.5), float(0), width.sub(1));
     const i0 = floor(f);

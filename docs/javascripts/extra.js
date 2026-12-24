@@ -1,5 +1,4 @@
-// Mark the TOC section being read. Zensical's scroll-spy flags it as the last passed link (--active),
-// but also dims it with --passed, so we add our own class that the dim rule skips
+// Zensical's scroll-spy marks the section being read --passed too, so this class exempts it from the dimming
 function updateCurrentTocItem() {
   var toc = document.querySelector(".md-sidebar--secondary .md-nav");
   if (!toc) return;
@@ -33,7 +32,6 @@ function getTextScale() {
   return TEXT_SCALE_DEFAULT;
 }
 
-/* Preserves scroll position across the font-size reflow */
 function setTextScale(scale) {
   var header = document.querySelector(".md-header");
   var headerH = header ? header.offsetHeight : 0;
@@ -61,7 +59,6 @@ function adjustTextScale(action) {
   setTextScale(current);
 }
 
-/* Bind once — header persists across instant navigation */
 var textSizeRockerBound = false;
 
 function bindTextSizeRocker() {
@@ -129,12 +126,10 @@ function followPageLink(direction) {
   var link = document.querySelector('link[rel="' + rel + '"]');
   if (!link) return;
   var href = link.getAttribute("href");
-  /* Going backward: land on last heading instead of top */
   if (direction === -1) href += "#__nav-bottom";
   window.location.href = href;
 }
 
-/* On page load, handle #__nav-bottom by scrolling to the last heading */
 function handleNavBottom() {
   if (window.location.hash !== "#__nav-bottom") return;
   history.replaceState(null, "", window.location.pathname);
@@ -191,8 +186,7 @@ function bindKeyboardShortcuts() {
   });
 }
 
-/* Tooltips for notation the abbr extension can't match: [+]/[-] aren't word characters, and
-   credits and dice hug their number (100cr, 2d5), so its word boundaries never fire */
+/* The abbr extension needs word boundaries, which [+], 100cr, and 2d5 don't have */
 var NOTATION_SKIP = { CODE: 1, PRE: 1, SCRIPT: 1, STYLE: 1, ABBR: 1 };
 var NOTATION_RE = /\[\+\]|\[-\]|(?<=\d)[kmb]?cr\b|\d+d5\b/g;
 var NOTATION_TITLES = {
@@ -218,7 +212,7 @@ function wrapNotation() {
   var walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
     acceptNode: function(node) {
       if (NOTATION_SKIP[node.parentElement.tagName]) return NodeFilter.FILTER_REJECT;
-      /* A /g regex's test() resumes from lastIndex, which would skip matches in later nodes */
+      /* A /g regex's test() resumes from lastIndex */
       NOTATION_RE.lastIndex = 0;
       return NOTATION_RE.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     }
@@ -247,13 +241,12 @@ function wrapNotation() {
   });
 }
 
-/* Our CSS tooltips replace Zensical's below-cursor ones. Swapping in a clone sheds the hover
-   listener Zensical bound to the original, which would otherwise pop an empty tooltip */
+/* A clone sheds the hover listener Zensical binds, which pops an empty tooltip once title is gone */
 function unifyAbbrTooltips() {
   document.querySelectorAll(".md-typeset abbr[title]").forEach(function(abbr) {
     var clean = abbr.cloneNode(true);
     clean.setAttribute("data-title", abbr.getAttribute("title"));
-    /* The ::after tooltip is invisible to screen readers; this keeps the expansion announced */
+    /* Screen readers miss the ::after tooltip */
     clean.setAttribute("aria-description", abbr.getAttribute("title"));
     clean.removeAttribute("title");
     abbr.replaceWith(clean);
@@ -273,9 +266,7 @@ function applyQuickGuideWidth() {
   }
 }
 
-/* Markdown tables can't colspan, so the rulebook's title rows ("TRAVEL COSTS |  |  |") and
-   sub-header bands ("MINOR REPAIRS | ———— | ————") arrive as one labeled cell plus padding.
-   Merge each into a single full-width cell so the label centers over the whole table. */
+/* Markdown tables can't colspan, so title rows and ———— bands arrive as one labeled cell plus padding */
 function spanTableBands() {
   var FILLER = "————";
   var rows = document.querySelectorAll(".md-typeset table:not([class]) tr");
@@ -284,7 +275,7 @@ function spanTableBands() {
     if (cells.length < 2 || cells[0].hasAttribute("colspan")) continue;
     var label = cells[0].textContent.trim();
     if (!label) continue;
-    /* Body rows must carry the filler: a data row that happens to end in blanks is not a band */
+    /* A body row that ends in blanks is data, not a band */
     var blankOk = rows[i].parentElement.tagName === "THEAD";
     var isBand = true;
     for (var j = 1; j < cells.length; j++) {
@@ -298,8 +289,7 @@ function spanTableBands() {
   }
 }
 
-/* The Galacticity and text-size groups live in a popover tray off the header sparkle button.
-   Nodes are moved, not cloned, so their listeners and state come along. */
+/* Moved, not cloned, so listeners and state come along */
 var TRAY_GROUPS = [".galacticity-control", ".text-size-rocker", ".open-page-control"];
 
 function placeHeaderTray() {
@@ -311,16 +301,13 @@ function placeHeaderTray() {
   });
 }
 
-/* Light dismiss backstop: some mobile browsers only close auto popovers on a real click, so
-   any touch or scroll outside the tray closes it too */
+/* Some mobile browsers only light-dismiss a popover on a real click, not a touch or scroll */
 document.addEventListener("pointerdown", function(e) {
   var tray = document.getElementById("header-tray");
   if (!tray || !tray.matches(":popover-open")) return;
   if (e.target.closest("#header-tray, .header-tray__toggle")) return;
   tray.hidePopover();
 }, { passive: true });
-/* Center the tray under its button; CSS anchor positioning isn't in Firefox yet. Runs on
-   open and on resize so it tracks the button across breakpoints. */
 function positionHeaderTray() {
   var tray = document.getElementById("header-tray");
   var toggle = document.querySelector(".header-tray__toggle");
@@ -361,7 +348,6 @@ document$.subscribe(function() {
   bindCuckbloxGates();
 });
 
-/* CUCKBLOX's hidden doors: type its name anywhere, or hold the footer for 1.5 s on a touch screen */
 var cuckbloxTyped = "";
 var cuckbloxKeysBound = false;
 
@@ -376,7 +362,7 @@ function bindCuckbloxGates() {
     document.addEventListener("keydown", function(e) {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.matches("input, textarea, select, [contenteditable]")) return;
-      /* Shift and other named keys pass, so a capitalized CUCKBLOX still counts */
+      /* Named keys such as Shift don't break the word */
       if (e.key.length !== 1) return;
       cuckbloxTyped = /^[a-z]$/i.test(e.key) ? (cuckbloxTyped + e.key.toUpperCase()).slice(-8) : "";
       if (cuckbloxTyped === "CUCKBLOX") openCuckblox();
@@ -412,8 +398,7 @@ function bindCuckbloxGates() {
   });
 }
 
-/* pwa.js is a module and can land a beat after this classic script, so poll for its global;
-   the shared counter caps retries (~5 s total) if it never loads */
+/* pwa.js is a module, so its global can land after this classic script runs */
 var openPageTries = 0;
 
 function bindOpenPageSelect() {
@@ -431,7 +416,6 @@ function bindOpenPageSelect() {
   });
 }
 
-/* Footer credits: the pipe only belongs between the halves while they share a line */
 var footerSplitObserver = null;
 
 function bindFooterSplit() {
@@ -440,7 +424,7 @@ function bindFooterSplit() {
   credits._splitBound = true;
   var parts = credits.querySelectorAll(".footer-credits__part");
   if (parts.length < 2) return;
-  /* One observer for the session: instant navigation swaps in a new footer each page */
+  /* Instant navigation swaps in a new footer each page */
   if (footerSplitObserver) footerSplitObserver.disconnect();
   footerSplitObserver = new ResizeObserver(function() {
     credits.classList.toggle("footer-credits--split", parts[1].offsetTop > parts[0].offsetTop);
@@ -448,7 +432,6 @@ function bindFooterSplit() {
   footerSplitObserver.observe(credits);
 }
 
-/* Header title click → Galaxy Map (Mommyship pages only) */
 function bindMassholeNav() {
   if (document.querySelector('.osminok-ocean')) return;
   var topic = document.querySelector('.md-header__topic');
@@ -456,7 +439,7 @@ function bindMassholeNav() {
   topic.style.cursor = 'pointer';
   topic.addEventListener('click', function() {
     sessionStorage.setItem('mommyship-return-url', window.location.href);
-    /* Absolute path: __config.base goes stale under navigation.instant and 404s from nested pages */
+    /* Absolute: __config.base goes stale under navigation.instant and 404s from nested pages */
     window.location.href = '/galaxy.html';
   });
   topic._massholebound = true;

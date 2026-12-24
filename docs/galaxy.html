@@ -11,23 +11,18 @@
 </head>
 <body>
 
-  <!-- Loading overlay -->
   <div class="gx-loading" id="gx-loading">
     <div class="gx-loading-content">
       <svg class="gx-loading-spinner" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-        <!-- Orbit tracks -->
         <circle cx="50" cy="50" r="24" fill="none" stroke="#fffaff" stroke-opacity="0.08" stroke-width="0.5"/>
         <circle cx="50" cy="50" r="31" fill="none" stroke="#fffaff" stroke-opacity="0.06" stroke-width="0.5"/>
         <circle cx="50" cy="50" r="38" fill="none" stroke="#fffaff" stroke-opacity="0.05" stroke-width="0.5"/>
         <circle cx="50" cy="50" r="43" fill="none" stroke="#fffaff" stroke-opacity="0.04" stroke-width="0.5"/>
-        <!-- Progress arc on outermost orbit -->
         <circle class="gx-loading-progress" id="gx-loading-progress"
           cx="50" cy="50" r="43" fill="none"
           stroke="#41ead4" stroke-width="1.2" stroke-linecap="round"
           transform="rotate(-90 50 50)"/>
-        <!-- Central star -->
         <circle class="gx-loading-star" cx="50" cy="50" r="5" fill="#8332ac"/>
-        <!-- Orbiting bodies -->
         <circle class="gx-loading-orbit gx-orbit-1" cx="50" cy="26" r="3.5" fill="#F679E5"/>
         <circle class="gx-loading-orbit gx-orbit-2" cx="50" cy="19" r="2.5" fill="#41ead4"/>
         <circle class="gx-loading-orbit gx-orbit-3" cx="50" cy="12" r="2" fill="#fffaff" fill-opacity="0.7"/>
@@ -35,18 +30,17 @@
       </svg>
       <div class="gx-loading-text" id="gx-loading-text">Loading the galaxy engine...</div>
       <div class="gx-loading-hint" id="gx-loading-hint" hidden></div>
+      <a class="gx-btn gx-loading-exit" id="gx-loading-exit" hidden>Back to the 2D Map</a>
     </div>
   </div>
 
-  <!-- Boot monitor: each load stage stamps the overlay, so a hang names its stage on screen -->
   <script>
     window.gxBoot = (function () {
       var textEl = document.getElementById('gx-loading-text');
       var hintEl = document.getElementById('gx-loading-hint');
       var last = Date.now();
       var state = 'loading';
-      /* Two tiers: cold-cache shader compiles legitimately sit 20-40s on one step,
-         so only a 45s silence earns the reload advice */
+      /* Cold-cache shader compiles can sit 20–40 s on one step */
       var watchdog = setInterval(function () {
         if (state !== 'loading') return;
         var quiet = Date.now() - last;
@@ -79,20 +73,27 @@
         hintEl.classList.add('gx-loading-error');
         hintEl.textContent = String((err && err.message) || err || 'Unknown error')
           + '\n\nPress Ctrl/Cmd+Shift+R and cross your fingers. Details are in the console.';
+        /* Reloading keeps ?webgl=1, so a browser that can't run it needs a way out */
+        var url = new URL(location.href);
+        if (url.searchParams.get('webgl') === '1') {
+          url.searchParams.delete('webgl');
+          url.searchParams.set('view', '2d');
+          var exitEl = document.getElementById('gx-loading-exit');
+          exitEl.href = url.href;
+          exitEl.hidden = false;
+        }
       }
       function done() {
         state = 'done';
         clearInterval(watchdog);
       }
-      /* Only our own modules can fail the boot — Firefox extension content scripts
-         throw during this window too, and their filenames filter them out */
+      /* Firefox extension content scripts throw during boot too, so other origins don't count */
       function onError(e) {
         var src = e.filename || '';
         if (src.indexOf(location.origin) !== 0) return;
         fail(e.error || e.message);
       }
-      /* Trap only covers the module fetch/eval window (before init runs);
-         once init() stamps its first stage, its own catch owns error reporting */
+      /* Covers only module fetch and eval; after its first stage, init() catches its errors */
       function detachGlobal() {
         window.removeEventListener('error', onError);
       }
@@ -101,10 +102,8 @@
     })();
   </script>
 
-  <!-- 3D canvas -->
   <div class="experience"></div>
 
-  <!-- 2D flat map -->
   <div class="gx-map2d" id="map-2d">
     <div class="gx-compass-dock">
     <div class="gx-compass" id="gx-compass">
@@ -288,10 +287,8 @@
     <img id="asteroids-img" alt="" hidden />
   </div>
 
-  <!-- UI overlay -->
   <div class="gx-ui">
 
-    <!-- Top nav -->
     <nav class="gx-nav">
       <div class="gx-nav-left">
         <a class="fly-home" id="fly-home" href="#" role="button" aria-label="Return to Mommyship" title="Fly Home!">
@@ -304,6 +301,17 @@
         <svg class="gx-search-icon" viewBox="0 0 512 512" fill="currentColor"><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z"/></svg>
         <input type="text" id="search-input" placeholder="Spoogle Search" autocomplete="off" />
         <div class="gx-search-results" id="search-results"></div>
+        <button type="button" class="gx-filter-btn" id="filter-toggle" title="Filter" aria-label="Filter the map" aria-expanded="false" aria-controls="filter-panel">
+          <span class="gx-filter-badge" id="filter-badge" aria-hidden="true"></span>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4h18v2.6l-7 7.2V21l-4-2.4v-4.8L3 6.6z"/></svg>
+        </button>
+        <div class="gx-filter-panel" id="filter-panel" role="group" aria-label="Map Filter">
+          <div class="gx-filter-groups" id="filter-groups"></div>
+          <div class="gx-filter-foot">
+            <span role="status" id="filter-count"></span>
+            <button type="button" class="gx-btn gx-filter-clear" id="filter-clear">Clear</button>
+          </div>
+        </div>
       </div>
 
       <div class="gx-nav-right">
@@ -332,21 +340,20 @@
       </div>
     </nav>
 
-    <!-- Settings dropdown -->
     <div class="gx-settings" id="settings-dropdown">
-      <div class="gx-settings-volume">
+      <div class="gx-settings-volume gx-needs-3d">
         <label id="volume-label">Volume</label>
         <input type="range" id="volume-slider" min="0" max="100" value="50">
       </div>
-      <div class="gx-settings-volume">
+      <div class="gx-settings-volume gx-needs-3d">
         <label>FOV <span class="gx-fov-reset" id="fov-reset" title="Reset to default"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" width="12" height="12"><path d="M12 16c1.671 0 3-1.331 3-3s-1.329-3-3-3-3 1.331-3 3 1.329 3 3 3z" fill="currentColor"/><path d="M20.817 11.186a8.94 8.94 0 0 0-1.355-3.219 9.053 9.053 0 0 0-2.43-2.43 8.95 8.95 0 0 0-3.219-1.355 9.028 9.028 0 0 0-1.838-.18V2L8 5l3.975 3V6.002c.484-.002.968.044 1.435.14a6.961 6.961 0 0 1 2.502 1.053 7.005 7.005 0 0 1 1.892 1.892A6.967 6.967 0 0 1 19 13a7.032 7.032 0 0 1-.55 2.725 7.11 7.11 0 0 1-.644 1.188 7.2 7.2 0 0 1-.858 1.039 7.028 7.028 0 0 1-3.536 1.907 7.13 7.13 0 0 1-2.822 0 6.961 6.961 0 0 1-2.503-1.054 7.002 7.002 0 0 1-1.89-1.89A6.996 6.996 0 0 1 5 13H3a9.02 9.02 0 0 0 1.539 5.034 9.096 9.096 0 0 0 2.428 2.428A8.95 8.95 0 0 0 12 22a9.09 9.09 0 0 0 1.814-.183 9.014 9.014 0 0 0 3.218-1.355 8.886 8.886 0 0 0 1.331-1.099 9.228 9.228 0 0 0 1.1-1.332A8.952 8.952 0 0 0 21 13a9.09 9.09 0 0 0-.183-1.814z" fill="currentColor"/></svg></span></label>
         <div class="gx-fov-wrap"><input type="range" id="fov-slider" min="30" max="130" value="90"><span class="gx-fov-val" id="fov-val">90°</span></div>
       </div>
       <div class="gx-settings-grid">
-        <label class="gx-settings-row">
+        <label class="gx-settings-row gx-needs-3d">
           <input type="checkbox" id="fancy-nebulae"> Fancy Nebulae
         </label>
-        <label class="gx-settings-row">
+        <label class="gx-settings-row gx-needs-3d">
           <input type="checkbox" id="absolute-cinema"> Absolute Cinema
         </label>
         <label class="gx-settings-row">
@@ -354,6 +361,9 @@
         </label>
         <label class="gx-settings-row">
           <input type="checkbox" id="show-fps" checked> Show FPS
+        </label>
+        <label class="gx-settings-row">
+          <input type="checkbox" id="faction-colors" checked> Faction Colors
         </label>
       </div>
       <div class="gx-settings-app">
@@ -369,7 +379,6 @@
       </div>
     </div>
 
-    <!-- Workspace (context panel lives here) -->
     <div class="gx-workspace">
       <div class="gx-forge-title gx-nebula-text" id="forge-title">GALAXY FORGE</div>
       <aside class="gx-panel" id="context-panel">
@@ -387,7 +396,6 @@
         <div class="gx-panel-body" id="panel-body"></div>
       </aside>
 
-      <!-- System tree navigator (top-left, both views) -->
       <aside class="gx-navicomputer" id="navicomputer-panel" aria-label="Navicomputer">
         <div class="gx-navi-header">
           <button class="gx-navi-step" id="navi-back" title="Back (Alt+←)" aria-label="Back" disabled>
@@ -402,52 +410,79 @@
       </aside>
     </div>
 
-    <!-- Controls popup -->
     <div class="gx-controls-popup" id="controls-popup">
-      <span data-mode="3d"><b>Left Drag</b> Rotate<br></span>
-      <span data-mode="3d"><b>Right Drag</b> Pan<br></span>
-      <span data-mode="3d"><b>Scroll</b> Zoom<br></span>
-      <span data-mode="3d"><b>W/S</b> Forward/Back<br></span>
-      <span data-mode="3d"><b>A/D</b> Strafe<br></span>
-      <span data-mode="3d"><b>Q/E</b> Orbit<br></span>
-      <span data-mode="3d"><b>Space/C</b> Up/Down<br></span>
-      <span data-mode="3d"><b>Shift</b> Sprint<br></span>
-      <span data-mode="2d"><b>Left Drag</b> Pan<br></span>
-      <span data-mode="2d"><b>Scroll</b> Zoom<br></span>
-      <span data-mode="2d"><b>W/A/S/D</b> Pan<br></span>
-      <span data-mode="2d"><b>E</b> Zoom In<br></span>
-      <span data-mode="2d"><b>Q</b> Zoom Out<br></span>
-      <span data-mode="2d"><b>Shift</b> Sprint<br></span>
-      <span data-mode="2d"><b>Dbl-Click</b> Focus<br></span>
-      <span data-mode="2d"><b>Right Click</b> Track/Release<br></span>
-      <span data-mode="2d"><b>Ctrl+Click</b> Measure<br></span>
-      <span data-mode="2d"><b>R/Dbl-Click</b> End Measure<br></span>
-      <span data-mode="2d"><b>Esc</b> Clear Measure<br></span>
-      <b>Left Click</b> Select<br>
-      <span data-mode="3d"><b>Right Click</b> Track/Fly To<br></span>
-      <b>Alt+←/→</b> Navicomputer Back/Forward<br>
-      <b>1</b> Reset View<br>
-      <b>2</b> Show 2D Map<br>
-      <b>3</b> Show 3D Map<br>
-      <b>F2</b> Photo Mode<br>
-      <span data-mode="track" class="guide-track">While tracking:<br></span>
-      <span data-mode="track"><b>A/D</b> Orbit H<br></span>
-      <span data-mode="track"><b>Space/C</b> Orbit V<br></span>
-      <span data-mode="track"><b>W/S</b> Zoom In/Out<br></span>
-      <span data-mode="track"><b>Right Click</b> Release<br></span>
-      <span data-mode="edit" class="guide-track">Editor:<br></span>
-      <span data-mode="edit"><b>Ctrl+Z</b> Undo<br></span>
-      <span data-mode="edit"><b>Ctrl+Shift+Z</b> Redo<br></span>
-      <span data-mode="edit"><b>Ctrl+Alt+Shift+E</b> Exit Editor<br></span>
+      <section>
+        <h3>View</h3>
+        <dl>
+          <div><dt>1</dt><dd>Reset View</dd></div>
+          <div><dt>2</dt><dd>Show 2D Map</dd></div>
+          <div><dt>3</dt><dd>Show 3D Map</dd></div>
+          <div><dt>F</dt><dd>Faction Colors</dd></div>
+          <div class="gx-needs-3d"><dt>F2</dt><dd>Photo Mode</dd></div>
+          <div><dt>Alt+←/→</dt><dd>Navicomputer Back/Forward</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h3>Move</h3>
+        <dl>
+          <div data-mode="3d"><dt>Left Drag</dt><dd>Rotate</dd></div>
+          <div data-mode="3d"><dt>Right Drag</dt><dd>Pan</dd></div>
+          <div data-mode="3d"><dt>Scroll</dt><dd>Zoom</dd></div>
+          <div data-mode="3d"><dt>W/S</dt><dd>Forward/Back</dd></div>
+          <div data-mode="3d"><dt>A/D</dt><dd>Strafe</dd></div>
+          <div data-mode="3d"><dt>Q/E</dt><dd>Orbit</dd></div>
+          <div data-mode="3d"><dt>Space/C</dt><dd>Up/Down</dd></div>
+          <div data-mode="3d"><dt>Shift</dt><dd>Sprint</dd></div>
+          <div data-mode="2d"><dt>Left Drag</dt><dd>Pan</dd></div>
+          <div data-mode="2d"><dt>Scroll</dt><dd>Zoom</dd></div>
+          <div data-mode="2d"><dt>W/A/S/D</dt><dd>Pan</dd></div>
+          <div data-mode="2d"><dt>E</dt><dd>Zoom In</dd></div>
+          <div data-mode="2d"><dt>Q</dt><dd>Zoom Out</dd></div>
+          <div data-mode="2d"><dt>Shift</dt><dd>Sprint</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h3>Pick</h3>
+        <dl>
+          <div><dt>Left Click</dt><dd>Select</dd></div>
+          <div data-mode="3d"><dt>Right Click</dt><dd>Track/Fly To</dd></div>
+          <div data-mode="2d"><dt>Right Click</dt><dd>Track/Release</dd></div>
+          <div data-mode="2d"><dt>Dbl-Click</dt><dd>Focus</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h3>Measure</h3>
+        <dl>
+          <div data-mode="2d"><dt>Ctrl+Click</dt><dd>Measure</dd></div>
+          <div data-mode="2d"><dt>R/Dbl-Click</dt><dd>End Measure</dd></div>
+          <div data-mode="2d"><dt>Esc</dt><dd>Clear Measure</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h3>While Tracking</h3>
+        <dl>
+          <div data-mode="track"><dt>A/D</dt><dd>Orbit H</dd></div>
+          <div data-mode="track"><dt>Space/C</dt><dd>Orbit V</dd></div>
+          <div data-mode="track"><dt>W/S</dt><dd>Zoom In/Out</dd></div>
+          <div data-mode="track"><dt>Middle Click</dt><dd>Cam To Target</dd></div>
+          <div data-mode="track"><dt>Right Click</dt><dd>Release</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h3>Editor</h3>
+        <dl>
+          <div data-mode="edit"><dt>Ctrl+Z</dt><dd>Undo</dd></div>
+          <div data-mode="edit"><dt>Ctrl+Shift+Z</dt><dd>Redo</dd></div>
+          <div data-mode="edit"><dt>Ctrl+Alt+Shift+E</dt><dd>Exit Editor</dd></div>
+        </dl>
+      </section>
     </div>
 
-    <!-- Scale bar -->
     <div class="scale-bar" id="scale-bar">
       <div class="scale-bar-line" id="scale-bar-line"></div>
       <div class="scale-bar-label" id="scale-bar-label"></div>
     </div>
 
-    <!-- Status bar -->
     <div class="gx-status">
       <div class="gx-status-side">
         <button class="gx-status-toggle" id="controls-toggle">Controls</button>

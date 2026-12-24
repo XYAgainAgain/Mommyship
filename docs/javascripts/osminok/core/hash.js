@@ -1,7 +1,6 @@
 import { Fn, vec2, vec3 } from 'three/tsl';
 
-/* PCG RXS-M-XS (pcg-random.org) in integer math, so phone GPUs hash exactly like desktops.
-   Never use three's rand(): it is a sin() hash, and phones round sin() badly. */
+/* PCG RXS-M-XS (pcg-random.org). Never use Three.js's rand(): it is a sin() hash, and phones round sin() badly. */
 const pcg = (v) => {
   const s = v.mul(747796405).add(2891336453);
   const w = s.shiftRight(s.shiftRight(28).add(4)).bitXor(s).mul(277803737);
@@ -13,7 +12,7 @@ const U = (x) => x.toInt().toUint();
 /* Top 24 bits only: a full uint rounds up to 1.0 in float32 */
 const unit = (u) => u.shiftRight(8).toFloat().mul(1 / 16777216);
 
-/* Inputs are whole-number cell ids (floor() them first); outputs are 0–1 */
+/* Inputs are whole-number cell ids; outputs are 0–1 */
 export const hash11 = Fn(([x]) => unit(pcg(U(x)))).setLayout({
   name: 'osmHash11', type: 'float', inputs: [{ name: 'x', type: 'float' }],
 });
@@ -37,7 +36,7 @@ export const hash33 = Fn(([p]) => {
   return vec3(unit(h), unit(h2), unit(pcg(h2)));
 }).setLayout({ name: 'osmHash33', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }] });
 
-/* JS twins of hash11 and hash21, bit-exact, for values the CPU and GPU must agree on */
+/* Bit-exact twins of hash11 and hash21 */
 const pcgJS = (v) => {
   const s = (Math.imul(v, 747796405) + 2891336453) >>> 0;
   const w = Math.imul((s >>> ((s >>> 28) + 4)) ^ s, 277803737) >>> 0;

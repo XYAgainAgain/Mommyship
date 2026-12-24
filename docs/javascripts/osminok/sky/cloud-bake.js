@@ -1,5 +1,4 @@
-/* Tiling RGBA8 volume for the cloud march, with no three import so node can time it. r: billows (Perlin fbm
-   carved by Worley), g: Worley fbm for erosion and mammatus, b and a: smooth noise for the domain warp and gaps. */
+/* No three import, so node can time it. r: billows, g: erosion and mammatus, b and a: smooth noise for the warp and gaps. */
 export function bakeCloudVolume(size, seed = 7) {
   let s = seed >>> 0 || 1;
   const rng = () => {
@@ -69,7 +68,6 @@ export function bakeCloudVolume(size, seed = 7) {
   return data;
 }
 
-// Run as a module worker: posts the volume back as a transferable buffer
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   self.onmessage = ({ data: { size, seed } }) => {
     const data = bakeCloudVolume(size, seed);

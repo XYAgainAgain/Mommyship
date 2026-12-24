@@ -1,5 +1,3 @@
-// Three.js Transpiler r183
-
 import { add, attribute, cameraPosition, cos, cross, div, exp, float, Fn, normalize, positionLocal, sin, varying, uniform, vec3 } from 'three/tsl';
 
 const aOffset     = attribute( 'aOffset',     'vec3' );
@@ -17,8 +15,6 @@ export const uTime = uniform( float( 0 ) );
 
 export const main = /*@__PURE__*/ Fn( () => {
 
-	/* Unpack per-instance data */
-
 	const aSize       = aPackedA.x;
 	const aBrightness = aPackedA.y;
 	const aRadius     = aPackedA.z;
@@ -32,7 +28,7 @@ export const main = /*@__PURE__*/ Fn( () => {
 	vAngle.assign( aAngle );
 	vPhase.assign( aPhase );
 
-	/* Differential rotation — lower coreBoost than disk stars so gas drifts slightly */
+	/* A lower coreBoost than the disk stars', so the gas drifts against them */
 
 	const coreBoost = exp( aRadius.negate().mul( 0.05 ) ).mul( 0.18 );
 	const angularSpeed = add( 0.06, div( 0.008, aRadius.add( 60.0 ) ) ).add( coreBoost );
@@ -44,8 +40,6 @@ export const main = /*@__PURE__*/ Fn( () => {
 		aOffset.y,
 		aOffset.x.mul( sinA ).add( aOffset.z.mul( cosA ) )
 	);
-
-	/* Billboard facing camera */
 
 	const toCamera = normalize( cameraPosition.sub( pos ) );
 	const right = normalize( cross( vec3( 0, 1, 0 ), toCamera ) );

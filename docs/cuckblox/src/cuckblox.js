@@ -1,4 +1,4 @@
-// CUCKBLOX shell: menus, the fixed-step loop, local bests, and the credits wallet around the engine and renderer.
+// The shell: menus, input, and the game loop around the engine and renderer.
 import { Game, DT } from './core/engine.js';
 import { Renderer, PULSE_LIFE } from './render/render.js';
 import { KeyboardInput, GamepadInput, GameControls, HELD_ACTIONS } from './core/input.js';
@@ -20,7 +20,7 @@ import { PERF, showViewportReadout } from './core/perf.js';
 
 const MAX_FRAME = 0.1;
 const GAME_OVER_PAUSE = 1.6;
-// The longest the top-10 check and a submission may take before the game moves on and treats it as offline
+// Past these, the leaderboard counts as offline
 const CHECK_MS = 8000;
 const SUBMIT_MS = 10000;
 const BANDS = [[0, 9], [10, 15], [16, 19]];
@@ -35,10 +35,8 @@ const canvas = document.getElementById('screen');
 canvas.setAttribute('aria-label', TEXT.say.canvas);
 const live = document.getElementById('live');
 const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
-// Touch screens drop the title's keyboard hint even before the first tap, so the menu has room to stay large
 const coarsePointer = matchMedia('(pointer: coarse)');
-// Small screens never show the controls hint, whatever is plugged in, so a pad press can't reflow the title;
-// Select on a pad opens the controls screen instead
+// Small screens never show the controls hint, so a pad press can't reflow the title
 const smallScreen = matchMedia('(max-width: 599.98px), (max-height: 599.98px)');
 smallScreen.addEventListener('change', () => hintChanged());
 const data = loadData();
@@ -50,13 +48,10 @@ motionQuery.addEventListener('change', (e) => { renderer.reducedMotion = e.match
 renderer.showGhost = data.settings.ghost;
 const controls = new GameControls();
 const sound = new Sound({ enabled: data.settings.sfx });
-// Each tune names the speed level its tempo was written for; only Marathon rides the level away from it, 5 BPM a step.
-// kcr is the song shop price (0 is standard issue, 50 the most any tune costs); a new song is one more line here.
-// Tune Select lists them cheapest first; the sort is stable, so the theme leads the freebies.
+// homeLevel is the speed level where a song plays at its written BPM. The sort is stable, so the theme stays first.
 const TUNES = [
   { id: 'theme', name: TEXT.tunes.theme, bundle: './music/CUCKBLOX%20Theme%20(A-Side).song.json', homeLevel: 0, kcr: 0 },
   { id: 'korobeiniki', name: TEXT.tunes.korobeiniki, bundle: './music/Korobeiniki.song.json', homeLevel: 8, kcr: 0 },
-  // homeLevel is where each song's tempo curve gives back its own bpm (Volga 69 at 0, the Minuet about 150 at 14)
   { id: 'volga-boatmen', name: TEXT.tunes.volgaBoatmen, bundle: './music/Volga%20Spacemen.song.json', homeLevel: 0, kcr: 0 },
   { id: 'minuet-type-c', name: TEXT.tunes.minuetTypeC, bundle: './music/Minuet%20(Type%20C).song.json', homeLevel: 14, kcr: 0 },
   { id: 'kalinka', name: TEXT.tunes.kalinka, bundle: './music/Kalinka.song.json', homeLevel: 12, kcr: 0 },
@@ -73,7 +68,6 @@ const TUNES = [
   { id: 'rich-man', name: TEXT.tunes.richMan, bundle: './music/If%20I%20Were%20a%20Rich%20Man.song.json', homeLevel: 0, kcr: 50 },
   { id: 'never-gonna', name: TEXT.tunes.neverGonna, bundle: './music/Never%20Gonna%20Give%20You%20Up.song.json', homeLevel: 0, kcr: 2 },
 ].sort((a, b) => a.kcr - b.kcr);
-// The C.U.C.K. theme plays on the title and menus, and is also a free tune runs can pick or shuffle into. null keeps menus silent.
 export const MENU_TUNE = { bundle: TUNES[0].bundle, homeLevel: 0 };
 const tune = () => TUNES.find((t) => t.id === data.settings.tune) ?? TUNES.find((t) => t.id === 'korobeiniki');
 const tunePrice = (t) => TEXT.themes.price(t.kcr);
@@ -81,17 +75,13 @@ if (!ownsTune(wallet, tune())) {
   data.settings.tune = TUNES[0].id;
   saveData(data);
 }
-// Song and player paths are from the game's root, one folder up from here
 const GAME_ROOT = new URL('../', import.meta.url).href;
 const music = new Music({ playerUrl: './vendor/sine-sculptor/sine-sculptor-elementary-player.js', bundleUrl: tune().bundle, base: GAME_ROOT, volume: data.settings.music });
 const ocean = new OsminokSoundscape({ baseUrl: '../assets/audio/', enabled: data.settings.sfx });
 const ambience = new ThemeAmbience({ baseUrl: './', enabled: data.settings.sfx });
-// Ambience follows music, always: every pause treatment and game-over ending the song gets, the loop gets too
 music.onTreatment((t) => ambience.follow(t));
-// The blips play in whatever key the song is in at that moment
 sound.followKey(() => music.currentKey());
 const DEFAULT_MUSIC = 5;
-// Shuffle: each owned tune's home key, learned by reading its bundle, and where the playing song was last frame
 const tuneKeys = new Map();
 const SHUFFLE_FADE_SECONDS = 1;
 const SHUFFLE_LOOKAHEAD_SECONDS = 0.15;
@@ -99,7 +89,7 @@ const SHUFFLE_GAP_MS = 2500;
 let shufflePhase = null;
 let shuffleLoading = false;
 let shuffleTried = false;
-// Switching shuffle on keeps the current song for the next run instead of skipping straight past it
+// The next run keeps the current song
 let shuffleHeld = true;
 const tuneRow = (t = tune()) => (data.settings.shuffle ? 0 : TUNES.indexOf(t) + 1);
 const musicLevel = () => (game && setup.family === 'marathon' ? game.level : tune().homeLevel);
@@ -107,7 +97,7 @@ const keyboard = new KeyboardInput(canvas, onControl);
 const pad = new GamepadInput((c) => {
   if (c.down) {
     usePad(true);
-    // Only works once the page has had a key or tap; until then the screen asks for one
+    // Does nothing until the page has had a key or tap
     wakeAudio();
   }
   onControl(c);
@@ -117,25 +107,23 @@ let game = null;
 let screen = 'title';
 let selected = 0;
 let screenTime = 0;
-// Seconds after a screen opens during which confirms are ignored, so a press meant for the screen before can't land here
+// Seconds a new screen ignores confirms, so a press meant for the last one can't land
 let confirmHold = 0;
 const CONFIRM_HOLD = 0.4;
 let lastRun = null;
 let hitBoxes = [];
 let menuModel = null;
-// What the current run has banked so far, and the speed level its next clear is paid at
 let runEarned = 0;
+// The speed level the next clear is paid at
 let payLevel = 0;
-// The last block count Consistent's bonus paid for, and its spoken line until this lock's clear announcement goes out
+// The last block count the bonus paid for, and its spoken line until this lock's clear is announced
 let bonusAt = 0;
 let bonusSay = null;
-// The locked tune Tune Select is playing as a preview, or null while the player's own tune is the one loaded
+// A tune id, or null
 let previewing = null;
 let menuPlaying = false;
 let buying = null;
-// The finished run's leaderboard state: its entry, the top-10 verdict, the initials being typed, and how the submit went
 let runBoard = null;
-// Which board the rankings screen shows, and where its way back leads
 const boardState = { family: 'marathon', modern: false, band: 0, monthly: false, from: 'title' };
 const setup = {
   family: data.last.mode.startsWith('practice') ? 'practice' : data.last.mode.startsWith('marathon') ? 'marathon' : 'retro',
@@ -143,7 +131,6 @@ const setup = {
   level: 0,
 };
 
-/** Marathon and Practice each have a Classic and a Modern variant; Retro is Classic only. */
 const VARIANTS = {
   marathon: { classic: 'marathon', modern: 'marathonModern' },
   practice: { classic: 'practiceClassic', modern: 'practiceModern' },
@@ -165,12 +152,10 @@ function isModern() {
   return modeId().endsWith('Modern');
 }
 
-// Menu text is all caps on screen; screen readers get it in sentence case so short words aren't spelled out
 function announce(text) {
   live.textContent = spoken(plain(text));
 }
 
-/** What a screen reader hears for a menu row; `say` overrides labels that caps would garble. */
 function rowLabel(item) {
   return item.say ?? spoken(plain(item.label));
 }
@@ -179,7 +164,7 @@ function invalidate() {
   uiDirty = true;
 }
 
-/** `index` is a row number, or a row's label so a way back still lands right after rows are added. */
+/** `index` is a row number or a row's label. */
 function go(next, index = 0) {
   screen = next;
   confirmHold = 0;
@@ -196,11 +181,10 @@ function go(next, index = 0) {
     announce([menuModel.title && spoken(plain(menuModel.title)), ...lines, item && rowLabel(item)].filter(Boolean).join('. '));
   }
   syncMenuMusic();
-  // Tune Select starts on the player's own tune, playing, so arriving from the menu tune never drops to silence
+  // Previews the row it opens on, so the music never drops to silence
   if (screen === 'tunes') menuModel?.items[selected]?.focus?.();
 }
 
-/** The menu tune plays wherever no run exists, except in Tune Select, which previews its highlighted tune instead. */
 function syncMenuMusic() {
   const want = !!MENU_TUNE.bundle && !game && screen !== 'tunes' && screen !== 'buyTune';
   if (want === menuPlaying) return;
@@ -211,7 +195,7 @@ function syncMenuMusic() {
     music.play();
     return;
   }
-  // Silent again with the player's own tune loaded, which is what a run's Go prompt and Tune Select expect
+  // The Go prompt and Tune Select expect the player's tune loaded
   music.stop();
   music.setBundle(tune().bundle);
   music.setLevel(tune().homeLevel);
@@ -241,7 +225,6 @@ function buildMenu() {
           { label: TEXT.title.fps, say: TEXT.say.fpsLabel, value: onOff(data.settings.fps), adjustable: true, adjust: toggleFps, select: toggleFps },
         ],
         lines: [TEXT.wallet.balance(formatCr(wallet.cr))],
-        // Dividers between the modes, the settings, and the controls hint
         breaks: [resume.length + Object.keys(FAMILIES).length + 1],
         hintBreak: true,
         hint: smallScreen.matches ? undefined : usingPad ? TEXT.title.padHint : usingTouch || coarsePointer.matches ? undefined : TEXT.title.hint,
@@ -282,7 +265,6 @@ function buildMenu() {
       const owned = ownsTheme(wallet, current);
       const affordable = wallet.cr >= current.kcr * 1000;
       const buy = () => (affordable ? go('buy', 0) : announce(TEXT.wallet.broke));
-      // Left and right only browse; confirming applies an owned theme or opens the purchase for a locked one
       const pick = (d) => browseTheme(list[(i + d + list.length) % list.length]);
       const choose = () => (owned ? applyTheme(current) : buy());
       const buyRow = owned ? [] : [{ label: affordable ? TEXT.wallet.buy(current.price) : TEXT.wallet.short(current.price), select: buy }];
@@ -315,7 +297,7 @@ function buildMenu() {
     case 'touch': {
       const t = data.settings.touch;
       const onOff = (v) => (v ? TEXT.touch.on : TEXT.touch.off);
-      // The row being changed is always the selected one (keys, pads, and clicks all select it first)
+      // Keys, pads, and clicks all select a row before changing it
       const set = (key, value) => {
         t[key] = value;
         saveData(data);
@@ -349,14 +331,13 @@ function buildMenu() {
         go('title', TEXT.title.tune);
       };
       const row = (t) => {
-        // Every highlighted tune plays, owned or not, so players can hear what they're picking
         if (ownsTune(wallet, t)) return { label: t.name, focus: () => previewTune(t), select: () => pickTune(t) };
         const affordable = wallet.cr >= t.kcr * 1000;
         return {
           label: t.name,
           value: affordable ? tunePrice(t) : TEXT.wallet.short(tunePrice(t)),
           focus: () => { previewTune(t); announce(TEXT.say.tunePreview(spoken(t.name), tunePrice(t))); },
-          // A tap selects without highlighting first, so the preview starts here too
+          // A tap selects without focusing first
           select: () => {
             previewTune(t);
             if (affordable) { buying = t; go('buyTune', 0); }
@@ -419,10 +400,9 @@ function buildMenu() {
     case 'initials': {
       const e = runBoard?.entry;
       if (!e) return null;
-      // Every slot is three characters wide, so the row never shifts as the editing cursor comes and goes
+      // Every slot stays three characters wide, so the row never shifts
       const glyphs = e.glyphs.map((g, i) => (e.editing && i === e.cursor ? `[**${g}**]` : ` ${g} `)).join('');
       const hint = e.editing ? TEXT.board.hintEdit : TEXT.board.hintBrowse;
-      // The arrow rows are tap targets only, so keys and pads browse just the glyphs, SUBMIT, and ANONYMOUS
       return {
         lines: [TEXT.board.initials],
         items: [
@@ -440,7 +420,6 @@ function buildMenu() {
         ],
         hint: usingPad ? hint.pad : usingTouch ? hint.touch : hint.keys,
         hintBreak: true,
-        // The browse hint is about the glyphs, so it dims while SUBMIT I.D. or REMAIN ANONYMOUS is lit
         hintRow: e.editing ? undefined : GLYPH_ROW,
         back: () => (e.editing ? stopEditing() : skipInitials()),
       };
@@ -461,10 +440,9 @@ function buildMenu() {
       const items = [{ label: TEXT.board.mode, value: plain(FAMILIES[s.family].name), adjustable: true, adjust: cycle, select: () => cycle(1) }];
       if (VARIANTS[s.family]) items.push({ label: TEXT.setup.rotation, value: s.modern ? TEXT.setup.modernValue : TEXT.setup.classicValue, adjustable: true, adjust: flipRotation, select: flipRotation });
       if (s.family === 'practice') items.push({ label: TEXT.board.levels, value: TEXT.board.band(...BANDS[s.band]), adjustable: true, adjust: stepBand, select: () => stepBand(1) });
-      // The row names the other timeframe, like a tab; the title names the one on screen
       items.push({ label: s.monthly ? TEXT.board.allTime : TEXT.board.monthly, adjust: flipPeriod, select: flipPeriod });
       items.push({ label: TEXT.setup.back, select: closeBoards });
-      // Initials and scores must read exactly, so the board rows never glitch
+      // Initials and scores must read exactly, so they never glitch
       return { title: s.monthly ? TEXT.board.monthly : TEXT.board.allTime, lines, lineStaryllic: 0, items, back: closeBoards };
     }
     default:
@@ -474,7 +452,6 @@ function buildMenu() {
 
 function refreshMenu() {
   menuModel = buildMenu();
-  // A screen whose rows come and go (the rankings) must never leave the selection past its last row
   if (menuModel) selected = Math.min(selected, menuModel.items.length - 1);
   invalidate();
 }
@@ -491,7 +468,6 @@ function themeList() {
   return data.settings.customColors ? [...PRESETS, customTheme(data.settings.customColors)] : PRESETS;
 }
 
-/** The page around the canvas (letterbox, focus ring, paint shop) wears the theme too. */
 function paintPage(theme) {
   const root = document.documentElement.style;
   root.setProperty('--void', theme.background);
@@ -499,13 +475,12 @@ function paintPage(theme) {
   root.setProperty('--text', theme.text);
 }
 
-/** Free themes say they're standard issue, bought ones say owned, and locked ones show their price. */
 function themeStatus(theme) {
   if (!ownsTheme(wallet, theme)) return theme.sponsored ? TEXT.themes.sponsored(theme.price) : theme.price;
   return theme.kcr === 0 && theme.id !== 'custom' ? TEXT.themes.standardPrice : TEXT.wallet.owned;
 }
 
-/** Puts a theme on screen without saving it, so locked themes and unpaid paint jobs can be previewed. */
+/** Never saves, so it's safe for locked themes and unpaid paint jobs. */
 function showTheme(theme) {
   renderer.setTheme(theme);
   paintPage(theme);
@@ -513,16 +488,13 @@ function showTheme(theme) {
   syncOcean();
 }
 
-/** The theme the player has applied, whatever the picker is previewing. */
 const appliedTheme = () => themeById(data.settings.theme, data.settings.customColors);
 
-/** Previews a theme in the picker without applying it. */
 function browseTheme(theme) {
   showTheme(theme);
   announce(TEXT.say.theme(theme.name, themeStatus(theme)));
 }
 
-/** Makes an owned theme the player's own. */
 function applyTheme(theme) {
   if (!ownsTheme(wallet, theme)) return;
   data.settings.theme = theme.id;
@@ -531,12 +503,10 @@ function applyTheme(theme) {
   announce(TEXT.say.themeApplied(theme.name));
 }
 
-/** Leaving the picker without choosing goes back to the applied theme. */
 function restoreAppliedTheme() {
   if (renderer.theme.id !== data.settings.theme) showTheme(appliedTheme());
 }
 
-// Spending happens under the cross-tab wallet lock, after pulling in whatever another tab spent or earned
 async function purchase(theme) {
   const bought = await withWallet(() => {
     syncData(data);
@@ -545,7 +515,6 @@ async function purchase(theme) {
     saveData(data);
     return true;
   });
-  // A bought theme with an ambience starts its preview at once
   syncAmbience();
   if (screen !== 'buy') return refreshMenu();
   if (!bought) return go('themes', 1);
@@ -553,7 +522,6 @@ async function purchase(theme) {
   announce(TEXT.say.bought(theme.name, formatCr(wallet.cr)));
 }
 
-// The paint job only previews while the shop is open; it is saved once Finished pays for its new colors
 function openCustomizer() {
   const before = renderer.theme;
   const initial = zoneColorsOf(before);
@@ -605,13 +573,11 @@ function pickTune(t) {
   data.settings.tune = t.id;
   data.settings.shuffle = false;
   saveData(data);
-  // The pick keeps playing until the player leaves Tune Select
   if (previewing !== t.id) previewTune(t);
   refreshMenu();
   announce(TEXT.say.tune(spoken(t.name)));
 }
 
-/** Plays a highlighted tune from the top. Menus are otherwise silent, so the preview starts the music itself. */
 function previewTune(t) {
   if (previewing === t.id) return;
   previewing = t.id;
@@ -620,7 +586,6 @@ function previewTune(t) {
   music.play();
 }
 
-/** Back to the player's own tune, silent until the screen after Tune Select brings the menu tune back. */
 function endPreview() {
   if (!previewing) return;
   previewing = null;
@@ -629,22 +594,19 @@ function endPreview() {
   music.setLevel(tune().homeLevel);
 }
 
-// The same wallet lock and sync as a theme purchase; a bought tune becomes the selected one
 async function purchaseTune(t) {
   await withWallet(() => {
     syncData(data);
-    // Another tab may have bought it meanwhile; either way it's this player's pick now
+    // Another tab may have bought it
     if (!ownsTune(wallet, t) && !buyTune(wallet, t)) return false;
     data.settings.tune = t.id;
     saveData(data);
     return true;
   });
-  // A tune just bought plays first, then the shuffle carries on from it
   shuffleHeld = true;
   if (data.settings.shuffle) learnTuneKeys();
   if (screen !== 'buyTune') return refreshMenu();
   go('tunes', TUNES.indexOf(t) + 1);
-  // A failed buy can mean another tab already bought it, which is no reason to say the credits fell short
   announce(ownsTune(wallet, t) ? TEXT.say.bought(spoken(t.name), formatCr(wallet.cr)) : TEXT.wallet.broke);
 }
 
@@ -657,11 +619,10 @@ function toggleShuffle() {
   announce(TEXT.say.shuffle(data.settings.shuffle));
 }
 
-/** Reads each owned tune's bundle once for its home key; until a key is known, that song keeps its list place. */
 async function learnTuneKeys() {
   for (const t of TUNES) {
     if (tuneKeys.has(t.id) || !ownsTune(wallet, t)) continue;
-    // Claimed while in flight; a failed fetch lets go, so the next run tries again
+    // null marks a fetch in flight
     tuneKeys.set(t.id, null);
     try {
       const response = await fetch(new URL(t.bundle, GAME_ROOT));
@@ -673,7 +634,6 @@ async function learnTuneKeys() {
   }
 }
 
-/** Moves to the next owned tune around the circle of fifths, carrying the run's tempo level over. */
 async function shuffleStep(instant = false) {
   if (shuffleLoading || music.isTransitioning()) return;
   const owned = TUNES.filter((t) => ownsTune(wallet, t)).map((t) => ({ id: t.id, key: tuneKeys.get(t.id) ?? null }));
@@ -698,7 +658,7 @@ async function shuffleStep(instant = false) {
   shufflePhase = null;
 }
 
-// Fade at the loop boundary when timing is available; phase-drop detection catches songs the player cannot time.
+// The phase drop catches songs the player can't time
 function watchShuffle() {
   if (!data.settings.shuffle || screen !== 'playing' || !game || game.gameOver) {
     shufflePhase = null;
@@ -723,7 +683,6 @@ function toggleFps() {
   announce(TEXT.say.fps(data.settings.fps));
 }
 
-/** The CRT look (scanlines, flicker, vignette, color fringing, curved glass) lives in CSS on the page. */
 function applyTube() {
   document.body.classList.toggle('tube-off', !data.settings.tube);
 }
@@ -736,13 +695,12 @@ function toggleTube() {
   announce(TEXT.say.tube(data.settings.tube));
 }
 
-/** Phones and tablets only: a desktop has its own fullscreen key, and an iPhone has no fullscreen for pages. */
+/** iPhones have no fullscreen for pages. */
 function canFullscreen() {
   return !!document.fullscreenEnabled && coarsePointer.matches;
 }
 
-/** Chrome on Android holds a page to 60 Hz between touches unless it's fullscreen with a canvas inside. The request
- *  needs the tap or key that led here, so a pad press leaves the page as it is. */
+/** Chrome on Android holds a page to 60 Hz between touches unless it's fullscreen with a canvas inside. */
 function enterFullscreen() {
   if (!data.settings.fullscreen || !canFullscreen() || document.fullscreenElement) return;
   document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
@@ -792,7 +750,6 @@ function startGame() {
   begin(next);
 }
 
-/** Picks a saved run back up behind the same Go prompt a new run gets. */
 function resumeSaved(snapshot) {
   let restored;
   try {
@@ -818,7 +775,7 @@ function begin(next) {
   shuffleHeld = false;
   shufflePhase = null;
   shuffleTried = false;
-  // The menu tune makes way before the run's start event, since its stop would wipe the dials that event sets
+  // Before the run's start event, since stopping the menu tune wipes the dials it sets
   syncMenuMusic();
   runEarned = 0;
   payLevel = game.level;
@@ -827,13 +784,11 @@ function begin(next) {
   game.on((e) => {
     if (e.type === 'spawn') bonusSay = null;
     music.onGameEvent?.(e, game);
-    // The one VIBRATION switch covers phones and gamepads alike
     const buzz = e.type === 'lock' ? 'drop' : e.type === 'clear' ? (e.special ? 'special' : 'clear') : null;
     if (buzz && data.settings.touch.haptics) {
       if (usingTouch) vibrate(VIBRATION_MS[buzz]);
       else if (usingPad) pad.rumble(VIBRATION_MS[buzz], RUMBLE[buzz]);
     }
-    // Credits bank the moment lines clear, so quitting or closing the tab never loses them
     if (e.type === 'clear') {
       const cr = payForClear(e, payLevel, game.mode);
       wallet.cr += cr;
@@ -861,15 +816,13 @@ function begin(next) {
   pad.clear();
   renderer.attach(game);
   sound.attach(game);
-  // A new or restored run starts its music from the top once Go is pressed. The ambience waits under the Go prompt
-  // as on the menus, set first so a restart from the pause menu never opens it up on the way there
+  // Before music.stop(), so a restart from the pause menu never opens the ambience up
   ambience.setMode('menu');
   music.stop();
   music.setLevel(musicLevel());
-  // A restored run's dials should already sit at its board under the Go prompt, not wait for the first move
+  // Sets a restored run's dials under the Go prompt
   music.onGameEvent?.({ type: 'start' }, game);
   ocean.stop();
-  // Every run starts paused behind a Go prompt, then fades in with the usual resume freeze (GameModel.beginPaused)
   if (!game.paused) game.pause();
   renderer.setPaused(true, { immediately: true });
   accumulator = 0;
@@ -877,11 +830,9 @@ function begin(next) {
   syncOcean();
 }
 
-/** Consistent's flat bonus, banked like line credits. The shell hears each callout before the renderer does, so
- *  `e.sub` is set in time for the renderer to show it under the BLOX line. */
+/** The shell hears each callout before the renderer, so `e.sub` is set in time to be drawn. */
 function payBonus(e) {
   const cr = bloxBonus(e, game.mode);
-  // A second tab resumed from the same save may already have paid this one
   if (!cr || savedRunBonus(game) >= e.value) return;
   bonusAt = e.value;
   wallet.cr += cr;
@@ -908,7 +859,7 @@ function onGameOver() {
   announce(TEXT.say.over(game.score));
 }
 
-// Leaderboard. The network is only touched when a run ends or someone opens the rankings.
+// Leaderboard. The network is only touched when a run ends or the rankings open.
 
 let leaderboard = null;
 function lb() {
@@ -917,7 +868,7 @@ function lb() {
     try {
       storage = globalThis.localStorage ?? {};
     } catch {
-      // Blocked site data: the client keeps its queue and sign-in in memory for this session
+      // Blocked site data
     }
     leaderboard = new Leaderboard({ ...FIREBASE, storage, notice: () => announce(TEXT.say.boardDropped) });
   }
@@ -932,12 +883,10 @@ const boards = new BoardView({ top: (board, opts) => lb().top(board, opts) }, {
   },
 });
 
-/** Sends whatever earlier runs left queued (offline, or a closed tab mid-send). */
 function flushQueue() {
   if (lb().queue.length) lb().flush();
 }
 
-/** Starts the top-10 check for the run that just ended, alongside the game-over pause. */
 function checkBoard() {
   const run = { board: boardId(game.mode.id, game.startLevel), score: game.score, lines: game.lines, blocks: game.blocks, startLevel: game.startLevel, playMs: Math.round((game.tick * 1000) / 120) };
   const r = { run, verdict: undefined, entry: null, outcome: null, id: null };
@@ -952,22 +901,20 @@ function checkBoard() {
   });
 }
 
-/** After the game-over pause (and the check, or its timeout): the initials screen for a top-10 run, else the card. */
 function afterGameOver() {
   const r = runBoard;
   if (r && offerInitials(r.verdict, lastRun?.improved)) {
     r.entry = new InitialsEntry(loadInitials() ?? 'AAA');
     go('initials', 1);
-    // Players are often still hammering hard drop as they top out; that Space must not file AAA
+    // A Space hammered for hard drop must not start editing
     confirmHold = CONFIRM_HOLD;
   } else go('over');
 }
 
-// Row order in buildMenu's initials screen: ↑, the glyphs, ↓, SUBMIT I.D., REMAIN ANONYMOUS
+// Row order in buildMenu's initials screen
 const GLYPH_ROW = 1;
 const SUBMIT_ROW = 3;
 
-/** Starts editing (at `slot`, or wherever the cursor is) with the glyph row lit; true when it was browsing before. */
 function startEditing(e, slot) {
   const entered = !e.editing;
   e.edit(slot);
@@ -978,11 +925,9 @@ function startEditing(e, slot) {
 function glyphChanged(slot, entered = false) {
   const e = runBoard.entry;
   refreshMenu();
-  // Entering editing says so, glyphs included; after that each change reads just the one glyph
   announce(entered ? rowLabel(menuModel.items[GLYPH_ROW]) : TEXT.say.glyph(e.glyphs[slot], slot + 1));
 }
 
-/** Edits from a slot: confirm on the glyph row starts at the first, a tap on a glyph starts on that one. */
 function editGlyphs(slot) {
   const e = runBoard?.entry;
   if (!e) return;
@@ -990,7 +935,6 @@ function editGlyphs(slot) {
   glyphChanged(e.cursor, entered);
 }
 
-// The ↑ and ↓ rows edit too, so a tap on one from browsing starts editing on the cursor's glyph
 function stepGlyph(d) {
   const e = runBoard?.entry;
   if (!e) return;
@@ -1006,8 +950,6 @@ function moveGlyph(d) {
   glyphChanged(e.cursor);
 }
 
-/** A typed letter or digit fills the slot under the cursor and moves on, starting from the first slot when it begins
- *  the editing; false when the key isn't a glyph. */
 function typeGlyph(key) {
   const e = runBoard?.entry;
   if (!e) return false;
@@ -1021,7 +963,6 @@ function typeGlyph(key) {
   return true;
 }
 
-/** Confirm while editing: the name is set and SUBMIT I.D. lit, so a second confirm files it. */
 function finishGlyphs() {
   const e = runBoard?.entry;
   if (!e) return;
@@ -1031,7 +972,6 @@ function finishGlyphs() {
   announce(`${TEXT.say.initialsDone(e.glyphs)} ${rowLabel(menuModel.items[SUBMIT_ROW])}`);
 }
 
-/** Back while editing only stops editing, keeping the glyphs; a second back leaves the screen. */
 function stopEditing() {
   const e = runBoard?.entry;
   if (!e) return;
@@ -1041,7 +981,7 @@ function stopEditing() {
   announce(rowLabel(menuModel.items[GLYPH_ROW]));
 }
 
-// One submission per run: the outcome is set before anything awaits, so a second confirm finds it taken
+// The outcome is set before anything awaits, so a second confirm can't submit twice
 function submitInitials() {
   const r = runBoard;
   if (screen !== 'initials' || !r?.entry || r.outcome) return;
@@ -1059,14 +999,12 @@ function submitInitials() {
     }
   };
   within(sending, SUBMIT_MS, null).then(settle);
-  // A submit slower than the timeout can still land, and the card catches up when it does
+  // A submit slower than the timeout can land late
   sending.then((result) => { if (r.outcome === 'offline' && submitOutcome(result) !== 'offline') settle(result); }, () => {});
   go('over');
-  // A double tap on SUBMIT must not land on the card's first row and restart
   confirmHold = CONFIRM_HOLD;
 }
 
-// Leaving mid-entry would lose the run's place on the board, so the browser asks first
 window.addEventListener('beforeunload', (e) => {
   if (screen !== 'initials') return;
   e.preventDefault();
@@ -1079,7 +1017,6 @@ function skipInitials() {
   confirmHold = CONFIRM_HOLD;
 }
 
-/** The game-over card's line about this run's submission, or null when nothing was submitted. */
 function submitStatus() {
   return { sending: TEXT.board.loading, sent: TEXT.board.sent, waiting: TEXT.board.queued, offline: TEXT.board.offline }[runBoard?.outcome] ?? null;
 }
@@ -1092,15 +1029,13 @@ function currentBoard() {
 
 const bandOf = (level) => Math.max(0, BANDS.findIndex(([lo, hi]) => level >= lo && level <= hi));
 
-/** How many characters a board row gets: the menu's text width in the monospace font, less one for safety. Never
- *  below 13, the longest legal row once the rank drops (`SAM.1,000,000`, the blocks cap). */
+/** 13 fits the longest legal row once the rank drops (`AAA.1,000,000`, the blocks cap). */
 function rowChars() {
   return Math.max(13, Math.floor((renderer.menuWidth() - renderer.layout.unit * 3) / renderer.measure('0')) - 1);
 }
 
 const isMine = (row) => (!!row.uid && row.uid === lb().uid) || (!!runBoard?.id && row.id === runBoard.id);
 
-/** Opens the rankings on the board the player was last looking at: the finished run's, or the mode set up last. */
 function openBoards(from) {
   const s = boardState;
   const fromRun = from === 'over' && game;
@@ -1124,7 +1059,6 @@ function closeBoards() {
   go(boardState.from === 'over' && game?.gameOver ? 'over' : 'title', TEXT.board.open);
 }
 
-/** The rankings read aloud as rank, initials, and score (or blox), never the dot runs. */
 function announceBoard() {
   const s = boardState;
   const board = currentBoard();
@@ -1142,14 +1076,14 @@ function announceBoard() {
   announce(parts.join('. '));
 }
 
-/** Lets go of every held control; used when the page loses focus and key releases can no longer arrive. */
+/** For when the page loses focus and key releases can't arrive. */
 function releaseInputs() {
   controls.releaseAll();
   keyboard.clear();
   pad.clear();
 }
 
-// An explicit pause keeps held keys held, as Lightblocks does; releases made while paused still go through
+// Held keys stay held through a pause, as in Lightblocks
 function pause() {
   if (screen !== 'playing') return;
   sound.ui('pause');
@@ -1165,7 +1099,7 @@ function resume() {
   const starting = screen === 'ready';
   music.setLevel(musicLevel());
   music.play();
-  // After play(), so the Go jingle already hears the song's opening key
+  // After play(), so the Go jingle gets the song's opening key
   sound.ui('go');
   game.resume();
   renderer.setPaused(false);
@@ -1175,14 +1109,10 @@ function resume() {
   announce(starting ? TEXT.say.start(spoken(plain(FAMILIES[setup.family].name)), setup.level) : TEXT.say.resumed);
 }
 
-/** The Osminok Ocean dive plays under a run while that theme is on; everything else silences it. */
 const diving = () => !!game && renderer.theme.id === OCEAN_THEME_ID && ownsTheme(wallet, renderer.theme);
 
-// The music sinks with the dive: open above water, faint from the plunge, deep under water by the Unknowable Deep
 const diveMuffle = () => Math.sqrt(Math.min(1, Math.max(0, depthFor(game.lines) - PLUNGE_DEPTH) / (DIVE_ZONES.at(-1).from - PLUNGE_DEPTH)));
 
-/** An owned theme's ambient loop, following the SFX setting: half-muffled on the menus and the Go prompt as a
- *  preview, then in a run it copies the music's treatments (so the over, initials, and rankings screens stay quiet). */
 function syncAmbience() {
   ambience.setSpec(ownsTheme(wallet, renderer.theme) ? renderer.theme.ambience : null);
   ambience.setEnabled(data.settings.sfx);
@@ -1221,7 +1151,6 @@ function restart() {
   startGame();
 }
 
-// Quitting abandons the run; only pausing, hiding the tab, or closing the page keeps it resumable
 function quit() {
   if (game && !game.gameOver) recordRun(data, game);
   clearRun();
@@ -1229,7 +1158,7 @@ function quit() {
   controls.attach(null);
   renderer.detach();
   sound.detach();
-  // The ambience goes back to its menu preview before the stop, so it never opens up on the way
+  // Before music.stop(), as in begin()
   syncOcean();
   music.stop();
   go('title', titleIndex(setup.family));
@@ -1245,13 +1174,11 @@ function onControl({ game: action, menu, down, toggle }) {
     return;
   }
   if (screen === 'paused' || screen === 'ready') {
-    // The pause control toggles, so Start or P never doubles as confirming a menu row
+    // Start is also menu confirm, so it must never pick a row here
     if (action === 'pause') { if (down) resume(); return; }
     if (!down && HELD_ACTIONS.has(action)) controls.handle(action, false);
   }
   if (!down || !menuModel) return;
-  // Editing initials claims the arrows (up and down change the glyph, left and right move); confirm and back go
-  // through the rows below as usual, so the confirm hold still guards the press that starts editing
   if (screen === 'initials' && runBoard?.entry?.editing) {
     if (menu === 'up' || menu === 'down') { sound.ui('move'); stepGlyph(menu === 'up' ? 1 : -1); return; }
     if (menu === 'left' || menu === 'right') { sound.ui('move'); moveGlyph(menu === 'left' ? -1 : 1); return; }
@@ -1274,7 +1201,6 @@ function onControl({ game: action, menu, down, toggle }) {
   }
 }
 
-// The pad's controls, opened with Select from the title; going back lands on the row it was opened from
 let controlsFrom = 0;
 function openControls() {
   controlsFrom = selected;
@@ -1284,7 +1210,7 @@ function closeControls() {
   go('title', controlsFrom);
 }
 
-/** The next row up or down, wrapping, past rows marked `nav: false`. */
+/** Rows marked `nav: false` are tap targets only. */
 function nextRow(d) {
   const items = menuModel.items;
   let i = selected;
@@ -1311,7 +1237,6 @@ function toCanvas(e) {
 
 function hit(e) {
   const [x, y] = toCanvas(e);
-  // Rows scrolled out of a tall menu's visible band can't be tapped through the art around it
   const band = renderer.lastMenu;
   if (band && (y < band.top || y > band.bottom)) return -1;
   return hitBoxes.findIndex((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
@@ -1325,7 +1250,6 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointerup', () => {
-  // A drag that scrolled shouldn't also count as a tap on whatever row it ended over
   if (drag?.moved) swallowClick = true;
   drag = null;
 });
@@ -1349,7 +1273,7 @@ canvas.addEventListener('pointermove', (e) => {
       return;
     }
   }
-  // The initials screen's selection moves only by keys, pads, and taps, so the mouse can't pull it off the glyphs mid-edit
+  // The mouse must not pull the initials selection off the glyphs mid-edit
   if (!menuModel || e.pointerType !== 'mouse' || screen === 'initials') return;
   const i = hit(e);
   if (i >= 0 && i !== selected) select(i, false);
@@ -1380,7 +1304,6 @@ canvas.addEventListener('click', (e) => {
   }
   if (screen !== 'initials') selected = i;
   invalidate();
-  // Clicking an arrow, or the left or right third of an adjustable row, steps its value instead of selecting it
   if (item.adjust) {
     const [x] = toCanvas(e);
     const b = hitBoxes[i];
@@ -1405,7 +1328,6 @@ const touch = new TouchInput({
   pause: () => pause(),
   changed: invalidate,
   holdHit: (x, y) => {
-    // Only the strip actually on screen counts, so a tap can't hold through a button nobody can see
     const r = renderer.holdButton && renderer.holdButtonRect();
     return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
   },
@@ -1420,7 +1342,6 @@ window.addEventListener('keydown', () => {
   if (usingTouch) { usingTouch = false; hintChanged(); }
 }, { capture: true });
 
-// The title's controls hint follows whatever was used last: a pad press shows the button glyphs, keys or a tap don't
 let usingPad = false;
 function usePad(on) {
   if (on === usingPad) return;
@@ -1428,7 +1349,6 @@ function usePad(on) {
   hintChanged();
 }
 
-// The title's and the initials screen's hints follow the input in use
 function hintChanged() {
   if (screen === 'title' || screen === 'initials') refreshMenu();
   else invalidate();
@@ -1439,8 +1359,7 @@ window.addEventListener('gamepaddisconnected', (e) => {
 });
 canvas.addEventListener('contextmenu', (e) => { if (data.settings.touch.mouse) e.preventDefault(); });
 
-// Audio may only start inside a user gesture, and a tap only counts as one when the finger lifts (pointerup or
-// touchend), so every gesture event tries; the title's ambience preview may have been refused before, so it retries too
+// Audio starts only inside a user gesture, and a tap counts as one only when the finger lifts, so every event tries
 function wakeAudio() {
   sound.unlock();
   ambience.wake();
@@ -1448,24 +1367,20 @@ function wakeAudio() {
 }
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'touchend', 'mousedown']) window.addEventListener(type, wakeAudio, { capture: true });
 
-// Another tab saved: take its credits, purchases, and bests so neither tab's progress erases the other's
 window.addEventListener('storage', (e) => {
   if (e.key !== null && e.key !== 'cuckblox') return;
   syncData(data);
   refreshMenu();
-  // A theme another tab bought may bring its ambience here too
   syncAmbience();
 });
 
-// The initials screen takes typed letters and digits (and Backspace, while editing) as glyphs. KeyboardInput claims only its own keys, so
-// these are claimed here, on that screen alone; modifier combos and every other key pass through untouched.
 canvas.addEventListener('keydown', (e) => {
   if (screen !== 'initials' || e.ctrlKey || e.metaKey || e.altKey) return;
   const glyph = /^[a-z0-9]$/i.test(e.key);
   if (!glyph && e.key !== 'Backspace') return;
   e.preventDefault();
   e.stopPropagation();
-  // Rotate and hold (X, Z, C) are glyphs too, so one still held or hammered from the run must not start typing
+  // X, Z, and C are glyphs too, so one held or hammered from the run must not start typing
   if (e.repeat || screenTime < confirmHold) return;
   if (glyph) {
     sound.ui('move');
@@ -1477,7 +1392,6 @@ canvas.addEventListener('keydown', (e) => {
 });
 
 canvas.addEventListener('blur', loseFocus);
-// A hidden tab pauses the run like any lost focus, and stops the song outright rather than muffling it
 document.addEventListener('visibilitychange', () => {
   sound.setHidden(document.hidden);
   ambience.setHidden(document.hidden);
@@ -1493,18 +1407,18 @@ window.addEventListener('pagehide', () => {
   ambience.setHidden(true);
   sound.setHidden(true);
 });
-// A page restored from the back-forward cache gets its loop and its audio back
+// Restored from the back-forward cache
 window.addEventListener('pageshow', () => {
   ambience.setHidden(!!document.hidden);
   sound.setHidden(!!document.hidden);
 });
 new ResizeObserver(() => {
   renderer.resize();
-  // Board rows are padded to the panel's width, so they're rebuilt when it changes
+  // Board rows are padded to the panel's width
   if (screen === 'board') refreshMenu();
   invalidate();
 }).observe(canvas);
-// A new pixel density (zoom, another monitor, a phone preset) can keep the CSS size, so ResizeObserver never fires
+// A new pixel density can keep the CSS size, so ResizeObserver never fires
 function watchPixelRatio() {
   matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener('change', () => {
     renderer.resize();
@@ -1514,16 +1428,14 @@ function watchPixelRatio() {
 }
 watchPixelRatio();
 
-// Loop. The canvas is only redrawn when the renderer or the menus changed; most frames of play draw nothing.
+// Loop
 
 let accumulator = 0;
 let last = performance.now();
 let uiDirty = true;
 let titleAnimating = false;
-// The title wordmark's last drawn box, for taps, and the glow ring a tap sent out
 let lastMark = null;
 let wordmarkPulse = null;
-// Menus taller than the screen scroll: by keys (following the selection), by dragging, or by the wheel
 let menuScroll = 0;
 let menuFollow = true;
 let drag = null;
@@ -1536,7 +1448,7 @@ function updateFps(now) {
   perf.prev = now;
   if (now - perf.since < 500) return;
   const secs = (now - perf.since) / 1000;
-  // LOW is the slowest single frame of the last three seconds, so short hitches show up
+  // LOW is the slowest frame of the last three seconds
   perf.worsts = [...perf.worsts.slice(-5), perf.worst];
   perf.worst = 0;
   const low = Math.round(1000 / Math.max(...perf.worsts, 1));
@@ -1547,7 +1459,6 @@ function updateFps(now) {
 }
 
 function frame(now) {
-  // Long gaps (hidden tab, stalls) are dropped rather than fast-forwarded
   const raw = now - last;
   const dt = Math.min(MAX_FRAME, Math.max(0, raw / 1000));
   last = now;
@@ -1561,7 +1472,6 @@ function frame(now) {
     }
   }
   screenTime += dt;
-  // The game-over pause also waits out the top-10 check, which settles or times out within CHECK_MS
   if (screen === 'over-wait' && screenTime >= GAME_OVER_PAUSE && (runBoard?.verdict !== undefined || screenTime >= GAME_OVER_PAUSE + CHECK_MS / 1000)) afterGameOver();
 
   renderer.update(dt);
@@ -1586,8 +1496,6 @@ function drawFrame() {
   titleAnimating = false;
   const L = renderer.layout;
   if (screen === 'title') {
-    // The wordmark runs wider than the menu panel and the tagline spans the panel exactly. On short screens the art
-    // shrinks and moves up to make room, and if the menu still doesn't fit, it scrolls below the tagline.
     const panel = renderer.menuWidth();
     const pulse = wordmarkPulse && { ...wordmarkPulse, age: screenTime - wordmarkPulse.at };
     if (pulse && pulse.age >= PULSE_LIFE) wordmarkPulse = null;
@@ -1595,7 +1503,6 @@ function drawFrame() {
     const markWidth = Math.min(L.W * 0.86, panel * 1.6);
     const below = L.unit * 2.8 + renderer.fontPx(tagSize) * 0.8 + renderer.menuHeight(menuModel);
     let cell = renderer.wordmarkCell(markWidth);
-    // The art and menu sit as one block, centered with equal room above and below
     let markTop = (L.H - cell * 5 - below) / 2;
     if (markTop < L.unit) {
       cell = renderer.wordmarkCell(markWidth, Math.floor((L.H - L.unit * 2 - below) / 5));
@@ -1620,18 +1527,15 @@ function drawFrame() {
     if (usingTouch) renderer.drawPauseButton();
     if (renderer.holdButton) renderer.drawHoldButton();
   }
-  // The theme picker's swatch animates with wraps that move
   if (screen === 'themes' && renderer.theme.fps && !renderer.reducedMotion) titleAnimating = true;
-  // Bottom-left, outlined, so it never sits on the stats
   if (data.settings.fps && perf.text) {
     const look = { color: renderer.theme.dimText, glow: 0, outline: renderer.theme.calloutOutline, staryllic: 0 };
     const y = L.H - L.unit * 0.6;
     renderer.text(perf.text, L.unit * 0.6, y, look);
-    // Any ?perf= flags in effect get the line above, so a screenshot says what was tested and portrait still fits it
     if (PERF.label) renderer.text(PERF.label.toUpperCase(), L.unit * 0.6, y - renderer.fontPx(1) * 1.5, look);
   }
   if (sound.blocked && (data.settings.sfx || data.settings.music > 0)) {
-    // On its own strip of background, since on a phone it lands across the menu frame
+    // Backed by a strip, since on a phone it lands across the menu frame
     const w = renderer.measure(TEXT.audioBlocked) + L.unit;
     const h = renderer.fontPx(1) * 1.6;
     const y = L.H - L.unit * 0.6;
@@ -1645,7 +1549,7 @@ async function boot() {
   try {
     await Promise.race([document.fonts.load('22px "Departure Mono"'), new Promise((r) => setTimeout(r, 1500))]);
   } catch {
-    // Fall back to the monospace stack
+    // Monospace fallback
   }
   paintPage(renderer.theme);
   applyTube();
@@ -1654,13 +1558,11 @@ async function boot() {
   if (PERF.viewport) showViewportReadout(canvas);
   renderer.resize();
   go('title', Math.max(0, titleIndex(setup.family)));
-  // The title previews an owned theme's ambience as soon as the audio context exists
   syncAmbience();
   canvas.focus({ preventScroll: true });
   requestAnimationFrame((t) => { last = t; frame(t); });
-  // Audio starts after the first frame so it never delays the picture; the one context carries every sound
+  // After the first frame, so audio never delays the picture
   setTimeout(() => sound.load().then(() => {
-    // The sound prompt comes and goes with the context
     sound.context?.addEventListener?.('statechange', invalidate);
     ocean.setContext(sound.context);
     ambience.setContext(sound.context);

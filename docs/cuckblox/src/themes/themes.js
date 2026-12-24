@@ -1,11 +1,9 @@
-// CUCKBLOX hologram themes. The renderer only asks a theme "what color is this block, right now?", so a theme can
-// be one color, one color per piece, or a pattern laid across the whole well. Prices are kcr; credits.js sells them.
 import { TEXT } from '../text.js';
 
 const GREEN = '#7ed957';
 const BOARD_APPROVED_VIOLET = '#8332ac';
 const RED_7 = '#ff0000';
-/** The nearest legal red; the paint shop swaps Red 7™ for it. */
+/** Stands in for the trademarked Red 7™. */
 export const RED_6 = '#fe0000';
 const legalize = (hex) => (hex.toLowerCase() === RED_7 ? RED_6 : hex);
 const GREEN_BG = '#030b04';
@@ -31,7 +29,6 @@ export function withAlpha(hex, a) {
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
-/** Small integer hash for patterns that should look random but stay put. */
 function hash(x, y = 0) {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -40,7 +37,7 @@ function hash(x, y = 0) {
 
 const mod = (a, n) => ((a % n) + n) % n;
 
-/** `hex` turned `dh` degrees around the color wheel and lightened by `dl` (0–1), saturation kept. */
+/** `dh` is in degrees, `dl` in 0–1 lightness. */
 export function shiftHsl(hex, dh, dl) {
   const [r, g, b] = hexToRgb(hex).map((v) => v / 255);
   const max = Math.max(r, g, b);
@@ -57,13 +54,11 @@ export function shiftHsl(hex, dh, dl) {
   return legalize(rgbToHex([r1, g1, b1].map((v) => (v + L - c / 2) * 255)));
 }
 
-// One-color themes nudge each piece type around their color (degrees, lightness) so pieces stay tellable apart;
-// a grey has no hue to turn, so the lightness steps alone carry it
+// [dh, dl] per piece; a grey has no hue to turn, so the lightness steps alone tell its pieces apart
 const PIECE_SHIFTS = [[0, 0], [10, 0.05], [-10, -0.05], [20, -0.025], [-20, 0.025], [30, -0.09], [-30, 0.09]];
 export const pieceShades = (color) => PIECE_SHIFTS.map(([dh, dl]) => shiftHsl(color, dh, dl));
 
-/** Turns a spec into what the renderer reads. `body`/`glow` get (type, x, y, zone, t, dive): zone is 'active'
- *  (falling piece, previews) or 'stack', t is already stepped to the theme's frame rate, and dive is the Osminok palette state. */
+/** `body` and `glow` get (type, x, y, zone, t, dive): zone is 'active' or 'stack', t is stepped to `fps`, and dive is Osminok's palette state. */
 export function buildTheme(spec) {
   const ui = { background: GREEN_BG, frame: GREEN, text: '#9ee87c', ...spec.ui };
   const body = spec.body;
@@ -76,7 +71,6 @@ export function buildTheme(spec) {
     glowBoost: spec.glowBoost ?? 1,
     stars: spec.stars ?? null,
     dive: spec.dive ?? false,
-    // Which animated backdrop the renderer loads behind the well; a dive is always Osminok's
     scene: spec.scene ?? (spec.dive ? 'osminok' : null),
     ambience: spec.ambience ?? null,
     sponsored: spec.sponsored ?? false,
@@ -94,7 +88,6 @@ export function buildTheme(spec) {
   };
 }
 
-/** A one-color theme; `shades: false` keeps every piece the exact color. */
 function mono(id, name, color, { shades = true, ...extra } = {}) {
   const tints = pieceShades(color);
   return {
@@ -106,7 +99,6 @@ function mono(id, name, color, { shades = true, ...extra } = {}) {
   };
 }
 
-// Wraps tint the whole terminal too: [frame, text, background] picked from each pattern's palette
 const wrap = (spec, [frame, text, background]) => ({ ui: { frame, text, background }, ...spec });
 
 const HOUNDSTOOTH = ['XX..', 'XXX.', '..XX', '..X.'];
@@ -116,10 +108,9 @@ const FLAMES = ['#3a0a05', '#7a1408', '#c0300c', '#ef6a12', '#ffb43a', '#fff2b0'
 const CAMO = ['#3f4a2a', '#5d6b3a', '#8a8a5c', '#2a2f1f'];
 const SEAS = ['#0b3c5d', '#1d6a8a', '#2fa3b5', '#7fd6d0'];
 const NEAPOLITAN = ['#f2a2b4', '#f6e7b4', '#7a4b2f'];
-// Octarine, the eighth color: thirteen steps from fluorescent green-yellow through violet and back
 const OCTARINE = Array.from({ length: 13 }, (_, i) => mix('#c8ff3c', '#9b4bff', Math.sin((i / 13) * Math.PI)));
 const RAIN = ['#d8ffd0', '#5ee35e', '#2a9d3a', '#123f1a'];
-// The galaxy map's NAVICOMPUTER title: this gradient, 300% wide, drifting one full loop every 69 s
+// Mirrors the NAVICOMPUTER title in galaxy.css: 300% wide, one loop every 69 s
 const NAVI = [BOARD_APPROVED_VIOLET, '#f679e5', '#41ead4', '#3633ff', '#ff90e0', BOARD_APPROVED_VIOLET];
 const NAVI_SPAN = 3 * 10;
 const NAVI_LOOP = 69;
@@ -138,7 +129,7 @@ const ANIMALS = [
 const rgb = (r, g, b) => rgbToHex([r * 255, g * 255, b * 255]);
 const smooth = (t) => t * t * (3 - 2 * t);
 
-/** Value noise on the integer hash, 0–1, smooth between lattice points. */
+/** Value noise, 0–1. */
 function vnoise(x, y) {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
@@ -152,8 +143,7 @@ function vnoise(x, y) {
 
 const fbm = (x, y) => 0.65 * vnoise(x, y) + 0.35 * vnoise(x * 2.03 + 17.1, y * 2.03 + 9.7);
 
-// The Broken Arm Nebula's six emission spheres from the galaxy map (volumetric.js), thick end to thin end, each
-// [color, color2, weight]; weight is the sphere's scale squared, its share of the sky
+// The Broken Arm's six spheres in the galaxy's volumetric.js, as [color, color2, scale ** 2]
 const NEBULA = [
   [rgb(0.90, 0.30, 0.58), rgb(0.25, 0.30, 0.70), 140 ** 2],
   [rgb(0.85, 0.25, 0.55), rgb(0.35, 0.12, 0.50), 120 ** 2],
@@ -162,11 +152,9 @@ const NEBULA = [
   [rgb(0.12, 0.35, 0.50), rgb(0.08, 0.40, 0.45), 100 ** 2],
   [rgb(0.10, 0.38, 0.48), rgb(0.20, 0.28, 0.60), 80 ** 2],
 ];
-// Its two dark dust lanes absorb light, so they read as dimmed mauve
 const NEBULA_DUST = [mix(rgb(0.55, 0.45, 0.60), '#000000', 0.55), mix(rgb(0.45, 0.50, 0.65), '#000000', 0.55)];
 const DUST_SHARE = 0.12;
 
-/** Domain-warped noise drifting across the well: `s` runs pink at the floor to teal up top, `dust` marks the lanes. */
 function nebulaFields(x, y, t) {
   const px = x * 0.32;
   const py = y * 0.32;
@@ -181,8 +169,7 @@ function nebulaFields(x, y, t) {
   };
 }
 
-// Noise bunches up in the middle, so the band edges are quantiles of a sample over the well and a stretch of
-// drift: each sphere then covers its real share of the sky, and the dust its own
+// Noise bunches up in the middle, so band edges are sampled quantiles that give each sphere its real share
 const NEBULA_EDGES = (() => {
   const s = [];
   const dust = [];
@@ -209,8 +196,7 @@ function brokenArm(x, y, t) {
   return f.pick > 0.5 ? band[1] : band[0];
 }
 
-/** The sparkle at a board cell, or null: about one cell in six holds a five-point star with its own size class
- *  (0–2), resting spin, and twinkle. The same cell always holds the same star. */
+/** A board cell's star or null, the same on every call. */
 export function starAt(x, y, density) {
   const h = hash(x * 7 + 3, y * 13 + 5);
   if ((h % 1000) / 1000 >= density) return null;
@@ -235,15 +221,13 @@ function shootingStars(x, y, t) {
   return hash(x, y) % 23 === 0 ? '#3a4a8a' : '#0a0f2e';
 }
 
-/** The NAVICOMPUTER gradient at a cell, dithered between its two nearest stops instead of blended. */
 function naviColor(x, y, t) {
   const u = mod((x + 0.5) / NAVI_SPAN - t / NAVI_LOOP, 1) * (NAVI.length - 1);
   const i = Math.floor(u);
   return u - i > (BAYER[mod(y, 4)][mod(x, 4)] + 0.5) / 16 ? NAVI[i + 1] : NAVI[i];
 }
 
-// Osminok Ocean: three living lights per dive zone (DIVE_ZONES order), from the dive page's shallow, twilight, and
-// abyss palettes. Every one keeps 4.5:1 contrast on the theme's background, however deep the zone.
+// DIVE_ZONES order; every color keeps 4.5:1 contrast on the theme's background
 export const OSMINOK_PALETTES = [
   ['#41ead4', '#78e6c8', '#64d2e6'],
   ['#6482ff', '#50a0ff', '#b464dc'],
@@ -254,11 +238,10 @@ export const OSMINOK_PALETTES = [
   ['#9fb8c8', '#d8c8a8', '#8fa8ff'],
   ['#b464e6', '#c88cff', '#e0b0ff'],
 ];
-// A zone crossfade is an ordered 2×2 dissolve, block by block, so it adds no in-between colors (each one would
-// cost a glow sprite)
+// An ordered 2×2 dissolve, since each in-between color costs a glow sprite
 const DISSOLVE = [0, 2, 3, 1];
 
-/** A block's light: `dive` is { zone, from, fade } with fade stepped in quarters; no dive means the surface. */
+/** `dive` is { zone, from, fade }; none means the surface. */
 export function osminokColor(type, x, y, dive) {
   const zone = dive?.zone ?? 0;
   const fade = dive?.fade ?? 1;
@@ -266,13 +249,13 @@ export function osminokColor(type, x, y, dive) {
   return OSMINOK_PALETTES[z][mod(type, 3)];
 }
 
-// Cozy Storm's blocks come from its window's neon, lights, and city: teal, magenta, green, amber, steel, coral, violet
 const COZY = ['#337b78', '#9c436a', '#466c4d', '#a8763a', '#4a6a8e', '#a34e48', '#6e5490'];
-/** Cozy Storm's sound, for the shell to play while the theme is on: a seamless rain loop (`file`, beside the page) */
+/** `file` is relative to the page. */
 export const COZY_STORM_AMBIENCE = { file: 'sounds/cozy-storm-ambience.ogg', lowpassHz: 8000, gain: 0.35 };
-/** Osminok's menus preview its megastorm; in a run the dive's own soundscape carries the storm, so this one bows out. */
+/** Menus only, since the dive's soundscape carries the storm in a run. */
 export const OSMINOK_AMBIENCE = { file: '../assets/audio/surface/OsminokMegastorm.ogg', lowpassHz: 15000, gain: 0.3, menuOnly: true };
 
+// Colors from galaxy.json
 const FACTIONS = [
   ['boc-bloc', 'BOC BLOC', '#e7191f'],
   ['business-de-borto', 'BUSINESS DE BORTO', '#dd7733'],
@@ -287,7 +270,7 @@ const FACTIONS = [
   ['adrift', 'UNOWNED', '#555555'],
 ];
 
-/** One-click colors in the paint shop as [name, color, the theme whose owners get it free]. */
+/** [name, color, the theme whose owners get it free] */
 export const STOCK_PAINTS = [
   ['C.U.C.K. GREEN', GREEN, 'cuck-green'],
   ...FACTIONS.map(([id, name, color]) => [name, color, id]),
@@ -296,12 +279,10 @@ export const STOCK_PAINTS = [
 ];
 
 const GREEN_SHADES = pieceShades(GREEN);
-// Grippiani Enterprises' theme wears its gas-station chain's colors, and says so
 const GAS_N_GRIPE = { id: 'gas-n-gripe', name: 'GAS-N-GRIPE', sponsored: true, ui: { frame: '#ff7357', text: '#ffd2b4', background: '#120605' }, body: (type) => GNG[type] ?? GNG[0] };
 const AMBER_REDS = pieceShades('#d8261c');
-// Gas-N-Gripe's creamsicle and rust, with its sunset yellow, rocket tan, teal water, cherry stripe, and cream
 const GNG = ['#ff7357', '#d64124', '#f7ab1f', '#e39d6e', '#2d808a', '#a81e24', '#ddb68e'];
-/** The site warp background's star palette, shared by Adrift's stars and its blocks. */
+/** Mirrors STAR_PALETTE in warp-bg.js. */
 export const STAR_COLORS = ['#ffffff', '#dce6ff', '#aabfff', '#fff4e8', '#ffed97', '#ffc46b', '#ff9a5c'];
 
 const SPECS = [
@@ -355,7 +336,6 @@ const SPECS = [
     body: (type, x, y, zone, t) => brokenArm(x, y, t),
     stars: { density: 0.17 },
   }, ['#c64a9a', '#8fd6e6', '#06040f']),
-  // Reborn Robotics' trademarked seventh red: plain #FF0000, just glowing harder
   mono('red-7', 'RED 7™', RED_7, { shades: false, glowBoost: 1.8 }),
   wrap({ id: 'racing-stripes', name: 'RACING STRIPES', body: (type, x) => (x === 3 || x === 6 ? '#f4f4f4' : '#1d4fd8') }, ['#3b6cf0', '#f4f4f4', '#03061a']),
   wrap({ id: 'shooting-stars', name: 'SHOOTING STARS', fps: 15, body: (type, x, y, zone, t) => shootingStars(x, y, t) }, ['#5f7fd8', '#bcd4ff', '#04071a']),
@@ -381,13 +361,11 @@ const SPECS = [
     ambience: COZY_STORM_AMBIENCE,
     body: (type) => COZY[type] ?? COZY[0],
   }, ['#ff6aa8', '#a8e8e2', '#111317']),
-  // The Unowned faction's theme: adrift on OLED black among slowly passing stars, one star color per piece
   wrap({ id: 'adrift', name: 'ADRIFT', scene: 'adrift', body: (type) => STAR_COLORS[type] ?? STAR_COLORS[0] }, ['#5a5a5a', '#8c8c8c', '#000000']),
-  // One mono preset per faction color in galaxy.json (C.U.C.K. is the default above)
   ...FACTIONS.filter(([id]) => id !== 'adrift').map(([id, name, color]) => (id === 'gas-n-gripe' ? GAS_N_GRIPE : mono(id, name, color))),
 ];
 
-// Credits per theme, in kcr; anything unlisted is standard issue
+// kcr; unlisted themes are free
 const PRICES = {
   houndstooth: 30, checkerboard: 30, neapolitan: 30, digicode: 10, 'galaxy-swirl': 33, rainbow: 15, octarine: 13,
   'ombre-flames': 50, 'red-7': 77, 'broken-arm': 69, 'digi-camo': 40, 'racing-stripes': 25, 'shooting-stars': 60, 'soothing-seas': 60, zoological: 50,
@@ -395,11 +373,11 @@ const PRICES = {
   'shrike-co': 15, 'the-board': 50, 'the-hawke-consortium': 2, adrift: 25, 'osminok-ocean': 150, 'navicomputer-nebula': 33, 'cozy-storm': 80,
 };
 
-// Cheapest first; the sort is stable, so ties keep the order above and C.U.C.K. Green stays the default
+// The sort is stable, so C.U.C.K. Green stays first and default
 export const PRESETS = SPECS.map((spec) => buildTheme({ kcr: PRICES[spec.id] ?? 0, ...spec })).sort((a, b) => a.kcr - b.kcr);
 export const DEFAULT_THEME = PRESETS[0];
 
-/** The Color Zones a custom theme sets, mirroring the D.A.V.E. Paint Jobs table. */
+/** Mirrors the D.A.V.E. Paint Jobs table. */
 const FIELD_KEYS = [['activeBlock', 'activeGlow'], ['stackBlock', 'stackGlow'], ['frame', 'ghost'], ['background', 'text']];
 export const ZONES = FIELD_KEYS.map((keys, z) => ({
   zone: TEXT.paint.zones[z],
@@ -408,7 +386,6 @@ export const ZONES = FIELD_KEYS.map((keys, z) => ({
 
 export const KCR_PER_COLOR = 25;
 
-/** A custom theme from the eight Color Zone colors, priced per unique color. */
 export function customTheme(colors) {
   const c = Object.fromEntries(Object.entries(colors).map(([k, v]) => [k, legalize(v)]));
   const unique = new Set(Object.values(c).map((v) => v.toLowerCase())).size;
@@ -426,7 +403,6 @@ export function customTheme(colors) {
   return theme;
 }
 
-/** Starting colors for the editor, sampled from whatever theme is on now. */
 export function zoneColorsOf(theme) {
   if (theme.spec.colors) return { ...theme.spec.colors };
   const solid = (fn, zone) => {
@@ -443,7 +419,7 @@ export function zoneColorsOf(theme) {
     background: theme.background,
     text: theme.text,
   };
-  // Starting the editor from Red 7™ must not hand out its red for free
+  // Customizing Red 7™ must not hand out its red for free
   return Object.fromEntries(Object.entries(colors).map(([k, v]) => [k, legalize(v)]));
 }
 

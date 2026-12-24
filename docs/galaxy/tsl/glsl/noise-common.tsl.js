@@ -1,8 +1,3 @@
-/* Shared noise functions for galaxy procedural shaders.
-   Imported by planet/star bake and detail shaders. */
-
-// Three.js TSL r183 — manually patched from transpiler output
-
 import {
 	sub, sin, cos, vec3, Fn, dot, fract, floor, mul, vec4, float, add,
 	Loop, If, Break, abs, clamp, pow, select, log, int, exp,
@@ -28,7 +23,7 @@ export const hash33 = /*@__PURE__*/ Fn( ( [ p_immutable ] ) => {
 
 }, { p: 'vec3', return: 'vec3' } );
 
-/* Value-only gradient noise for vertex displacement; not gnoised(p).x, which uses different arithmetic */
+/* Not interchangeable with gnoised( p ).x, whose arithmetic differs */
 
 export const gnoise = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
@@ -40,7 +35,7 @@ export const gnoise = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
 }, { p: 'vec3', return: 'float' } );
 
-/* 3D gradient noise with analytical derivatives — returns vec4(value, dx, dy, dz) */
+/* vec4( value, gradient ) */
 
 export const gnoised = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
@@ -71,7 +66,7 @@ export const gnoised = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
 }, { p: 'vec3', return: 'vec4' } );
 
-/* FBM with analytical derivatives — slopeness suppresses amplitude at steep slopes */
+/* vec4( value, gradient ); slopeness damps the octaves on steep slopes */
 
 export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness ] ) => {
 
@@ -97,8 +92,7 @@ export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness ] ) => {
 
 }, { p: 'vec3', slopeness: 'float', return: 'vec4' } );
 
-/* fbmd with a runtime octave cap (uQuality LOD) — octaves 4 is bit-identical to fbmd.
-   Fixed loop bound + Break for WGSL portability, same pattern as ridgedFbm. */
+/* At 4 octaves, fbmdO and fbmO match fbmd and fbm bit for bit */
 
 export const fbmdO = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, octaves ] ) => {
 
@@ -130,8 +124,6 @@ export const fbmdO = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, octaves ] ) =
 
 }, { p: 'vec3', slopeness: 'float', octaves: 'float', return: 'vec4' } );
 
-/* Value-only FBM — cheaper, no derivative tracking */
-
 export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness ] ) => {
 
 	const p = p_immutable.toVar();
@@ -153,8 +145,6 @@ export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness ] ) => {
 	return v;
 
 }, { p: 'vec3', slopeness: 'float', return: 'float' } );
-
-/* fbm with a runtime octave cap — octaves 4 is bit-identical to fbm */
 
 export const fbmO = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, octaves ] ) => {
 
@@ -184,9 +174,7 @@ export const fbmO = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, octaves ] ) =>
 
 }, { p: 'vec3', slopeness: 'float', octaves: 'float', return: 'float' } );
 
-/* Ridged FBM — sharp crests via folded noise, weight feedback so small
-   waves ride on large ones. Returns 0–~1.2 (can overshoot slightly).
-   Fixed upper bound loop for mobile WebGL2 driver portability. */
+/* 0–0.9. The constant loop bound is for mobile WebGL2 drivers. */
 
 export const ridgedFbm = /*@__PURE__*/ Fn( ( [ p, freq_immutable, lacunarity, octaves ] ) => {
 
@@ -217,9 +205,7 @@ export const ridgedFbm = /*@__PURE__*/ Fn( ( [ p, freq_immutable, lacunarity, oc
 
 }, { p: 'vec3', freq: 'float', lacunarity: 'float', octaves: 'int', return: 'float' } );
 
-/* Terrain height dispatch over fbmdO/ridgedFbm — 0 smooth / 1 fractal (default) / 2 ridged.
-   octaves is the caller's octave BUDGET (~2–4), not a 0–1 blend, so it is capped/clamped
-   rather than fed to mix(). Returns vec4(value, dx, dy, dz) like fbmd. */
+/* vec4( value, gradient ); terrainType is 0 smooth, 1 fractal, 2 ridged, and octaves is a count, about 2–4 */
 
 export const terrainHeightMixed = /*@__PURE__*/ Fn( ( [ p, slopeness, octaves, terrainType ] ) => {
 
@@ -249,9 +235,7 @@ export const terrainHeightMixed = /*@__PURE__*/ Fn( ( [ p, slopeness, octaves, t
 
 }, { p: 'vec3', slopeness: 'float', octaves: 'float', terrainType: 'int', return: 'vec4' } );
 
-/* Hexagonal columnar jointing (Giant's Causeway basalt) — three 60°-spaced plane
-   waves in a seeded plane make a honeycomb; value peaks along the cell walls so
-   callers can threshold it as crack lines like a ridgedFbm crest. */
+/* Peaks along the cell walls, like a ridgedFbm crest */
 
 export const hexColumns = /*@__PURE__*/ Fn( ( [ p, freq, seed ] ) => {
 
@@ -268,7 +252,7 @@ export const hexColumns = /*@__PURE__*/ Fn( ( [ p, freq, seed ] ) => {
 
 }, { p: 'vec3', freq: 'float', seed: 'float', return: 'float' } );
 
-/* Single Gerstner wave on a unit sphere */
+/* On a unit sphere: vec4( height, gradient ) */
 
 export const gerstnerWave = /*@__PURE__*/ Fn( ( [ sp, dir, freq, amp, steep, phase ] ) => {
 
@@ -282,7 +266,7 @@ export const gerstnerWave = /*@__PURE__*/ Fn( ( [ sp, dir, freq, amp, steep, pha
 
 }, { sp: 'vec3', dir: 'vec3', freq: 'float', amp: 'float', steep: 'float', phase: 'float', return: 'vec4' } );
 
-/* Kelvin temperature → RGB — Tanner Helland algorithm, HDR uncapped to 5.0 */
+/* Tanner Helland's algorithm, with HDR up to 5 */
 
 export const blackbodyRGB = /*@__PURE__*/ Fn( ( [ kelvin ] ) => {
 
@@ -296,8 +280,7 @@ export const blackbodyRGB = /*@__PURE__*/ Fn( ( [ kelvin ] ) => {
 
 }, { kelvin: 'float', return: 'vec3' } );
 
-/* Crater hash — distinct from gradient noise hash33 so crater
-   placement doesn't correlate with terrain features */
+/* Separate from hash33, so craters don't line up with the terrain */
 
 export const craterHash33 = /*@__PURE__*/ Fn( ( [ p3_immutable ] ) => {
 
@@ -309,9 +292,7 @@ export const craterHash33 = /*@__PURE__*/ Fn( ( [ p3_immutable ] ) => {
 
 }, { p: 'vec3', return: 'vec3' } );
 
-/* Weighted sinusoidal crater field — sin(2*PI*sqrt(d)) naturally produces
-   bowl + raised rim + decay in one expression. 5×5×5 neighbor search.
-   Transpiler destroyed the triple-nested loop — manually rewritten. */
+/* sin( 2π√d ) gives the bowl and the raised rim at once */
 
 export const craterNoise = /*@__PURE__*/ Fn( ( [ x ] ) => {
 
@@ -321,9 +302,7 @@ export const craterNoise = /*@__PURE__*/ Fn( ( [ x ] ) => {
 	const wt = float( 0.0 ).toVar();
 	const TWO_PI = float( 2.0 * Math.PI );
 
-	/* Multi-counter Loop, NEVER three nested Loop() calls — nested calls all name
-	   their counter `i` in WGSL, inner shadows outer, and the neighbor search
-	   collapses to the diagonal (isolated square cells with hard seams) */
+	/* Never nested Loop() calls: they all name their counter `i` in WGSL, so the search covers only the diagonal */
 
 	Loop( 5, 5, 5, ( { i, j, k } ) => {
 
@@ -340,8 +319,6 @@ export const craterNoise = /*@__PURE__*/ Fn( ( [ x ] ) => {
 
 }, { x: 'vec3', return: 'float' } );
 
-/* Multi-scale crater field with exponential compression for contrast */
-
 export const craterFbm = /*@__PURE__*/ Fn( ( [ x ] ) => {
 
 	const c = craterNoise( x.mul( 1.5 ) ).mul( 0.9 ).add( craterNoise( x.mul( 4.0 ) ).mul( 0.5 ) ).add( craterNoise( x.mul( 11.0 ) ).mul( 0.3 ) );
@@ -350,8 +327,7 @@ export const craterFbm = /*@__PURE__*/ Fn( ( [ x ] ) => {
 
 }, { x: 'vec3', return: 'float' } );
 
-/* 3D Voronoi — returns vec3(F1, F2, cellId).
-   Transpiler destroyed the triple-nested loop — manually rewritten. */
+/* vec3( F1, F2, cellId ) */
 
 export const voronoi3 = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
@@ -360,8 +336,6 @@ export const voronoi3 = /*@__PURE__*/ Fn( ( [ p ] ) => {
 	const F1 = float( 1e5 ).toVar();
 	const F2 = float( 1e5 ).toVar();
 	const id = float( 0.0 ).toVar();
-
-	/* Multi-counter Loop — see craterNoise: nested Loop() calls shadow-collide on `i` */
 
 	Loop( 3, 3, 3, ( { i, j, k } ) => {
 
@@ -388,9 +362,7 @@ export const voronoi3 = /*@__PURE__*/ Fn( ( [ p ] ) => {
 
 }, { p: 'vec3', return: 'vec3' } );
 
-/* 3D distance metric — 0: euclidean (squared), 1: manhattan,
-   2: chebyshev, 3: triangular (hex XY + Z).
-   Uses assignment pattern instead of early returns for TSL safety. */
+/* 0 euclidean (squared), 1 manhattan, 2 chebyshev, 3 triangular (hex XY + Z) */
 
 export const distMetric3D = /*@__PURE__*/ Fn( ( [ r, metric ] ) => {
 
@@ -415,9 +387,7 @@ export const distMetric3D = /*@__PURE__*/ Fn( ( [ r, metric ] ) => {
 
 }, { r: 'vec3', metric: 'int', return: 'float' } );
 
-/* Metric-aware 3D cellular noise — returns vec4(F1, F2, cellId, 0).
-   GLSL out-param removed; delta is available via cellNoise3DDelta().
-   Transpiler destroyed the triple-nested loop — manually rewritten. */
+/* vec4( F1, F2, cellId, 0 ) */
 
 export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 
@@ -426,8 +396,6 @@ export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => 
 	const F1 = float( 1e5 ).toVar();
 	const F2 = float( 1e5 ).toVar();
 	const id = float( 0.0 ).toVar();
-
-	/* Multi-counter Loop — see craterNoise: nested Loop() calls shadow-collide on `i` */
 
 	Loop( 3, 3, 3, ( { i, j, k } ) => {
 
@@ -457,8 +425,7 @@ export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => 
 
 }, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec4' } );
 
-/* Nearest-cell delta for normal perturbation — companion to cellNoise3D.
-   Separate function because TSL Fn can only return one node. */
+/* Offset to the nearest cell; apart from cellNoise3D because a TSL Fn returns only one node */
 
 export const cellNoise3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 
@@ -466,8 +433,6 @@ export const cellNoise3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] 
 	const f = fract( p );
 	const F1 = float( 1e5 ).toVar();
 	const delta = vec3( 0.0 ).toVar();
-
-	/* Multi-counter Loop — see craterNoise: nested Loop() calls shadow-collide on `i` */
 
 	Loop( 3, 3, 3, ( { i, j, k } ) => {
 
@@ -489,9 +454,7 @@ export const cellNoise3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] 
 
 }, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec3' } );
 
-/* Dual-layer crystal pattern — overlays two cellular noise fields at
-   different seeds. Returns vec4(crystalVal, F1, cellId, edgeWidth).
-   GLSL out-param removed; delta available via crystals3DDelta(). */
+/* vec4( crystalVal, F1, cellId, F2 − F1 ) */
 
 export const crystals3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 
@@ -505,8 +468,6 @@ export const crystals3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 	return vec4( crystalVal, pri.x, pri.z, pri.y.sub( pri.x ) );
 
 }, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec4' } );
-
-/* Crystal delta — nearest-cell offset of the primary (closer) layer */
 
 export const crystals3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 

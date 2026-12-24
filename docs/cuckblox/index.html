@@ -29,8 +29,7 @@
       overscroll-behavior: none;
     }
 
-    /* Edge-to-edge phones draw the page under the system bars, so the terminal stays inside the safe area.
-       --viewport-h is the window height measured by the script in the head, since installed apps can misreport 100dvh */
+    /* --viewport-h comes from the script in the head */
     #screen {
       display: block;
       width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
@@ -43,7 +42,7 @@
       outline: none;
     }
 
-    /* Scanlines, vignette, and flicker live in CSS so the compositor draws them and the canvas never has to */
+    /* CRT effects stay in CSS, so the compositor draws them and the canvas never has to */
     .terminal {
       position: relative;
       margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -71,8 +70,7 @@
       }
     }
 
-    /* TUBE FX: a dark bezel behind rounded glass, edges that fall into shadow like a curved tube, a faint glare,
-       and red and blue pulled a hair apart by the SVG filter below; all compositor work, nothing for the canvas */
+    /* TUBE FX */
     body:not(.tube-off) {
       background: #000;
     }
@@ -86,7 +84,7 @@
       filter: url("#tube-fringe");
     }
 
-    /* ?perf= flags (src/core/perf.js): off unless the URL asks for them */
+    /* ?perf= flags (src/core/perf.js) */
     body.perf-pixelated #screen {
       image-rendering: pixelated;
     }
@@ -115,7 +113,7 @@
       outline-offset: -4px;
     }
 
-    /* Paint shop: the Color Zones dialog, styled as part of the terminal */
+    /* Paint shop */
     .paint-shop {
       inline-size: min(22rem, calc(100vw - 2rem));
       box-sizing: border-box;
@@ -163,7 +161,6 @@
       min-height: 44px;
     }
 
-    /* Swatches, chips, and the picker are square-edged and pixel-bordered like the rest of the terminal */
     .paint-swatch {
       inline-size: 3.5rem;
       block-size: 2.25rem;
@@ -206,7 +203,6 @@
         linear-gradient(to right, #fff, hsl(calc(var(--hue, 0) * 1deg) 100% 50%));
     }
 
-    /* Faint scanlines over the color field, matching the CRT overlay */
     .pick-pad::after {
       content: "";
       position: absolute;
@@ -306,7 +302,7 @@
       border: 2px solid var(--phosphor);
     }
 
-    /* Pinned to the corner with no margin: left in flow it would sit below the terminal and overflow the window */
+    /* Pinned to the corner, since in flow it sits below the terminal and overflows the window */
     .visually-hidden {
       position: absolute;
       top: 0;
@@ -320,8 +316,7 @@
     }
   </style>
   <script>
-    // Installed Android apps can report a 100dvh taller than the window, so #screen gets the measured height instead.
-    // A fixed box spans the layout viewport, which the on-screen keyboard and pinch zoom leave alone, to the subpixel.
+    // Installed Android apps can report a 100dvh taller than the window, so a fixed box measures the real height
     (() => {
       const root = document.documentElement;
       const box = document.createElement('div');
@@ -331,8 +326,7 @@
       let fittedWidth = 0;
       const fit = () => {
         const { width, height } = box.getBoundingClientRect();
-        // A browser that resizes the page for the keyboard would squash the game under the paint shop's hex field;
-        // while typing only a width change (a rotation) gets through
+        // While typing, only a rotation refits: some browsers resize the page for the keyboard, which squashes the game
         if (document.activeElement?.matches('input, textarea, [contenteditable]') && width === fittedWidth) return;
         fittedWidth = width;
         if (root.style.getPropertyValue('--viewport-h') !== `${height}px`) root.style.setProperty('--viewport-h', `${height}px`);
@@ -360,7 +354,7 @@
   </div>
   <p id="live" class="visually-hidden" aria-live="polite"></p>
   <script type="module" src="src/cuckblox.js"></script>
-  <!-- The game skips the site's pwa.js, so a visitor who only ever opens this page still gets the offline copy -->
+  <!-- This page doesn't load pwa.js, which registers the service worker elsewhere -->
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>
 </html>

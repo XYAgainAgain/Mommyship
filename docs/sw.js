@@ -1,7 +1,4 @@
-/* Rules pages go network-first, so a fresh push isn't stuck behind a cached copy; big
-   galaxy files and fonts go cache-first, and a new build replaces or evicts the ones that changed. */
-
-/* Stamped by .github/scripts/pwa-build.py at deploy; unstamped under zensical serve */
+/* Stamped by .github/scripts/pwa-build.py at deploy */
 const BUILD = '__BUILD__';
 
 const SHELL_CACHE = 'mommyship-shell-' + BUILD;
@@ -12,17 +9,15 @@ const KEEP = new Set([SHELL_CACHE, RUNTIME_CACHE, GALAXY_CACHE, AUDIO_CACHE]);
 
 const GALAXY_LIST = '/galaxy/offline.json';
 
-/* Bare minimum when precache.json is missing (dev server), so the launcher still works offline */
+/* For the dev server, which has no precache.json */
 const SHELL_FALLBACK = ['/', '/launch.html', '/manifest.webmanifest', '/galaxy.html'];
 
-/* Past this the cached page wins; the next load refreshes it. A flaky venue connection
-   beats a spinner, at the cost of one possibly stale view. */
 const HTML_TIMEOUT_MS = 6000;
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    /* Activation can't clean up without this list; any failure but a 404 (dev server) aborts the install */
+    /* Activation needs this list, so any failure but a 404 (dev server) aborts the install */
     const galaxyList = await fetch(GALAXY_LIST, { cache: 'no-store' });
     if (galaxyList.ok) {
       await cache.put(GALAXY_LIST, galaxyList.clone());
@@ -34,8 +29,8 @@ self.addEventListener('install', (event) => {
     try {
       const res = await fetch('/precache.json', { cache: 'no-store' });
       if (res.ok) list = (await res.json()).files;
-    } catch (e) { /* dev server: no post-build lists */ }
-    /* One bad URL must not fail the whole install; addAll is all-or-nothing */
+    } catch (e) { /* dev server */ }
+    /* Not addAll: one bad URL fails its whole batch */
     await Promise.all(list.map(async (url) => {
       try {
         const res = await fetch(url, { cache: 'no-store' });
@@ -64,21 +59,25 @@ async function contentHash(res) {
   return Array.from(new Uint8Array(digest, 0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/* Staged in the shell cache at install: a saved map stays complete offline, and activation never waits on downloads */
+/* Staged in the shell cache at install, so activation never waits on downloads */
 async function fetchReplacements(shell, files) {
   const galaxy = await caches.open(GALAXY_CACHE);
+  const paths = new Set((await galaxy.keys()).map((key) => new URL(key.url).pathname));
+  const lastList = await galaxy.match(GALAXY_LIST);
+  const complete = !!lastList && (await lastList.json()).files.every((f) => paths.has(f.url));
+  /* A complete offline copy takes every new file; a partial one, only scripts its saved code may import */
+  const wanted = (url) => complete || (url.endsWith('.js') && paths.has('/galaxy/galaxy.js'));
   for (const { url, hash } of files) {
     const saved = await galaxy.match(url);
-    if (!saved || await contentHash(saved) === hash) continue;
+    if (saved ? await contentHash(saved) === hash : !wanted(url)) continue;
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) await shell.put(url, res);
-    } catch (e) { /* the sweep evicts it */ }
+    } catch (e) { /* sweep evicts old copies */ }
   }
 }
 
-/* Replaces or evicts every galaxy file that differs from the new build, so cache-first can't pin a stale one.
-   Returns each such path the build still lists, replaced or not; an open page may hold the old copy. */
+/* Returns every stale path the build still lists, replaced or not: an open page may hold the old copy */
 async function sweepGalaxyCache() {
   const shell = await caches.open(SHELL_CACHE);
   const saved = await shell.match(GALAXY_LIST);
@@ -99,21 +98,23 @@ async function sweepGalaxyCache() {
     const replacement = await shell.match(path);
     if (replacement && await contentHash(replacement.clone()) === hashes.get(path)) await cache.put(path, replacement);
   }
+  for (const [path, hash] of hashes) {
+    if (await cache.match(path)) continue;
+    const added = await shell.match(path);
+    if (added && await contentHash(added.clone()) === hash) await cache.put(path, added);
+  }
   await cache.put(GALAXY_LIST, listCopy);
   return stale;
 }
 
-/* Routing */
-/* Instant navigation fetches pages with a plain Accept, so the path shape counts too */
+/* Instant navigation fetches pages with a plain Accept, so the path counts too */
 const isHTML = (req, path) => req.mode === 'navigate' || /\/$|\.html$/.test(path)
   || (req.headers.get('accept') || '').includes('text/html');
 const isAudio = (path) => /\.(ogg|mp3|wav|m4a|opus)$/i.test(path);
 const isGalaxyStatic = (path) => (path.startsWith('/galaxy/') && !isAudio(path)) || path.startsWith('/vendor/');
-/* Galaxy code is small and changes with every push: network-first while online */
+/* Unhashed code goes network-first, so new pages never pair with old code */
 const isGalaxyCode = (path) => path.startsWith('/galaxy/') && /\.(js|css|json)$/.test(path);
-/* The site's own scripts and styles aren't hashed; serving them stale would pair new pages with old code */
 const isSiteCode = (path) => path.startsWith('/javascripts/') || path.startsWith('/stylesheets/') || path.startsWith('/cuckblox/');
-/* Copy as Markdown and llms.txt must match the live pages */
 const isPageText = (path) => /\.(md|txt)$/.test(path);
 const isImmutable = (path) => path.startsWith('/assets/javascripts/') || path.startsWith('/assets/stylesheets/')
   || path.startsWith('/assets/fonts/') || path.startsWith('/assets/icons/');
@@ -124,7 +125,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
-  /* Big one-off downloads (rules ZIP, wallpapers) stay out of every cache; a stale latest.zip would outlive a version bump */
+  /* Never cached: a stale latest.zip outlives a version bump */
   if (path.startsWith('/downloads/') || path.startsWith('/assets/rules/')) return;
 
   if (isAudio(path)) { event.respondWith(audioResponse(event)); return; }
@@ -136,10 +137,10 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(staleWhileRevalidate(event, RUNTIME_CACHE));
 });
 
-/* GitHub Pages lets browsers reuse a file for 10 minutes, so ask the server first or a fresh build mixes with old files */
+/* GitHub Pages lets browsers reuse a file for 10 minutes, which mixes old files into a fresh build */
 const fetchFresh = (req, init) => fetch(req, { ...init, cache: req.cache === 'default' ? 'no-cache' : req.cache });
 
-/* Chromium reuses a script from memory for those 10 minutes without asking the worker, unless the response says no-cache */
+/* Chromium reuses a script from memory without asking the worker unless the response says no-cache */
 function mustRevalidate(res) {
   if (!res.ok || res.redirected) return res;
   const headers = new Headers(res.headers);
@@ -147,7 +148,6 @@ function mustRevalidate(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-/* Pages are keyed without their query so galaxy.html?view=2d finds the cached galaxy.html */
 function cacheKey(req) {
   if (!req.url.includes('?')) return req;
   return new Request(req.url.split('?')[0], { headers: req.headers, mode: 'same-origin' });
@@ -157,7 +157,7 @@ async function fromAnyCache(req) {
   return (await caches.match(cacheKey(req))) || null;
 }
 
-/* The worker may be killed once respondWith settles; waitUntil keeps it alive for the write */
+/* waitUntil, because the worker may be killed once respondWith settles */
 function store(event, cacheName, req, res) {
   event.waitUntil(caches.open(cacheName).then((c) => c.put(cacheKey(req), res)).catch(() => {}));
 }
@@ -176,7 +176,7 @@ async function networkFirst(event, cacheName, offlinePage) {
     const hit = await fromAnyCache(req);
     if (hit) return hit;
   }
-  /* Timed out with nothing cached: a slow answer beats none, and a real outage fails fast here */
+  /* Timed out with nothing cached: a slow answer beats none */
   try {
     const res = await fetchFresh(req);
     if (res.ok) store(event, cacheName, req, res.clone());
@@ -216,10 +216,9 @@ function fetchWithTimeout(req, ms) {
   return fetchFresh(req, { signal: ctl.signal }).finally(() => clearTimeout(timer));
 }
 
-/* Audio: cached whole on first play. <audio> elements ask in byte ranges, which the Cache API can't store, so one
-   full download per file answers every range it can while it runs, then lands in the cache for later plays to slice. */
+/* <audio> asks in byte ranges, which the Cache API can't store: one full download answers them all, then gets cached */
 const audioFills = new Map();
-/* How far past the download's front an ask still waits for it rather than going to the network */
+/* Bytes past the download's front that a request waits for */
 const FILL_REACH = 512 * 1024;
 
 async function audioResponse(event) {
@@ -237,8 +236,6 @@ async function audioResponse(event) {
     if (!(await fill.ready)) return await passthrough(req);
     const span = range ? resolveRange(range, fill.total) : { start: 0, end: fill.total - 1 };
     if (!span) return unsatisfiable(fill.total);
-    /* Further on than the download has reached (a seek ahead, or the file's end read for its length): the network
-       answers that sooner, and the element comes back for the rest at a point the download already holds */
     if (span.start > fill.received + FILL_REACH) return await passthrough(req);
     const body = fillStream(fill, span.start, span.end);
     if (!range) return new Response(body, { headers: { 'Content-Type': fill.type, 'Content-Length': String(fill.total) } });
@@ -248,8 +245,7 @@ async function audioResponse(event) {
   }
 }
 
-/* Downloads the whole file once, keeping its bytes for any range asked for meanwhile. `ready` resolves to the fill,
-   or to null when the answer can't be shared (not a plain 200 of known length), so asks go to the network instead. */
+/* `ready` resolves to the fill, or to null when the response isn't a plain 200 of known length */
 function startFill(event, cache, url) {
   const fill = { chunks: [], received: 0, total: 0, type: 'audio/ogg', failed: false, wake: [] };
   const wakeAll = () => { for (const wake of fill.wake.splice(0)) wake(); };
@@ -290,7 +286,7 @@ function startFill(event, cache, url) {
   return fill;
 }
 
-/* Bytes start–end of a fill as they arrive, one stored chunk per pull so a paused element holds nothing extra */
+/* One stored chunk per pull, so a paused element holds nothing extra */
 function fillStream(fill, start, end) {
   let at = start;
   let index = 0;
@@ -317,7 +313,7 @@ function fillStream(fill, start, end) {
   });
 }
 
-/* Chrome refuses a media element whose ranges mix the worker's own responses with network ones, so these are rewrapped */
+/* Rewrapped: Chrome refuses a media element whose ranges mix worker responses with network ones */
 async function passthrough(req) {
   const res = await fetch(req);
   if (!res.body) return res;
@@ -330,14 +326,13 @@ async function passthrough(req) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-/* { start, end } from a single-range header, either side null when left open (start null is a suffix); null otherwise */
+/* Either side is null when left open; a null start means a suffix range */
 function parseRange(header) {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header || '');
   if (!m || (!m[1] && !m[2])) return null;
   return { start: m[1] ? parseInt(m[1], 10) : null, end: m[2] ? parseInt(m[2], 10) : null };
 }
 
-/* The range as inclusive byte offsets inside a file of `total` bytes, or null when none of it is there */
 function resolveRange(range, total) {
   if (range.start === null) return range.end > 0 ? { start: Math.max(0, total - range.end), end: total - 1 } : null;
   const end = range.end === null ? total - 1 : Math.min(range.end, total - 1);
@@ -346,7 +341,7 @@ function resolveRange(range, total) {
 
 const unsatisfiable = (total) => new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + total } });
 
-/* A Blob slice stays on disk where the browser keeps it there, so a seek never reads the whole file into memory */
+/* A Blob slice can stay on disk, so a seek never reads the whole file into memory */
 async function audioSlice(full, range) {
   const blob = await full.blob();
   const span = resolveRange(range, blob.size);

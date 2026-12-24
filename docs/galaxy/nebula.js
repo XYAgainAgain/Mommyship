@@ -11,7 +11,7 @@ const SPIRAL_FACTOR = -5.0;
 const MIN_RADIUS = 60;
 const ARM_OFFSETS = [0, (Math.PI * 2) / 3, (Math.PI * 2 * 2) / 3];
 
-/* Volumetric.js emission palette — shared so billboards match raymarched colors */
+/* Mirrors EMISSION_COLORS in volumetric.js */
 const VOL_EMISSION_COLORS = [
   { r: 0.85, g: 0.25, b: 0.55 },
   { r: 0.75, g: 0.20, b: 0.45 },
@@ -21,14 +21,13 @@ const VOL_EMISSION_COLORS = [
   { r: 0.35, g: 0.12, b: 0.50 },
 ];
 
-/* Volumetric.js dark palette — used only for placement generation (RNG sync) */
+/* Mirrors DARK_COLORS in volumetric.js */
 const VOL_DARK_COLORS = [
   { r: 0.55, g: 0.45, b: 0.60 },
   { r: 0.45, g: 0.50, b: 0.65 },
   { r: 0.60, g: 0.45, b: 0.55 },
 ];
 
-/* Muted dust colors tuned for billboard multiply-blending */
 const DARK_PALETTE = [
   { r: 0.18, g: 0.14, b: 0.20 },
   { r: 0.14, g: 0.16, b: 0.25 },
@@ -36,7 +35,6 @@ const DARK_PALETTE = [
   { r: 0.10, g: 0.13, b: 0.20 },
 ];
 
-/* Hot pink H-alpha for flower highlights */
 const FLOWER_PALETTE = [
   { r: 0.95, g: 0.30, b: 0.60 },
   { r: 0.90, g: 0.25, b: 0.50 },
@@ -49,7 +47,7 @@ function angleDist(a, b) {
   return Math.abs(d);
 }
 
-/* Reproduces volumetric.js placement algorithm — same seed/params keep billboards aligned */
+/* Mirrors generatePlacements in volumetric.js, down to the order of rng calls */
 function generateVolPlacements(count, rng, opts) {
   const placements = [];
   let attempts = 0;
@@ -82,7 +80,7 @@ function generateVolPlacements(count, rng, opts) {
     const scale = (opts.minScale + rng.next() * (opts.maxScale - opts.minScale)) * (0.7 + 0.3 * t);
     const color = opts.colors[Math.floor(rng.next() * opts.colors.length)];
     const color2 = opts.colors[Math.floor(rng.next() * opts.colors.length)];
-    rng.next(); /* consume seed to stay in sync with volumetric.js */
+    rng.next(); /* volumetric.js draws a seed here */
 
     placements.push({ x, y, z, radius: r, scale, color, color2 });
   }
@@ -95,7 +93,6 @@ function armPos(r, armIdx) {
   return { x: r * Math.cos(theta), z: r * Math.sin(theta), radius: r };
 }
 
-/* Scatter billboard point sprites around volumetric sphere centers */
 function scatterParticles(placements, perSphere, rng, opts) {
   const total = placements.length * perSphere;
   const positions  = new Float32Array(total * 3);
@@ -116,7 +113,7 @@ function scatterParticles(placements, perSphere, rng, opts) {
       colors[placed * 3 + 1] = p.color.g * (1 - blend) + p.color2.g * blend;
       colors[placed * 3 + 2] = p.color.b * (1 - blend) + p.color2.b * blend;
 
-      /* Pack size, brightness, radius, stretch into vec4 */
+      /* Size, brightness, radius, stretch */
       packedA[placed * 4]     = opts.minSize + rng.next() * (opts.maxSize - opts.minSize);
       packedA[placed * 4 + 1] = opts.minBright + rng.next() * (opts.maxBright - opts.minBright);
       packedA[placed * 4 + 2] = p.radius;
@@ -143,8 +140,6 @@ function scatterParticles(placements, perSphere, rng, opts) {
   return { geo, count: placed };
 }
 
-/* Dark nebula frag — inline TSL for multiply-blended dust absorption.
-   Uses hash/noise from the emission nebula frag since the algorithm is identical. */
 const darkVColor = varyingProperty('vec3', 'vColor');
 const darkVBrightness = varyingProperty('float', 'vBrightness');
 const darkVStretch = varyingProperty('float', 'vStretch');
@@ -170,7 +165,7 @@ const darkFragNode = /*@__PURE__*/ Fn(() => {
 });
 
 export async function createNebula(scene) {
-  /* Same seed as volumetric.js so billboard clusters align with raymarched spheres */
+  /* Mirrors VOLUMETRIC_SEED and both option sets in volumetric.js */
   const volRng = createRng(42069);
 
   const emissionPlacements = generateVolPlacements(30, volRng, {
@@ -187,7 +182,7 @@ export async function createNebula(scene) {
     colors: VOL_DARK_COLORS
   });
 
-  /* Broken Arm Nebula — hardcoded positions along Arm 2, matching volumetric.js */
+  /* Positions mirror brokenArm in volumetric.js */
   const brokenArmEmission = [
     { ...armPos(310, 2), y: -1, scale: 140,
       color: { r: 0.90, g: 0.30, b: 0.58 }, color2: { r: 0.25, g: 0.30, b: 0.70 } },
@@ -220,7 +215,6 @@ export async function createNebula(scene) {
     ...brokenArmDark
   ];
 
-  /* Flower highlights — one bright spot per emission sphere in the mid-disk */
   const flowerPlacements = allEmission
     .filter(p => p.radius / GALAXY_RADIUS >= 0.25 && p.radius / GALAXY_RADIUS <= 0.70)
     .slice(0, 24)
@@ -230,7 +224,6 @@ export async function createNebula(scene) {
       color2: FLOWER_PALETTE[(i + 1) % FLOWER_PALETTE.length]
     }));
 
-  /* Scatter billboard particles around each volumetric sphere center */
   const scatterRng = createRng(7777);
 
   const emission = scatterParticles(allEmission, 17, scatterRng, {
@@ -251,7 +244,7 @@ export async function createNebula(scene) {
     minBright: 0.25, maxBright: 0.5
   });
 
-  /* Emission + flower: screen-style blending (additive with source color attenuation) */
+  /* Screen blending */
   const emissionMat = new MeshBasicNodeMaterial();
   emissionMat.positionNode = nebulaVert();
   emissionMat.fragmentNode = nebulaFrag();
@@ -262,6 +255,7 @@ export async function createNebula(scene) {
   emissionMat.depthWrite = false;
   emissionMat.transparent = true;
   emissionMat.side = THREE.DoubleSide;
+  emissionMat.forceSinglePass = true;
 
   const emissionMesh = new THREE.Mesh(emission.geo, emissionMat);
   emissionMesh.renderOrder = -1;
@@ -278,13 +272,13 @@ export async function createNebula(scene) {
   flowerMat.depthWrite = false;
   flowerMat.transparent = true;
   flowerMat.side = THREE.DoubleSide;
+  flowerMat.forceSinglePass = true;
 
   const flowerMesh = new THREE.Mesh(flowers.geo, flowerMat);
   flowerMesh.renderOrder = -1;
   flowerMesh.frustumCulled = false;
   scene.add(flowerMesh);
 
-  /* Dark dust: multiply-blending dims the starfield behind */
   const darkMat = new MeshBasicNodeMaterial();
   darkMat.positionNode = nebulaVert();
   darkMat.fragmentNode = darkFragNode();
@@ -293,6 +287,7 @@ export async function createNebula(scene) {
   darkMat.depthWrite = false;
   darkMat.transparent = true;
   darkMat.side = THREE.DoubleSide;
+  darkMat.forceSinglePass = true;
 
   const darkMesh = new THREE.Mesh(dark.geo, darkMat);
   darkMesh.renderOrder = -2;

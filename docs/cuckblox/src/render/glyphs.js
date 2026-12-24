@@ -1,34 +1,30 @@
-// Staryllic: C.U.C.K.'s translation layer glitching, so a letter or two in a UI word briefly shows its Cyrillic
-// counterpart. Visual only and deterministic: the same string, time, and slot always give the same result.
+// UI words briefly glitch into Cyrillic. Deterministic: the same string, time, and slot give the same result.
 
-// Phonetic counterparts only (P is the "p" sound, П), never look-alikes like R→Я; C, J, Q, W, X, and Y stay Latin
+// Phonetic counterparts only, never look-alikes like R→Я
 export const STARYLLIC = {
   A: 'А', B: 'Б', V: 'В', G: 'Г', D: 'Д', E: 'Е', Z: 'З', I: 'И', K: 'К', L: 'Л',
   M: 'М', N: 'Н', O: 'О', P: 'П', R: 'Р', S: 'С', T: 'Т', U: 'У', F: 'Ф', H: 'Х',
 };
 const LOWER = Object.fromEntries(Object.entries(STARYLLIC).map(([l, c]) => [l.toLowerCase(), c.toLowerCase()]));
 const MAP = { ...STARYLLIC, ...LOWER };
-// Departure Mono draws these Cyrillic letters pixel for pixel like their Latin twins, so swapping them shows nothing
+// Departure Mono draws these exactly like their Cyrillic counterparts, so a swap shows nothing
 export const TWINS = new Set(['A', 'E', 'M', 'O', 'T', 'a', 'e', 'o']);
 
-// Tuning: how often each word glitches, how long a glitch lasts (seconds), and how many letters it swaps
+// Per word; lengths and gaps are in seconds
 export const GLITCHES_PER_MINUTE = 2;
 export const GLITCH_MIN = 0.08;
 export const GLITCH_MAX = 0.25;
-// Half of all glitches stutter: the same letters swap again after a short gap, like a signal catching twice
 export const DOUBLE_CHANCE = 0.5;
 export const DOUBLE_GAP_MIN = 0.05;
 export const DOUBLE_GAP_MAX = 0.15;
 const LONGEST = 2 * GLITCH_MAX + DOUBLE_GAP_MAX;
 export const LETTERS_PER_GLITCH = 2;
-// Chance a glitch swaps its full LETTERS_PER_GLITCH rather than one letter
 export const EXTRA_LETTER_CHANCE = 0.3;
-// Rarer: a short word flips every letter it can
 export const WORD_FLIP_CHANCE = 0.06;
 export const WORD_FLIP_MAX = 5;
-// Each word has a few fixed "weak letter" patterns, which keeps the sprite cache to a handful of variants per word
+// A few fixed patterns per word keep the sprite cache small
 export const PATTERNS_PER_WORD = 3;
-// Glitches are scheduled in windows and never straddle a boundary, so finding the next one stays a short scan
+// Seconds. Glitches never straddle a window, so finding the next one stays a short scan
 const WINDOW = 6;
 const SCAN = 8;
 const MIN_WORD = 2;
@@ -42,14 +38,12 @@ const never = new Set();
 const parsed = new Map();
 const PARSE_CACHE = 512;
 
-/** The off switch a setting can flip later. */
 export function setFlicker(on) {
   enabled = !!on;
 }
 
 export const flickerOn = () => enabled;
 
-/** Strings that must always read exactly as written (prices, initials, player names). */
 export function exempt(str) {
   never.add(str);
 }
@@ -69,7 +63,6 @@ function hashString(str, slot) {
   return h >>> 0;
 }
 
-/** Picks n distinct entries of list, deterministically from seed. */
 function pick(list, n, seed) {
   const pool = [...list];
   const out = [];
@@ -77,7 +70,6 @@ function pick(list, n, seed) {
   return out;
 }
 
-/** The words of str that may glitch, each with its swappable positions and fixed patterns. */
 function parse(str, slot) {
   const key = `${slot}|${str}`;
   let words = parsed.get(key);
@@ -89,7 +81,7 @@ function parse(str, slot) {
     const start = m.index;
     const end = start + m[0].length;
     if (m[0].length < MIN_WORD || UNITS.has(m[0].toLowerCase())) continue;
-    // Letters glued to a number are a unit or a compact count (25kcr, 1.2K), part of the value
+    // Units and compact counts (25kcr, 1.2K) must read exactly
     if (DIGIT.test(str[start - 1] ?? '') || DIGIT.test(str[end] ?? '')) continue;
     if (tokens.some(([a, b]) => start < b && end > a)) continue;
     const spots = [];
@@ -109,12 +101,12 @@ function parse(str, slot) {
   return words;
 }
 
-/** The glitch a word has in window k, if any: one or two [start, end) bursts in seconds and the positions they swap. */
+/** Bursts are [start, end) in seconds. */
 function glitchIn(word, k, chance) {
   const h = mix(word.seed, k);
   if (unit(h) >= chance) return null;
   const length = (n) => GLITCH_MIN + unit(mix(h, n)) * (GLITCH_MAX - GLITCH_MIN);
-  // Room is kept for a stutter either way, so every burst ends inside its window
+  // Leaves room for a second burst inside the window
   const start = k * WINDOW + unit(mix(h, 1)) * (WINDOW - LONGEST);
   const bursts = [[start, start + length(2)]];
   if (unit(mix(h, 5)) < DOUBLE_CHANCE) {
@@ -127,8 +119,7 @@ function glitchIn(word, k, chance) {
 
 const STILL = (str) => ({ text: str, next: Infinity });
 
-/** What to draw for str at `time` seconds, and the next time that changes (always later than `time`, Infinity
- *  when it never will). `rate` scales the glitch rate (0 is off); `slot` desyncs identical strings. */
+/** `next` is always later than `time` (seconds), or Infinity. `rate` 0 is off; `slot` desyncs identical strings. */
 export function flicker(str, time, { slot = 0, rate = 1 } = {}) {
   if (!enabled || !(rate > 0) || !str || str.length < MIN_WORD || !Number.isFinite(time) || never.has(str)) return STILL(str);
   const words = parse(str, slot);
@@ -153,8 +144,6 @@ export function flicker(str, time, { slot = 0, rate = 1 } = {}) {
   return { text: chars ? chars.join('') : str, next };
 }
 
-/** Just the string to draw. */
 export const glyphs = (str, time, opts) => flicker(str, time, opts).text;
 
-/** Just the next time the drawn string changes. */
 export const nextChange = (str, time, opts) => flicker(str, time, opts).next;

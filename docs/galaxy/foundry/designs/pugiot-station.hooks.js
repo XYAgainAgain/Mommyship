@@ -5,16 +5,16 @@ const PITCH = 0.025; // rad
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 
-/* A slow roll about the nose-to-tail line with a slight nod, as a pure function of time so both LODs agree. */
+/* A pure function of time, so both LODs agree */
 export function sway(quat, time) {
   _e.set(PITCH * Math.sin(time * 0.17 + 1), 0, 2 * Math.PI * time / ROLL_PERIOD);
   quat.multiply(_q.setFromEuler(_e));
 }
 
-/* Tractor beams on both faces of the landing pads, in design units. The pads ride the station's one spinning part. */
+/* Design units; the pads must ride the station's one spinning part */
 export const beams = { pads: ['dishA', 'dishB', 'dishC'], radius: 0.4, flare: 0.52, height: 1.6, lift: 0.085, spark: 0.055 };
 
-// Design units. Two ARM links reach from a pivot DEPTH below the hull face to the back of a panel.
+// Design units; two ARM links reach a panel from a pivot DEPTH below the hull face
 const ARM = 0.6, DEPTH = 0.25;
 const HALF_W = 0.305, HALF_L = 1.22 / 2;
 const ROW_PITCH = 1.386, ROW_MID = 0.819;
@@ -32,8 +32,7 @@ const _z = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _local = new THREE.Matrix4();
 
-/* Eases aim.sun toward the sun's direction in the station's frame; dt < 0 snaps.
-   aim.side is the end the sun is on, 1 fore to -1 aft, and holds through a band so the arms don't flip back and forth. */
+/* aim.sun is in the station's frame; aim.side runs from 1 fore to -1 aft; dt < 0 snaps */
 export function aimPanels(aim, quat, sunDirWorld, dt = -1) {
   _sun.copy(sunDirWorld).applyQuaternion(_q.copy(quat).invert());
   const ease = dt < 0 ? 1 : 1 - Math.exp(-AIM_RATE * dt);
@@ -42,13 +41,12 @@ export function aimPanels(aim, quat, sunDirWorld, dt = -1) {
   aim.sun.lerp(_sun, ease).normalize();
 }
 
-/* 0 folded to 1 open; a per-panel delay turns the periodic fold into a wave. */
+/* 0 folded, 1 open */
 function openness(time, delay) {
   const t = THREE.MathUtils.euclideanModulo(time - delay, RIPPLE_PERIOD) - (RIPPLE_PERIOD - CLOSE - HOLD - OPEN);
   return t < CLOSE + HOLD ? 1 - smoothstep(t, 0, CLOSE) : smoothstep(t, CLOSE + HOLD, CLOSE + HOLD + OPEN);
 }
 
-/* Station-frame matrix of one panel part: the panel itself, or a link of the arm that holds it. */
 export function posePanel(out, group, aim, time) {
   const m = group.matrix, { sun } = aim;
   const sx = m[0] * sun.x + m[1] * sun.y + m[2] * sun.z;
@@ -63,16 +61,16 @@ export function posePanel(out, group, aim, time) {
   const open = lit * openness(time, 0.7 * (1 - row) + 1.3 * Math.atan2(m[4], m[5]) + 0.25 * column);
   const angle = Math.min(Math.atan2(flat, sy), MAX_TILT) * smoothstep(open, 0.25, 1);
   const nx = ux * Math.sin(angle), nz = uz * Math.sin(angle);
-  // Rows away from the sun stand taller, so the sunward ones don't shade them.
+  // Rows away from the sun stand taller, clear of the sunward rows' shade
   const step = ROW_STEP * (1 - row * uz) * Math.min(flat, 1);
   const vary = LIFT_VARY * (0.5 + 0.5 * Math.sin(m[12] * 12.9 + m[13] * 78.2 + m[14] * 37.7));
-  // The tilt terms keep the lowest corner from dipping into the hull.
+  // The tilt terms keep the lowest corner out of the hull
   const height = (LIFT + vary + step) * smoothstep(open, 0, 0.5) + HALF_W * Math.abs(nx) + HALF_L * Math.abs(nz);
 
   if (group.spin.track === 'panel') {
     _local.makeRotationFromQuaternion(_q.setFromUnitVectors(Y_AXIS, _y.set(nx, Math.cos(angle), nz))).setPosition(0, height, 0);
   } else {
-    // The elbow sits at the end away from the sun, where the tilted panel leaves it room.
+    // The elbow sits away from the sun, where the tilted panel leaves it room
     const half = Math.min((height + DEPTH) / 2, ARM * 0.999), reach = Math.sqrt(ARM * ARM - half * half);
     const turn = (aim.side ?? 1) * Math.PI / 2, ex = -Math.cos(turn), ez = -Math.sin(turn);
     const upper = group.spin.track === 'panelForearm', dir = upper ? -reach : reach;

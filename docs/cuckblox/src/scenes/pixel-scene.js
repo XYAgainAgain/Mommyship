@@ -1,17 +1,15 @@
-// What the animated backdrops behind the well share (Osminok Ocean, Cozy Storm): a pen that lays chunky backdrop
-// pixels (4 per block cell) on the well's grid, a bounded ImageBitmap sprite cache, the flash cap, and the storm.
+// Shared by the animated backdrops, which draw in backdrop pixels, PX_PER_CELL to a block cell
 import { COLS, VISIBLE_ROWS } from '../core/engine.js';
 import { mix } from '../themes/themes.js';
 
 export const PX_PER_CELL = 4;
-/** The backdrop reaches one cell past the well on every side, under the well's glowing frame. */
 export const MARGIN_CELLS = 1;
 export const M = MARGIN_CELLS * PX_PER_CELL;
 export const BACKDROP_W = (COLS + 2 * MARGIN_CELLS) * PX_PER_CELL;
 export const BACKDROP_H = (VISIBLE_ROWS + 2 * MARGIN_CELLS) * PX_PER_CELL;
 export const WELL_W = COLS * PX_PER_CELL;
 export const WELL_H = VISIBLE_ROWS * PX_PER_CELL;
-/** Photosensitivity cap: two flashes a second at most, counting every strike and clear bolt together. */
+/** Seconds; the photosensitivity cap, counting every strike and clear bolt together. */
 export const MIN_FLASH_GAP = 0.5;
 export const MAX_SPRITES = 32;
 
@@ -20,14 +18,13 @@ export const mod = (a, n) => ((a % n) + n) % n;
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const smooth = (p) => p * p * (3 - 2 * p);
 
-/** Canvas rect the backdrop covers for a given well rect. */
 export function backdropRect({ x, y, cell }) {
   return { x: x - MARGIN_CELLS * cell, y: y - MARGIN_CELLS * cell, w: BACKDROP_W * (cell / PX_PER_CELL), h: BACKDROP_H * (cell / PX_PER_CELL) };
 }
 
-/** Scene sprites, capped; the whole cache is freed when it fills, since a scene's sprite keys are few and stable. */
+/** Frees everything when it fills, since a scene's sprite keys are few and stable. */
 export class SpriteCache {
-  /** `makeBitmap(w, h, paint)` lets the renderer lend its own scratch canvas, so the page keeps a single one. */
+  /** `makeBitmap(w, h, paint)` lets the renderer lend its scratch canvas, so the page keeps a single one. */
   constructor(makeBitmap = null, max = MAX_SPRITES) {
     this.makeBitmap = makeBitmap;
     this.max = max;
@@ -48,7 +45,7 @@ export class SpriteCache {
     return s;
   }
 
-  /** A one-off bitmap the caller owns (and closes), off the same scratch canvas. */
+  /** The caller owns the bitmap and closes it. */
   bake(w, h, paint) {
     return this.makeBitmap ? this.makeBitmap(w, h, paint) : this.#bitmap(w, h, paint);
   }
@@ -63,7 +60,7 @@ export class SpriteCache {
     this.scratch = null;
   }
 
-  /** Same path as the renderer: one shared scratch canvas, each sprite kept as an ImageBitmap. */
+  /** Mirrors the renderer's scratch canvas in render.js. */
   #bitmap(w, h, paint) {
     if (typeof OffscreenCanvas === 'undefined') {
       if (typeof document === 'undefined') return null;
@@ -85,7 +82,7 @@ export class SpriteCache {
   }
 }
 
-/** Every flash in a scene books its moment here, so none lands within MIN_FLASH_GAP of another. */
+/** Every flash in a scene reserves its moment here. */
 export class FlashGate {
   constructor() {
     this.free = -Infinity;
@@ -99,7 +96,7 @@ export class FlashGate {
   }
 }
 
-/** Maps backdrop pixels onto the canvas for one draw; `begin` is called with the well rect every frame. */
+/** Maps backdrop pixels onto the canvas; call `begin` every frame. */
 export class Pen {
   constructor(sprites) {
     this.sprites = sprites;
@@ -122,12 +119,12 @@ export class Pen {
     return this;
   }
 
-  /** Canvas y of a backdrop row's top edge, on the same rounding as dot(). */
+  /** Canvas y, on the same rounding as dot(). */
   rowY(y) {
     return Math.round(this.oy + Math.round(y) * this.P);
   }
 
-  /** One backdrop pixel (or a w×h block of them), snapped so neighbors never leave seams. */
+  /** Rounds each edge, so neighbors never leave seams. */
   dot(x, y, w = 1, h = 1) {
     const { ctx, P, ox, oy } = this;
     const X = Math.round(x);
@@ -137,7 +134,6 @@ export class Pen {
     ctx.fillRect(L, T, Math.round(ox + (X + w) * P) - L, Math.round(oy + (Y + h) * P) - T);
   }
 
-  /** A stepped, chunky halo from a cached sprite, added onto whatever is under it. */
   glow(color, r, x, y, a) {
     if (a <= 0.001) return;
     const S = 2 * r + 1;
@@ -147,7 +143,6 @@ export class Pen {
         for (let i = 0; i < S; i++) {
           const d = Math.hypot(i - r, j - r) / (r + 0.5);
           if (d >= 1) continue;
-          // Stepped falloff keeps the halo chunky instead of a smooth blur
           g.globalAlpha = Math.round((1 - d) ** 1.6 * 4) / 4 * 0.9;
           g.fillRect(i, j, 1, 1);
         }
@@ -165,15 +160,13 @@ export class Pen {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  /** A whole-backdrop plate sprite, scaled up unsmoothed so every pixel lands on the grid. */
   plate(sprite, a) {
     if (!sprite || a <= 0.001) return;
     this.ctx.globalAlpha = Math.min(1, a);
     this.ctx.drawImage(sprite, Math.round(this.ox), Math.round(this.oy), this.w, this.h);
   }
 
-  /** plate() for a sprite that is clear outside backdrop pixels [x0, x1) × [y0, y1): the same draw, clipped to the
-   *  whole canvas pixels over that box. Clear pixels add nothing, so the picture is the same at a fraction of the fill. */
+  /** plate() with less fill, for a sprite that is clear outside backdrop pixels [x0, x1) × [y0, y1). */
   platePart(sprite, a, x0, y0, x1, y1) {
     if (!sprite || a <= 0.001) return;
     const { ctx } = this;
@@ -193,8 +186,6 @@ export class Pen {
   }
 }
 
-// Plate painting, at backdrop resolution on a sprite's context
-
 export function paintRows(g, y0, y1, c0, c1) {
   for (let y = y0; y < y1; y++) {
     g.fillStyle = mix(c0, c1, (y - y0) / Math.max(1, y1 - y0 - 1));
@@ -209,7 +200,6 @@ export function paintSpecks(g, r, count, color, alpha, y0 = 0, y1 = BACKDROP_H) 
   g.globalAlpha = 1;
 }
 
-/** The megastorm: storm sky down to `horizon`, then the sea, each a gradient with a scatter of specks. */
 export function paintStormSurface(g, r, { horizon, sky, skySpecks, sea, seaSpecks }) {
   paintRows(g, 0, horizon, ...sky);
   paintSpecks(g, r, skySpecks[0], skySpecks[1], skySpecks[2], 0, horizon - 2);
@@ -217,14 +207,11 @@ export function paintStormSurface(g, r, { horizon, sky, skySpecks, sea, seaSpeck
   paintSpecks(g, r, seaSpecks[0], seaSpecks[1], seaSpecks[2], horizon + 2, BACKDROP_H);
 }
 
-// The storm, live
-
-/** Rain streaks as [x, phase, speed]; speeds run `speed[0]` to `speed[0] + speed[1]` backdrop pixels a second. */
+/** Speeds are in backdrop pixels/s. */
 export function makeRain(r, count, [v0, dv]) {
   return Array.from({ length: count }, () => ({ x: r() * BACKDROP_W, off: r(), v: v0 + r() * dv }));
 }
 
-/** Slanted rain falling to `floor`, splashing there when `splash` is above zero; returns the streaks drawn. */
 export function drawRain(pen, rain, t, A, { floor, slant, color, alpha, splash }) {
   const { ctx } = pen;
   const D = floor + 3;
@@ -246,14 +233,13 @@ export function drawRain(pen, rain, t, A, { floor, slant, color, alpha, splash }
   return rain.length;
 }
 
-/** The choppy line where the sea meets the sky, rolling at `speed`. */
 export function drawSwell(pen, t, A, y, { color, alpha, speed = 2.2 }) {
   pen.ctx.fillStyle = color;
   pen.ctx.globalAlpha = alpha * A;
   for (let x = 0; x < BACKDROP_W; x++) pen.dot(x, y - (Math.sin(x * 0.5 + t * speed) > 0.55 ? 1 : 0));
 }
 
-/** Random-walks a bolt one backdrop row at a time, pulled toward its target when it must hurry to reach it. */
+/** Appends x, y pairs to `out` and returns the last x. */
 export function walkBolt(rng, out, x, y, y1, x1) {
   while (y <= y1) {
     out.push(x, y);
@@ -266,7 +252,7 @@ export function walkBolt(rng, out, x, y, y1, x1) {
   return x;
 }
 
-/** A sky bolt from `top` to `bottom` (at least four rows), forking halfway as often as not. */
+/** `top` to `bottom` must span at least four rows. */
 export function forkedStrike(rng, top, bottom) {
   const px = [];
   const x0 = M + 2 + Math.floor(rng.next() * (WELL_W - 4));
@@ -275,7 +261,6 @@ export function forkedStrike(rng, top, bottom) {
   return Int16Array.from(px);
 }
 
-/** A bolt's pixels at strength `a`: a three-wide halo, kept inside the well, under a one-pixel core. */
 export function drawBoltPx(pen, px, a, { halo = '#99f7f4', core = '#f4fbff' } = {}) {
   const { ctx } = pen;
   ctx.fillStyle = halo;

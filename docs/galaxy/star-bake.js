@@ -10,12 +10,6 @@ import { hashString } from './rng.js';
 
 const ATLAS_SIZE = 256;
 
-/**
- * Bake procedural star surfaces into a DataArrayTexture atlas.
- * @param {THREE.WebGPURenderer} renderer
- * @param {Object} bodies — galaxyData.bodies keyed by ID
- * @returns {{ atlas: THREE.DataArrayTexture, layerMap: Map<string,number> }}
- */
 export async function bakeStarAtlas(renderer, bodies) {
   const starIds = Object.keys(bodies).filter(id => bodies[id].type === 'star');
   if (starIds.length === 0) return { atlas: null, layerMap: new Map() };
@@ -36,13 +30,13 @@ export async function bakeStarAtlas(renderer, bodies) {
     magFilter: THREE.LinearFilter,
     type: THREE.HalfFloatType,
     generateMipmaps: true,
+    mipmapsAutoUpdate: false,
   };
   const arrayRT = new THREE.WebGLArrayRenderTarget(ATLAS_SIZE, ATLAS_SIZE, starIds.length, rtOptions);
 
   const layerMap = new Map();
   const prevRT = renderer.getRenderTarget();
 
-  /* finally, not catch: a throw mid-bake must still unbind the RT and free the bake material */
   try {
     for (let i = 0; i < starIds.length; i++) {
       const id = starIds[i];
@@ -62,13 +56,14 @@ export async function bakeStarAtlas(renderer, bodies) {
       uEmissive.value = params.emissive;
       uSize.value = params.radius;
 
-      /* Straight into the layer, same as planet-bake.js */
       renderer.setRenderTarget(arrayRT, i);
-      renderer.clear();
       try { renderer.render(bakeScene, bakeCam); }
       catch (e) { if (i === 0) console.error('Star bake render failed:', e.message); }
 
-      if (i % 8 === 7) await new Promise(r => setTimeout(r, 0));
+      if (i % 8 === 7) {
+        renderer.setRenderTarget(prevRT);
+        await new Promise(r => setTimeout(r, 0));
+      }
     }
   } finally {
     renderer.setRenderTarget(prevRT);
@@ -76,7 +71,6 @@ export async function bakeStarAtlas(renderer, bodies) {
     bakeMat.dispose();
   }
 
-  /* WebGPU never auto-generates array RT mips — see planet-bake.js */
   try { renderer.backend.generateMipmaps(arrayRT.texture); }
   catch (e) { console.warn('Star atlas mip generation failed:', e); }
 

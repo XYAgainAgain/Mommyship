@@ -1,16 +1,21 @@
 import { Matrix3 } from 'three';
 import { createRng, hashString } from './rng.js';
+import { AU_KM, lapSeconds } from './body-physics.js';
 
+export { AU_KM };
 export const TWO_PI = Math.PI * 2;
 export const ORBIT_RADIUS = [null, [5, 10], [2, 4], [1, 2]];
 const ECC_SIGMA    = [0, 0.08, 0.015, 0.015];
 const ECC_MAX      = [0, 0.5,  0.06,  0.06];
-/* Planets: Gaussian centered at 30° σ10°; moons: half-Gaussian σ5° with ±15° cap */
+/* Degrees */
 const INCL_SIGMA   = [0, 10,   5,     5];
 const INCL_CENTER  = [0, 30,   0,     0];
 const INCL_MIN     = [0, 5,    0,     0];
 const INCL_MAX     = [0, 60,   15,    15];
 const ORBIT_PERIOD = [null, [30, 90], [15, 45], [8, 25]];
+const YEAR_S = 365.25 * 86400;
+/* Map seconds per Earth year */
+const YEAR_ON_MAP = 300;
 
 function rayleighSample(rng, sigma) {
   return sigma * Math.sqrt(-2 * Math.log(1 - rng.next()));
@@ -24,7 +29,6 @@ const RESONANCES = [
   { ratio: 5/2,   weight: 0.10 }
 ];
 
-/* Probabilistically lock a period ratio toward a simple integer resonance */
 export function nudgeToResonance(ratio, rng, strength) {
   let best = null, bestDist = Infinity;
   for (const r of RESONANCES) {
@@ -41,7 +45,6 @@ export function generateOrbitalDefaults(bodyId, depth) {
   const [rMin, rMax] = ORBIT_RADIUS[d];
   const [pMin, pMax] = ORBIT_PERIOD[d];
 
-  /* Planets: Gaussian centered at 30°; moons: half-Gaussian clustered near zero */
   const rawIncl = d >= 2
     ? Math.abs(rng.gauss()) * INCL_SIGMA[d]
     : INCL_CENTER[d] + rng.gauss() * INCL_SIGMA[d];
@@ -58,6 +61,76 @@ export function generateOrbitalDefaults(bodyId, depth) {
   };
 }
 
+/* Stations sort outermost */
+export function compareOrbits(bodies) {
+  return (a, b) => {
+    const aS = bodies[a.id]?.type === 'station' ? 1 : 0;
+    const bS = bodies[b.id]?.type === 'station' ? 1 : 0;
+    if (aS !== bS) return aS - bS;
+    const aO = bodies[a.id]?.orbital?.order ?? a.orbital.a;
+    const bO = bodies[b.id]?.orbital?.order ?? b.orbital.a;
+    return aO - bO;
+  };
+}
+
+/* Semi-major axis; null unless it gives a usable lap */
+export function realOrbitKm(body, parent) {
+  const orb = body.orbital;
+  const km = body.type === 'planet' ? orb?.au * AU_KM : body.type === 'moon' ? orb?.km : null;
+  if (!(km > 0 && body.mass > 0 && parent?.mass > 0)) return null;
+  const lap = keplerPeriod(km, body, parent);
+  return lap > 0 && lap < Infinity ? km : null;
+}
+
+/* Map seconds */
+export function keplerPeriod(km, body, parent) {
+  return lapSeconds(km, body, parent) * YEAR_ON_MAP / YEAR_S;
+}
+
+export function logSpread(kms, lo, hi) {
+  const min = Math.log(Math.min(...kms)), max = Math.log(Math.max(...kms));
+  return kms.map(km => max > min ? lo + (hi - lo) * (Math.log(km) - min) / (max - min) : lo);
+}
+
+/* Takes { a, size, fixed } sorted by a. Fixed orbits never move; the outermost grows if the gaps can't fit. */
+export function spaceOrbits(orbits, margin) {
+  const offsets = [];
+  orbits.forEach((o, i) => {
+    offsets.push(i ? offsets[i - 1] + orbits[i - 1].size + o.size + margin : 0);
+  });
+
+  /* Pool adjacent violators */
+  const blocks = [];
+  orbits.forEach((o, i) => {
+    if (o.fixed) return;
+    let block = { sum: o.a - offsets[i], ids: [i] };
+    while (blocks.length && blocks.at(-1).sum / blocks.at(-1).ids.length > block.sum / block.ids.length) {
+      const prev = blocks.pop();
+      block = { sum: prev.sum + block.sum, ids: [...prev.ids, ...block.ids] };
+    }
+    blocks.push(block);
+  });
+  const slack = orbits.map((o, i) => o.a - offsets[i]);
+  const free = blocks.flatMap(b => b.ids);
+  const lo = slack[free[0]], hi = slack[free.at(-1)];
+  for (const { sum, ids } of blocks) {
+    for (const i of ids) slack[i] = Math.max(lo, Math.min(hi, sum / ids.length));
+  }
+
+  for (const i of free) {
+    const below = orbits.findLastIndex((o, j) => o.fixed && j < i);
+    const above = orbits.findIndex((o, j) => o.fixed && j > i);
+    const [start, startOffset] = below < 0 ? [0, -orbits[0].size] : [orbits[below].a, offsets[below]];
+    slack[i] = Math.max(slack[i], start - startOffset);
+    if (above < 0) continue;
+    const span = orbits[above].a - start, need = offsets[above] - startOffset;
+    /* Between fixed orbits too close for every gap, the gaps shrink in proportion */
+    slack[i] = need > span ? start + (offsets[i] - startOffset) * span / need - offsets[i]
+      : Math.min(slack[i], slack[above]);
+  }
+  return orbits.map((o, i) => o.fixed ? o.a : slack[i] + offsets[i]);
+}
+
 export function solveKepler(M, e) {
   let E = M + e * Math.sin(M);
   for (let j = 0; j < 8; j++) {
@@ -68,7 +141,7 @@ export function solveKepler(M, e) {
   return E;
 }
 
-/* Matrix3.set takes row-major inputs, while the orbit shader reads column-major elements. */
+/* Matrix3.set takes row-major input; the orbit shader reads the column-major elements */
 export function orbitMatrix(omega, Omega, incl) {
   const cw = Math.cos(omega), sw = Math.sin(omega);
   const cO = Math.cos(Omega), sO = Math.sin(Omega);
@@ -99,7 +172,7 @@ export function lineHitsSphere(from, to, center, radius) {
   if (disc < 0) return false;
   const sq = Math.sqrt(disc);
   const t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
-  /* Exclude endpoint neighborhoods so the line's own terminals don't self-block */
+  /* The bodies at the line's ends don't block it */
   return (t1 > 0.05 && t1 < 0.95) || (t2 > 0.05 && t2 < 0.95) || (t1 < 0.05 && t2 > 0.95);
 }
 
@@ -121,7 +194,7 @@ export function orbitalOffset(orb, time) {
   return orbitalOffsetInto(orb, time, { x: 0, y: 0, z: 0 });
 }
 
-/* XZ ellipse point at eccentric anomaly E — same rotation chain as orbitalOffset */
+/* E is the eccentric anomaly; mirrors orbitalOffsetInto */
 export function orbitalPointXZ(orb, E) {
   const px = orb.a * (Math.cos(E) - orb.e);
   const py = orb.a * Math.sqrt(1 - orb.e * orb.e) * Math.sin(E);
@@ -134,13 +207,12 @@ export function orbitalPointXZ(orb, E) {
   };
 }
 
-/* Differential rotation; mirrors tsl/vert/galaxy-disk.tsl.js */
+/* Mirrors tsl/vert/galaxy-disk.tsl.js */
 export function angularSpeed(radius) {
   const coreBoost = 0.30 * Math.exp(-radius * 0.05);
   return 0.06 + 0.008 / (radius + 60) + coreBoost;
 }
 
-/* Out-param variant for per-frame callers (ships) — avoids per-frame object churn. */
 export function canonicalToRotatedInto(out, cx, cz, rotationTime) {
   const r = Math.sqrt(cx * cx + cz * cz);
   if (r < 0.001) { out.x = cx; out.z = cz; return out; }

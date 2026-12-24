@@ -1,5 +1,3 @@
-// Three.js Transpiler r183
-
 import { add, cos, Discard, dot, float, floor, Fn, fract, If, length, mix, mul, sin, smoothstep, sub, uv, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
 
 const vColor = varyingProperty( 'vec3', 'vColor' );
@@ -32,14 +30,10 @@ export const main = /*@__PURE__*/ Fn( () => {
 
 	const uvCoord = uv().sub( vec2( 0.5 ) );
 
-	/* Rotate then stretch into ellipse */
-
 	const cosA = cos( vAngle );
 	const sinA = sin( vAngle );
 	const rotated = vec2( uvCoord.x.mul( cosA ).sub( uvCoord.y.mul( sinA ) ), uvCoord.x.mul( sinA ).add( uvCoord.y.mul( cosA ) ) ).toVar();
 	rotated.y.divAssign( vStretch );
-
-	/* Noise-based edge warping for organic cloud shapes */
 
 	const warp = noise( rotated.mul( 3.0 ).add( vPhase ) ).mul( 0.15 );
 	const dist = length( rotated ).add( warp );
@@ -50,7 +44,7 @@ export const main = /*@__PURE__*/ Fn( () => {
 
 	} );
 
-	/* 0.65× tone-down so billboards don't overpower the raymarched volumetrics. */
+	/* At 0.65, the billboards don't overpower the raymarched volumes */
 	const alpha = smoothstep( 0.5, 0.0, dist ).toVar();
 	alpha.mulAssign( alpha.mul( vBrightness ).mul( 0.65 ) );
 	return vec4( vColor.mul( alpha ), alpha );

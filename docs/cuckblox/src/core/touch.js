@@ -1,5 +1,4 @@
-// CUCKBLOX touch gestures, ported from Lightblocks' PlayGesturesInput: tap to rotate (screen half picks the
-// direction), drag sideways to slide, drag down quickly to soft drop, optional swipe-up action.
+// Touch gestures ported from Lightblocks' PlayGesturesInput (Apache 2.0, credited in engine.js).
 
 const BORDER_FRACTION = 0.1;
 const SOFT_DROP_WINDOW_MS = 300;
@@ -7,24 +6,22 @@ const GESTURE_GRACE = 0.1;
 
 export const SWIPE_UP = ['none', 'hardDrop', 'hold', 'pause'];
 
-/** Lightblocks' touch pad size: one setting for how big the pad draws and how far a drag must go, 5 CSS px a step. */
+/** CSS px, for both the drawn pad and the drag threshold. */
 export const padPixels = (size) => size * 5;
 
 export const VIBRATION_MS = { gesture: 20, drop: 80, clear: 150, special: 300 };
-// How hard a gamepad rumbles for the same events, 0–1
+// Gamepad strength, 0–1
 export const RUMBLE = { drop: 0.25, clear: 0.55, special: 1 };
 
 export function vibrate(ms) {
   try {
     navigator.vibrate?.(ms);
   } catch {
-    // Some browsers throw without a recent user gesture; haptics are optional
+    // Haptics are optional
   }
 }
 
-/** opts: surface (receives pointer events), settings() (live touch settings), active() (a game is in play),
- *  control(action, down), freeze(seconds) for the grace freeze, pause(), changed() when the panel moves,
- *  and holdHit(x, y) for whether a point lands on the on-screen Hold button. */
+/** opts: surface, settings(), active(), control(action, down), freeze(seconds), pause(), changed(), holdHit(x, y) */
 export class TouchInput {
   constructor(opts) {
     Object.assign(this, opts);
@@ -61,8 +58,7 @@ export class TouchInput {
     return e.pointerType === 'touch' || e.pointerType === 'pen' || (e.pointerType === 'mouse' && this.settings().mouse);
   }
 
-  /** A pointer event in surface coordinates. The surface's box is read once per touch, at its start, rather than on
-   *  every move. */
+  /** Reads the surface's box once per touch, not on every move. */
   #local(e, fresh = false) {
     if (fresh || !this.rect) this.rect = this.surface.getBoundingClientRect();
     const r = this.rect;
@@ -72,7 +68,7 @@ export class TouchInput {
   #down(e) {
     if (!this.active() || !this.#accepts(e)) return;
     const p = this.#local(e, true);
-    // The Hold button takes its own touches, even mid-gesture, as Lightblocks' button does
+    // Before the pointerId check, so Hold works mid-gesture, as in Lightblocks
     if (e.button === 0 && this.holdHit?.(p.x, p.y)) {
       e.preventDefault();
       this.control('hold', true);
@@ -80,10 +76,8 @@ export class TouchInput {
       return;
     }
     if (this.pointerId !== null) return;
-    // A right click pauses, like Lightblocks' desktop gestures
     if (e.pointerType === 'mouse' && e.button === 2) { this.pause(); return; }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    // The top tenth of the screen is the pause strip, not the play surface
     if (p.y < p.h * BORDER_FRACTION) { this.pause(); return; }
     e.preventDefault();
     this.surface.setPointerCapture?.(e.pointerId);
@@ -107,7 +101,7 @@ export class TouchInput {
     const dx = p.x - this.startX;
     const dy = p.y - this.startY;
 
-    // Sideways slides need twice the distance while soft-dropping, so a drop isn't knocked sideways
+    // Doubled while soft-dropping, so a drop isn't knocked sideways
     if (!this.didHardDrop) {
       const sideways = this.beganSoftDrop ? 2 * t : t;
       if (!this.beganHorizontal && Math.abs(dx) > sideways) {
@@ -143,14 +137,12 @@ export class TouchInput {
         this.didHardDrop = true;
         this.#haptic();
       } else if (swipe === 'hold' && !this.didHold && !this.beganHorizontal) {
-        // One Hold per swipe: a finger jittering above the line would otherwise fire it (and buzz) on every move
         this.control('hold', true);
         this.didHold = true;
         this.#haptic();
       }
     }
 
-    // Any real drag cancels the tap (and the grace freeze) at once
     if (!this.didSomething && (Math.abs(dx) > t || Math.abs(dy) > t)) {
       this.freeze(0);
       this.didSomething = true;
@@ -166,7 +158,7 @@ export class TouchInput {
     if (this.valid) {
       this.freeze(0);
       if (!this.didSomething && !cancelled) {
-        // Lightblocks picks the half from where the finger lifts, not where it landed
+        // The half where the finger lifts, not where it landed, as in Lightblocks
         const p = this.#local(e);
         this.control((p.x >= p.w / 2) !== this.settings().invert ? 'rotateCW' : 'rotateCCW', true);
         this.#haptic();
@@ -175,7 +167,6 @@ export class TouchInput {
     this.#finish();
   }
 
-  /** Lets go of everything this touch held, soft-drop flag included, so the next touch starts clean. */
   #finish() {
     if (this.didHardDrop) this.control('hardDrop', false);
     if (this.beganSoftDrop) this.control('softDrop', false);
@@ -195,7 +186,6 @@ export class TouchInput {
     if (this.settings().buzz) vibrate(VIBRATION_MS.gesture);
   }
 
-  /** Drops any touch in progress, e.g. when the game pauses. */
   cancel() {
     if (this.pointerId !== null) this.#finish();
   }

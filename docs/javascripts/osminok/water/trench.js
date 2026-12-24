@@ -1,17 +1,17 @@
 import { uniform, vec3, vec4, uv, length, smoothstep, sin, max, step } from 'three/tsl';
 import { TAU, uViewM, uAspect, uCamDepth, uTextDist, instancedQuads, slot, billboard, spriteMaterial, instancedMesh } from '../core/index.js';
 
-export const TRENCH_FROM = 12000; // m at the view's center; deeper than this nothing else draws
+export const TRENCH_FROM = 12000; // m at the view's center
 const MAX_BUBBLES = 64;
-const SPAN = 1.6; // s over which one stream's bubbles leave the bottom edge
+const SPAN = 1.6; // s over which one stream's bubbles set off
 
-/* Twice per random gapMin–gapMax s window, a stream of faint bubbles races up out of frame */
+/* Two streams per random gapMin–gapMax window */
 export const TRENCH = {
   gapMin: uniform(90), // s
   gapMax: uniform(120), // s
   count: uniform(36),
-  rise: uniform(40), // m/s on the text plane, before each bubble's ±25%
-  vis: uniform(0.05), // brightness, 0–1 of full white
+  rise: uniform(40), // m/s, ±25% per bubble
+  vis: uniform(0.05),
 };
 
 export const TRENCH_KNOBS = {
@@ -67,7 +67,7 @@ export function createTrench() {
 
   return {
     mesh,
-    /* `depth` is the view center's in m; the schedule runs only down here and starts afresh on each return */
+    /* depth of the view's center, m; the schedule starts afresh on each return */
     update(dt, depth) {
       if (depth < TRENCH_FROM) {
         Object.assign(st, { clock: 0, planned: false, active: false });
@@ -76,7 +76,6 @@ export function createTrench() {
       }
       if (!st.planned) plan(0);
       st.clock += dt;
-      // A second event that comes due mid-stream waits for the first to clear
       if (!st.active && st.events.length && st.clock >= st.events[0]) {
         st.events.shift();
         fire();

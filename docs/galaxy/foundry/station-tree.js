@@ -1,12 +1,9 @@
-/* Station Foundry tree data model: schema, inheritance, clamps, and reroll around authored edits.
-   Pure data plus seeded RNG, no three.js; station-flatten.js turns a tree into geometry. */
-
 export const SCHEMA_VERSION = 1;
 export const GENERATOR_VERSION = 'foundry-0.1.0';
 
 const TAU = Math.PI * 2;
 
-/* rng.js verbatim (seed | 0, not >>> 0), so a tree seeded here draws the same numbers as the lab builders. */
+/* Mirrors createRng in ../rng.js */
 export function createRng(seed) {
   let s = seed | 0;
   function next() {
@@ -24,25 +21,22 @@ function hashStr(str) {
   return h | 0;
 }
 
-/* role is semantic; the aPart shader id is derived at flatten, never stored.
-   blinker, solar, and accent carry the lab's nav lights, gold collectors, and accent bands. */
+/* Shader part ids, matched by partIs() in station-material.js */
 export const ROLE_PART = {
   hull: 0, dock: 0, weapon: 0, sensor: 0, tank: 0,
   habitat: 1, engine: 2, sign: 2, blinker: 3, solar: 4, accent: 5,
 };
 export const VALID_STYLES = new Set([0, 1, 2, 3, 5, 6]);
 
-/* Full inheritable default set the root carries; resolve() layers overrides on it. */
 export const DEFAULTS = {
   style: 1, weather: 0.5, metalness: 0.35, roughness: 0.55,
   hullBase: '#9aa2ad', hullAccent: '#c85a28', winCol: '#ffd9a0', engCol: '#66d9ff',
   winDensity: 0.55, hex: 0,
 };
 
-/* `params.lod`: false drops a node from the far LOD, true keeps it there with every profile or path row, and 'only'
-   keeps it there but not in the detail model. `params.wear` (0–1) scales edge polish; a mesh's `edge` is per vertex. */
+/* params.lod: false = never in the far LOD, true = always, with every path row, 'only' = far LOD only */
 
-/* Per-primitive clamps: [min, max, fallback]. They keep any seed or hostile input in a sane range. */
+/* [min, max, fallback] */
 const CLAMP = {
   box:    { w: [0.02, 60, 2], h: [0.02, 60, 2], d: [0.02, 60, 2] },
   cyl:    { r0: [0.01, 40, 1], r1: [0.01, 40, 1], h: [0.02, 80, 2], seg: [3, 64, 16] },
@@ -61,8 +55,6 @@ function clampNum(x, spec) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/* Returns a fresh, fully-sanitized param object. Unknown keys pass through untouched
-   (unknown-field tolerance); known keys are clamped, segment counts rounded to ints. */
 export function clampParams(primitive, params = {}) {
   const spec = CLAMP[primitive];
   const out = { ...params };
@@ -97,7 +89,6 @@ export function clampParams(primitive, params = {}) {
   return out;
 }
 
-/* Drops triangles that name a missing vertex; an unusable mesh becomes one degenerate triangle. */
 function sanitizeMesh({ pos, idx, edge }) {
   const p = (Array.isArray(pos) ? pos.slice(0, 6000) : []).map((v) => clampNum(v, [-60, 60, 0]));
   const count = Math.floor(p.length / 3);
@@ -124,7 +115,6 @@ function sanitizeProfile(profile) {
   return clean;
 }
 
-/* Resolves style/color/wear params by walking root→node over the default set; serialization stores only the overrides. */
 export function resolve(tree, id) {
   const chain = [];
   let cur = id;
@@ -141,7 +131,6 @@ export function resolve(tree, id) {
   return out;
 }
 
-/* Child lists in insertion order, so emit order is deterministic. */
 export function childrenOf(tree) {
   const kids = {};
   for (const id of Object.keys(tree.nodes)) kids[id] = [];
@@ -152,7 +141,6 @@ export function childrenOf(tree) {
   return kids;
 }
 
-/* Warns on a schemaVersion mismatch; errors on parent cycles and dangling parents. */
 export function validate(tree) {
   const errors = [];
   const warnings = [];
@@ -188,8 +176,7 @@ function slotSeed(tree, slot, i) {
   return (tree.seed ^ hashStr(slot.id) ^ Math.imul(i + 1, 2654435761)) | 0;
 }
 
-/* Removes live generated nodes and re-expands the template's slots around authored nodes,
-   never resurrecting suppressed tombstones. Mutates and returns the tree. */
+/* Mutates the tree. Suppressed generated nodes are tombstones and never come back. */
 export function reroll(tree, template = tree._template) {
   if (!template) throw new Error('reroll needs a template');
   for (const id of Object.keys(tree.nodes)) {
@@ -201,10 +188,10 @@ export function reroll(tree, template = tree._template) {
     const count = slotCount(slot, budget);
     for (let i = 0; i < count; i++) {
       const nid = `${slot.id}#${i}`;
-      if (tree.nodes[nid]) continue; // authored-promoted OR suppressed tombstone wins
+      if (tree.nodes[nid]) continue;
       const rng = createRng(slotSeed(tree, slot, i));
       const spec = slot.emit(rng, i, count);
-      if (!spec) continue; // slot may decline an index (e.g. blinkers on every other tank)
+      if (!spec) continue;
       tree.nodes[nid] = normalizeNode({
         id: nid, origin: 'generated', parentId: slot.parentId,
         seed: spec.seed ?? slotSeed(tree, slot, i), ...spec,
@@ -214,7 +201,6 @@ export function reroll(tree, template = tree._template) {
   return tree;
 }
 
-/* Fills schema holes so downstream code never null-checks. */
 function normalizeNode(n) {
   return {
     id: n.id,
@@ -232,7 +218,6 @@ function normalizeNode(n) {
   };
 }
 
-/* Builds a live tree from a template: authored skeleton plus one deterministic expansion seeded from template.seed. */
 export function buildFromTemplate(template, overrides = {}) {
   const tree = {
     schemaVersion: SCHEMA_VERSION,
@@ -257,7 +242,6 @@ export function buildFromTemplate(template, overrides = {}) {
   return tree;
 }
 
-/* Serializes to a flat, object-keyed shape, dropping the template handle and shrinking suppressed nodes to tombstones. */
 export function serialize(tree) {
   const nodes = {};
   for (const id of Object.keys(tree.nodes)) {
@@ -276,7 +260,6 @@ export function serialize(tree) {
   };
 }
 
-/* Rehydrate a serialized tree, re-attaching its template so reroll stays available. */
 export function deserialize(data, template = null) {
   const tree = { ...data, _template: template, nodes: {} };
   for (const id of Object.keys(data.nodes)) {
@@ -285,7 +268,7 @@ export function deserialize(data, template = null) {
   return tree;
 }
 
-/* Editor mutators: touching a field promotes a generated node to authored, so reroll flows around it. */
+/* Promotes a generated node to authored, so reroll leaves it alone */
 function touch(tree, id) {
   const n = tree.nodes[id];
   if (n) n.origin = 'authored';
@@ -309,7 +292,6 @@ export function setSymmetryCount(tree, id, count) {
   }
   return n;
 }
-/* Delete = tombstone for generated (survives reroll), hard-remove for authored. */
 export function suppress(tree, id) {
   const n = tree.nodes[id];
   if (!n) return;

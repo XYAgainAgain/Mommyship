@@ -1,11 +1,10 @@
-// The Color Zones editor ("paint shop"): a native dialog with one main and one accent color per zone, like the
-// D.A.V.E. Paint Jobs. Colors are picked in the terminal's own picker, never the OS one.
+// Colors come from the terminal's picker, never the OS one.
 import { ZONES, RED_6, STOCK_PAINTS, hexToRgb, rgbToHex } from './themes.js';
 import { TEXT, spoken } from '../text.js';
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
-/** Hex to hue (0–360), saturation, and value (0–1). */
+/** Hue 0–360; saturation and value 0–1. */
 export function hexToHsv(hex) {
   const [r, g, b] = hexToRgb(hex).map((c) => c / 255);
   const max = Math.max(r, g, b);
@@ -29,7 +28,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-/** Drags a pointer across `area`, reporting x and y as 0–1 fractions of its box. */
+/** `onMove` gets x and y as 0–1 fractions of `area`. */
 function track(area, onMove) {
   const move = (e) => {
     const r = area.getBoundingClientRect();
@@ -43,8 +42,7 @@ function track(area, onMove) {
   area.addEventListener('pointermove', (e) => { if (area.hasPointerCapture(e.pointerId)) move(e); });
 }
 
-/** Changes show live. Finished asks onFinish (which may answer with a promise) to pay for the job and stays open when
- *  it can't; Cancel and Escape put everything back. quote(colors) returns { cr, text, balance } for the running price. */
+/** onFinish(colors) may return a promise; falsy means unpaid. quote(colors) returns { cr, text, balance }. */
 export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, onClose }) {
   const colors = { ...initial };
   const swatches = {};
@@ -54,7 +52,7 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
   const cost = el('p', { className: 'price' });
   cost.setAttribute('aria-live', 'polite');
   const balance = el('p', { className: 'price' });
-  // The price is announced when it changes, which only happens when the count of new colors does, not every drag frame
+  // A live region, so it's written only when the text changes
   const showPrice = () => {
     const q = quote(colors);
     if (cost.textContent !== q.text) cost.textContent = q.text;
@@ -63,7 +61,6 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
   const notice = el('p', { className: 'price' });
   notice.setAttribute('role', 'status');
 
-  // Every change lands here; the game redraws at most once per frame however fast a drag reports
   let pending = 0;
   function setColor(key, hex, { fromPicker = false } = {}) {
     let next = hex.toLowerCase();
@@ -83,7 +80,6 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
     });
   }
 
-  // The picker: one panel that moves under whichever color is being edited
   const pad = el('div', { className: 'pick-pad', tabIndex: 0 });
   const padThumb = el('span', { className: 'pick-thumb' });
   pad.append(padThumb);
@@ -134,7 +130,6 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
   track(pad, (x, y) => { hsv = { ...hsv, s: x, v: 1 - y }; fromHsv(); });
   track(hueBar, (x) => { hsv = { ...hsv, h: Math.min(359, x * 360) }; fromHsv(); });
 
-  // Arrows nudge, Shift moves ten times as far
   pad.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 0.1 : 0.01;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
@@ -156,7 +151,7 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
     if (/^#[0-9a-f]{6}$/i.test(v)) setColor(editing, v);
   });
   hex.addEventListener('keydown', (e) => {
-    // Enter would submit the dialog's form and close the shop
+    // Enter submits the form
     if (e.key === 'Enter') e.preventDefault();
   });
   hex.addEventListener('blur', () => syncPicker());
@@ -179,7 +174,7 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
   const form = el('form', { method: 'dialog' }, el('h2', { textContent: TEXT.paint.title }), cost, balance, el('p', { className: 'price', textContent: TEXT.paint.hint }), notice);
   let paying = false;
   form.addEventListener('submit', async (e) => {
-    // Payment can wait on another tab, so the shop closes itself once it's paid; a refusal keeps it open as it is
+    // Payment can wait on another tab, so the shop closes only once it's paid
     e.preventDefault();
     if (paying) return;
     paying = true;
@@ -206,7 +201,6 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
   cancelAnimationFrame(pending);
   pending = 0;
 
-  // Escape cancels too, but touch and pointer players need a button that backs out without paying
   const cancel = el('button', { type: 'button', className: 'paint-cancel', textContent: TEXT.paint.cancel });
   form.append(el('div', { className: 'paint-actions' }, cancel, el('button', { value: 'done', className: 'paint-done', textContent: TEXT.paint.done })));
   const dialog = el('dialog', { className: 'paint-shop' }, form);
@@ -216,7 +210,7 @@ export function openPaintShop({ initial, quote, onChange, onFinish, onCancel, on
     onCancel();
   };
   dialog.addEventListener('cancel', (e) => {
-    // Escape mid-payment would roll back a job that's about to be paid for
+    // Escape mid-payment must not roll back a job about to be paid for
     if (paying) return e.preventDefault();
     backOut();
   });

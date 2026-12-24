@@ -1,4 +1,4 @@
-/* Module worker and main-thread fallback for building batches of 3D asteroid meshes. */
+/* Runs as a module worker, or imported as its main-thread fallback */
 
 import { buildRock } from './rock-mesh.js';
 

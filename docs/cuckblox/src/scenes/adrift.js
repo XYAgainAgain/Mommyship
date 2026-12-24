@@ -1,33 +1,26 @@
-// Adrift: the Unowned theme's backdrop, the site warp background's flight without its nebulae or galaxies. Stars
-// stream outward from the center as the ship drifts forward, faster as the level climbs, until they streak past.
+// The Unowned theme's backdrop, modeled on the site's warp-bg.js
 import { Mulberry32 } from '../core/engine.js';
 import { STAR_COLORS } from '../themes/themes.js';
 
-// About a third are on screen at once: a star only stays in view while it's nearer the center than its depth
+// About a third are on screen at once
 export const STAR_COUNT = 1000;
-// Depth units a second (a star is born at depth 1 and passes the camera at 0): a slow cruise on the menus and at
-// level 0, climbing with the level until the field is streaking
+// Depth units/s; a star is born at depth 1 and passes the camera at 0
 export const CRUISE = 0.035;
 export const TOP_SPEED = 0.55;
 const TOP_LEVEL = 20;
-// The speed eases toward its target over about this long, so a level up surges rather than jumps
-const EASE = 1.5;
-// A streak reaches back to where the star was this long ago at the speed gained over cruise, so a cruising field
-// is all dots and the tails only grow as the level climbs
+const EASE = 1.5; // s
+// At the speed gained over CRUISE, so a cruising field is all dots
 const STREAK_SECONDS = 0.096;
 const NEAR = 0.03;
-// New stars fade in over the first stretch of their approach, so none pops into being
 const FADE_IN = 0.15;
 const TWINKLE = 0.25;
 const OVER_DIM = 0.45;
 const OVER_TIME = 1.4;
-// The warp background's stars mix 60% of their color into white; these keep a little more of it
+// Share of a star's color over white; warp-bg.js uses 0.6
 const COLOR_MIX = 0.75;
-// Brightness steps and streak widths per tint, so a frame changes fill and alpha a few dozen times instead of once
-// per star; ten steps keep fades and twinkles smooth
+// Brightness steps, so stars batch by tint, alpha, and width
 const BANDS = 10;
 const WIDTHS = [1, 1.6, 2.3];
-// A star fades out over its last stretch, so one passing dead center never blinks out bright
 const FADE_OUT = 0.05;
 
 const mixWhite = (hex, t) => {
@@ -38,7 +31,6 @@ const mixWhite = (hex, t) => {
 const TINTS = STAR_COLORS.map((c) => mixWhite(c, COLOR_MIX));
 const smooth = (p) => p * p * (3 - 2 * p);
 
-/** How fast the field flies at a level: cruise at 0, easing up to top speed at TOP_LEVEL. */
 export const speedFor = (level) => CRUISE + (TOP_SPEED - CRUISE) * Math.min(1, Math.max(0, level) / TOP_LEVEL) ** 1.6;
 
 export class AdriftScene {
@@ -53,7 +45,7 @@ export class AdriftScene {
     this.viewH = 0;
     this.viewEpoch = 0;
     this.drawnDim = NaN;
-    // x and y are fractions of the screen's half-width and half-height, so a star born at depth 1 can be anywhere on it
+    // x and y are fractions of the screen's half-width and half-height
     this.stars = Array.from({ length: STAR_COUNT }, () => this.#spawn(NEAR + this.rng.next() * (1 - NEAR)));
     this.paths = TINTS.map(() => Array.from({ length: BANDS + 1 }, () => WIDTHS.map(() => [])));
   }
@@ -97,8 +89,6 @@ export class AdriftScene {
     this.reducedMotion = !!on;
   }
 
-  /** True when the next draw would repeat the last one: reduced motion freezes the field, so only the game-over
-   *  dimming can still change it. */
   get still() {
     return this.reducedMotion && this.#dim() === this.drawnDim;
   }
@@ -132,14 +122,12 @@ export class AdriftScene {
 
   onClear() {}
 
-  /** The starfield fills the whole canvas behind the well and the menus. */
   drawBackdrop(ctx, wellRect) {
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
     this.#syncProjection(W, H);
     const cx = W / 2;
     const cy = H / 2;
-    // Star sizes follow the well's cell, so they read the same at any pixel density
     const unit = Math.max(1, (wellRect?.cell ?? 24) / 24);
     const still = this.reducedMotion;
     const dim = this.#dim();
@@ -174,7 +162,7 @@ export class AdriftScene {
       list.push(cx + s.px * midInv, cy + s.py * midInv, s.radial * (invZ - invZt), s.ux, s.uy);
     }
 
-    // Filled rectangles avoid dynamic paths that can force slow software rasterization.
+    // fillRect only: dynamic paths can force slow software rasterization
     ctx.globalCompositeOperation = 'source-over';
     for (let k = 0; k < TINTS.length; k++) {
       ctx.fillStyle = TINTS[k];

@@ -12,11 +12,10 @@ import { createPockets } from './pockets.js';
 
 export { ICE_DEFAULTS, ICE_HEX, ICE_PALETTE, applyIceWater, generateLeads, traceDownhillPath, iceFogDepth };
 
-// Owner is the instance that last set WATER and uIceFloor; restoreWater and floor go back to before any did
+// `owner` last set WATER and uIceFloor; restoreWater and floor predate every instance
 let waterHold = null;
 
-/* Groups stay at the world origin while the camera moves in ice-local meters. One instance
-   at a time (each sets WATER and uIceFloor); groups show when `ready` resolves true (false if disposed first). */
+/* One instance at a time: each sets WATER and uIceFloor. `ready` resolves false if disposed first. */
 export function createIce({
   seed = ICE_DEFAULTS.seed,
   quality = 'desktop',
@@ -30,38 +29,34 @@ export function createIce({
   const baked = bakeIceTextures({ seed, size: bakeSize, leads, floorDepth });
   timings.terrain = performance.now();
 
-  // Live tuning uniforms shared across every sub-system and exposed to the lab knob panel
   const uniforms = {
-    // Brinicle growth, shape, fringe, plume, and frost river
-    growthSpeed: uniform(1.0), // 1.0 = ~120 s to reach seafloor at readingSpeed 1
-    readingSpeed: uniform(1.0), // 0 = paused (section off screen), >1 = accelerated by reading scroll
-    meanderAmount: uniform(1.0), // sideways wander and lean of the rope
+    growthSpeed: uniform(1.0),
+    readingSpeed: uniform(1.0), // multiplies growthSpeed; 0 pauses growth
+    meanderAmount: uniform(1.0),
     twistAmount: uniform(1.0),
     fringeSize: uniform(1.0),
     riverWidth: uniform(1.0), // capped at riverWidthMax
     riverLength: uniform(1.0),
-    plumeShimmer: uniform(0.017), // screen-UV refraction strength for the kit's createShimmer (dir −1)
+    plumeShimmer: uniform(0.017), // screen UV
     plumeSpeed: uniform(0.95),
     plumeWispAlpha: uniform(0.18),
     coreDarkness: uniform(0.18),
     brinicleGlow: uniform(1.5),
-    pipeLight: uniform(1.0), // lightning piped down each tube's interior from its root
-    variation: uniform(1.0), // width of each brinicle's seeded jitter around the knobs above (0 = identical)
+    pipeLight: uniform(1.0),
+    variation: uniform(1.0), // gain on each brinicle's seeded jitter; 0 makes them follow the knobs exactly
 
-    // Ceiling
-    parallaxDepth: uniform(1.25), // depth of the interior layers; 1.25 puts them at their true depths
-    iceAbsorption: uniform(1.25), // Beer–Lambert, through the thick lobes
-    translucency: uniform(1.25), // GDC 2011 forward scattering through thin ice and the far band
-    crackBrightness: uniform(0.35), // hairlines and crystal grain boundaries
+    parallaxDepth: uniform(1.25), // 1.25 puts the interior layers at their true depths
+    iceAbsorption: uniform(1.25),
+    translucency: uniform(1.25),
+    crackBrightness: uniform(0.35),
     bubbles: uniform(1.0),
     gasPockets: uniform(1.0),
-    keelScale: uniform(1.15), // vertical scale of the hanging lobes
-    auroraTint: uniform(0.12), // gain on SKYLIGHT.aurora bleeding through thin ice
+    keelScale: uniform(1.15), // mirrored by KEEL in pockets.js
+    auroraTint: uniform(0.12),
 
-    // Shafts, seabed, and platelets
-    shaftIntensity: uniform(2.5), // scaled by SKYLIGHT
-    causticIntensity: uniform(1.10), // scaled by SKYLIGHT
-    hazeScale: uniform(2.0), // multiplier on polar water haze (applied in update)
+    shaftIntensity: uniform(2.5),
+    causticIntensity: uniform(1.10),
+    hazeScale: uniform(2.0),
     plateletBrightness: uniform(1.0),
     plateletSpeed: uniform(0.28), // m/s upward
     glintStrength: uniform(quality === 'desktop' ? 0.45 : 0.15),
@@ -137,10 +132,9 @@ export function createIce({
     brinicles.update(dt, effectiveSpeed);
   }
 
-  /* Builds every pipeline ahead of the first frame, hidden meshes included, so the reveal doesn't hitch. Pipelines
-     need no texel data, so call it right away to overlap the bake, and add the groups to a scene only once both settle. */
+  /* Pipelines need no texel data, so call this during the bake; add the groups to a scene only once both settle */
   async function compile(renderer, camera, { scene, light = null } = {}) {
-    // compileAsync awaits init before reading visibility and the target, so without this the restore lands first
+    // Otherwise compileAsync awaits init first and reads visibility after the restore
     await renderer.init();
     if (disposed) return;
     const restore = [];
@@ -198,7 +192,7 @@ export function createIce({
     leads,
     floorDepth,
     ready,
-    /* Stops the bake workers and cache write at once; GPU teardown can wait for dispose() */
+    /* Stops the bake workers and the cache write; GPU teardown waits for dispose() */
     cancelBake: () => baked.cancel(),
     timings,
     state: brinicles.state,

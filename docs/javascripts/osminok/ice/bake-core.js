@@ -1,4 +1,4 @@
-/* Pure CPU bake math with relative imports only, so bake-worker.js can load it (workers get no import map) */
+/* Relative imports only: bake-worker.js loads this, and workers get no import map */
 import { ICE_DEFAULTS } from './defaults.js';
 
 const TAU = Math.PI * 2;
@@ -7,10 +7,10 @@ const smoothstepJS = (a, b, x) => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-// The in-range test skips two modulos on almost every call
+// The in-range test skips two modulos on most calls
 const wrapInt = (i, n) => (i >= 0 && i < n ? i : ((i % n) + n) % n);
 
-/* Mirrors mulberry32 in core/hash.js, which imports three and so can't load in the worker */
+/* Mirrors mulberry32 in core/hash.js, which imports three */
 export function mulberry32(seed) {
   let s = seed >>> 0;
   return () => {
@@ -21,7 +21,6 @@ export function mulberry32(seed) {
   };
 }
 
-/* PCG-style integer hash, with no sin() */
 function hash2i(ix, iy, seed) {
   let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -155,7 +154,6 @@ function sampleVoronoi(grid, u, v) {
   return { f1: Math.sqrt(minD2), edge: Math.max(0, edge), id: bestId };
 }
 
-/* Periodic separable box blur so deeper ice layers scatter softly without relying on mipmaps */
 function blurPeriodic(src, size, radius, passes) {
   let a = new Float32Array(src);
   let b = new Float32Array(src.length);
@@ -243,7 +241,6 @@ function packRGBA(r, g, b, a, size) {
   return data;
 }
 
-/* Lead openings that shafts, ceiling glow, and caustics share */
 export function generateLeads(seed) {
   const rng = mulberry32((seed ^ 0x51F15EED) >>> 0);
   return [
@@ -274,8 +271,7 @@ export function generateLeads(seed) {
   ];
 }
 
-/* Seeded downhill brine centerline on floorHeightAt; halfWidthMax (m) caps the turn so the ribbon never folds.
-   A start boxed in by relief tries a few headings off the slope and keeps the longest run. */
+/* halfWidthMax (m) caps the turn so the ribbon never folds; a start boxed in by relief tries headings off the slope */
 export function traceDownhillPath(startX, startZ, floorHeightAt, seed, opts = {}) {
   let best = null;
   for (const swing of [0, 0.7, -0.7, 1.4, -1.4]) {
@@ -318,7 +314,7 @@ function traceOnce(startX, startZ, floorHeightAt, seed, swing, {
   const recent = [];
   for (let i = 0; i <= maxSteps; i++) {
     const y = floorHeightAt(cx, cz);
-    // A small basin fills and spills over its lip; only the last ~10 m count toward the rise
+    // Only the last ~10 m count toward the rise, so a small basin fills and spills over its lip
     recent.push(y);
     if (recent.length > 12) recent.shift();
     lowest = Math.min(...recent);
@@ -343,8 +339,7 @@ function traceOnce(startX, startZ, floorHeightAt, seed, swing, {
     const nx = vx * 0.55 + dx * 0.45 + perpX * deflect;
     const nz = vz * 0.55 + dz * 0.45 + perpZ * deflect;
     const want = Math.max(-maxTurn, Math.min(maxTurn, Math.atan2(vx * nz - vz * nx, vx * nx + vz * nz)));
-    // Facing a rise, the brine swings as hard as the ribbon allows toward the lower side (judged a few steps
-    // along each arc) before it gives up and pools
+    // Facing a rise, the brine swings toward the side that stays lower a few steps ahead
     let best = null;
     for (const turn of [want, maxTurn, -maxTurn]) {
       const tx = vx * Math.cos(turn) - vz * Math.sin(turn);
@@ -368,7 +363,7 @@ function traceOnce(startX, startZ, floorHeightAt, seed, swing, {
     const nextX = cx + vx * stepLen;
     const nextZ = cz + vz * stepLen;
     if (Math.abs(nextX) > spanX * 0.42 || nextZ > zNear - 14 || nextZ < zFar + 36) break;
-    // Brine pools at a basin floor; the first steps always run so the ribbon has length
+    // The first steps always run, so the ribbon has length
     if (i >= 3 && best.h > lowest + maxRise) break;
     cx = nextX;
     cz = nextZ;
@@ -399,7 +394,7 @@ function traceOnce(startX, startZ, floorHeightAt, seed, swing, {
   return { points, totalLength: sAcc };
 }
 
-/* Replays the bake RNG in its original order, so the worker and the main thread derive the same seeds */
+/* Call order is fixed: the workers and the main thread must derive the same seeds */
 function seedStream(seed) {
   const rng = mulberry32((seed ^ 0x1CEBACE) >>> 0);
   const grids = {
@@ -451,7 +446,6 @@ function ceilingFrom(seed, thickSeed, leads) {
     const smallBillow = tileBillow(u2, v2, 4, 4, 2, thickSeed + 1237) * 1.15;
     const total = d * 0.65 + bigBillow + smallBillow - 0.9;
 
-    // Flatten around open leads so bright shafts punch cleanly through thin breaks
     let leadFlatten = 1;
     for (let i = 0; i < leads.length; i++) {
       const l = leads[i];
@@ -465,10 +459,9 @@ function ceilingFrom(seed, thickSeed, leads) {
 }
 
 const posMod = (v, n) => ((v % n) + n) % n;
-// Tiling fBm in world meters with a `period` m repeat
+// x, z, and period in m
 const fbmM = (x, z, period, cells, octaves, seed) => tileFbm(posMod(x / period, 1), posMod(z / period, 1), cells, cells, octaves, seed);
 
-/* Seabed features sit where the camera looks (z < 0, |x| within the view's spread) */
 function makeSeabed(seed, nSeed, floorDepth) {
   const rng = mulberry32((seed ^ 0xF100B5ED) >>> 0);
   const tiltAng = rng() * TAU;
@@ -499,7 +492,6 @@ function makeSeabed(seed, nSeed, floorDepth) {
     w: 3.5 + rng() * 2.5, d: 1.0 + rng() * 0.8,
   }));
 
-  // Hash grid, so a lookup checks only nearby rocks
   const CELL = 8;
   const boulderGrid = new Map();
   for (let i = 0; i < 420; i++) {
@@ -516,10 +508,9 @@ function makeSeabed(seed, nSeed, floorDepth) {
     }
   }
 
-  // 4, 2, and 1 m octaves, faded where the far mesh's vertices spread too far apart to hold them
+  // 4, 2, and 1 m octaves, faded where the far mesh is too sparse to hold them
   const detail = (x, z) => (fbmM(x, z, 32, 8, 3, nSeed + 1733) - 0.5) * 2.4 * (1 - smoothstepJS(60, 140, -z));
 
-  // Ground without pools, split so rivers can trace the smooth part
   function shape(x, z, rough) {
     let h = -floorDepth + tx * x + tz * z
       + Math.sin(x * 0.019 + z * 0.012 + ph[0]) * 1.3 + Math.cos(x * 0.011 - z * 0.021 + ph[1]) * 0.9
@@ -556,7 +547,7 @@ function makeSeabed(seed, nSeed, floorDepth) {
       if (q >= 1) continue;
       const dome = (1 - q * q) ** 0.8;
       h += m.h * dome;
-      // Pillow lobes: one rounded bulge per jittered cell, stacked over the mound
+      // Pillow lobes
       if (rough) {
         const px = x / 2.6;
         const pz = z / 2.6;
@@ -594,7 +585,6 @@ function makeSeabed(seed, nSeed, floorDepth) {
     return { h, rock };
   }
 
-  // Each pool fills a carved bowl up to just under its lowest rim, so its surface lies flat
   const pools = [];
   for (let i = 0; i < 2; i++) {
     const z = -34 - i * 38 - rng() * 30;
@@ -617,7 +607,7 @@ function makeSeabed(seed, nSeed, floorDepth) {
 
   const floorHeightAt = (x, z) => withPools(x, z, shape(x, z, true).h);
 
-  /* Per drawn vertex: the height, then Crustsludge cover and hue, silt, and bare rock (0–1 each) */
+  /* [height m, Crustsludge cover, Crustsludge hue, silt, bare rock], 0–1 after the height */
   function floorVertexAt(x, z) {
     const s = shape(x, z, true);
     const patch = smoothstepJS(0.38, 0.66, fbmM(x, z, 64, 4, 3, nSeed + 2203));
@@ -629,27 +619,26 @@ function makeSeabed(seed, nSeed, floorDepth) {
 
   return {
     floorHeightAt,
-    // Boulders and pillow lobes left out, so brine runs around them and not into every hollow between
+    // Smooth ground, so brine doesn't pool in every hollow between boulders
     floorFlowAt: (x, z) => withPools(x, z, shape(x, z, false).h),
     floorVertexAt,
     floorPools: pools.map(({ x, z, r, level }) => ({ x, z, r, level })),
   };
 }
 
-/* Analytic ceiling and floor heights; cheap, so the main thread builds meshes while the worker bakes */
+/* Cheap enough for the main thread, which builds meshes while the workers bake */
 export function makeTerrain({ seed = ICE_DEFAULTS.seed, leads, floorDepth = ICE_DEFAULTS.floorDepth }) {
   const { thickSeed } = seedStream(seed);
   return { ...ceilingFrom(seed, thickSeed, leads), ...makeSeabed(seed, thickSeed, floorDepth) };
 }
 
-// Bump whenever the bake's output changes, or a reload keeps serving the cached textures
+// Bump when the bake's output changes, or reloads serve the cached textures
 export const BAKE_VERSION = 2;
 
 export const LAYER_NAMES = [
   'surfaceTex', 'midLayerTex', 'deepLayerTex', 'thicknessTex', 'inclusionTex', 'causticTex', 'rockTex', 'frostFiberTex',
 ];
 
-/* Wrapped stamp of one bubble: a bright rim and crescent catch light (`lit`), the air body shades the ice (`body`) */
 function stampBubble(lit, body, size, cx, cy, r, aspect, ang, gain) {
   const ext = Math.ceil(r * Math.max(aspect, 1) + 2);
   const ca = Math.cos(ang);
@@ -675,7 +664,6 @@ function stampBubble(lit, body, size, cx, cy, r, aspect, ang, gain) {
   }
 }
 
-/* Air bubbles in streams, clusters, and singles, sized for the texel scale */
 function bakeInclusions(size, rng) {
   const lit = new Float32Array(size * size);
   const body = new Float32Array(size * size);
@@ -713,14 +701,12 @@ function bakeInclusions(size, rng) {
   for (let i = 0; i < 320; i++) {
     stampBubble(lit, body, size, rng() * size, rng() * size, Math.max(0.9, (1.4 + rng() * 3) * k), 1 + rng() * 0.5, rng() * TAU, 0.45 + 0.4 * rng());
   }
-  // Bubble dust, too small to resolve one by one
   for (let i = 0; i < 1400; i++) {
     stampBubble(dust, dummy, size, rng() * size, rng() * size, 0.75, 1, 0, 0.35 + 0.65 * rng());
   }
   return { lit, body, dust };
 }
 
-/* Brine drainage channels: branching walks drawn as tapering lines */
 function bakeVeins(size, rng) {
   const out = new Float32Array(size * size);
   const k = size / 512;
@@ -764,13 +750,13 @@ function bakeVeins(size, rng) {
   return out;
 }
 
-// Per-pixel planes, each a pure function of its texel, so row bands can bake on separate workers
+// Each is a pure function of its texel, so row bands can bake on separate workers
 export const ROW_PLANES = [
   'billowRelief', 'fineDetail', 'grainNet', 'plateMottle', 'brineWisps', 'cloudiness', 'causticA', 'causticB', 'floorGrain', 'rockH',
   'crustLace', 'fiberStrands', 'frostTufts', 'fringeSpikes', 'frostSparkle', 'thickR', 'thickG', 'thickB', 'thickA',
 ];
 
-/* Rows y0 to y1 of every row plane, each a Float32Array of (y1 − y0) × size */
+/* One Float32Array of (y1 − y0) × size per row plane */
 export function bakeRows({ seed = ICE_DEFAULTS.seed, size = 256, leads }, y0 = 0, y1 = size) {
   const { grids, warpSeed, reliefSeed, thickSeed, fiberSeed } = seedStream(seed);
   const { keelDepthAt } = ceilingFrom(seed, thickSeed, leads);
@@ -781,7 +767,6 @@ export function bakeRows({ seed = ICE_DEFAULTS.seed, size = 256, leads }, y0 = 0
     fiberStrands, frostTufts, fringeSpikes, frostSparkle, thickR, thickG, thickB, thickA,
   } = P;
 
-  // Spike length varies by column only (v = 1 at the top, 0 at the needle tips)
   const spikeLenCol = new Float64Array(size);
   for (let x = 0; x < size; x++) {
     const u = (x + 0.5) / size;
@@ -825,7 +810,6 @@ export function bakeRows({ seed = ICE_DEFAULTS.seed, size = 256, leads }, y0 = 0
       causticB[idx] = clamp01(fil2 * 0.85 + Math.exp(-c2.edge * 16) * 0.35);
       floorGrain[idx] = tileFbm(u, v, 18, 18, 4, thickSeed + 409);
 
-      // Fractured basalt
       const cwX = (tileFbm(u, v, 8, 8, 2, thickSeed + 733) - 0.5) * 0.03;
       const cwY = (tileFbm(u + 0.23, v + 0.61, 8, 8, 2, thickSeed + 857) - 0.5) * 0.03;
       const pBig = sampleVoronoi(grids.plateBig, u + cwX, v + cwY);
@@ -893,7 +877,7 @@ export function bakeRows({ seed = ICE_DEFAULTS.seed, size = 256, leads }, y0 = 0
   return P;
 }
 
-/* The bake's seeded stamps (bubbles, veins), which must run in order on one thread */
+/* The stamps share one RNG, so they run in order on one thread */
 export function bakeStamps({ seed = ICE_DEFAULTS.seed, size = 256 }) {
   const { rng } = seedStream(seed);
   const { lit, body, dust } = bakeInclusions(size, rng);
@@ -903,13 +887,12 @@ export function bakeStamps({ seed = ICE_DEFAULTS.seed, size = 256 }) {
   return { lit, body, dust, veins, bubblesMid, bubblesDeep };
 }
 
-/* Blurs, rock normals, and packing, from full-size row planes (ROW_PLANES) and the stamps */
 export function bakeFinish({ size = 256 }, P, stamps) {
   const count = size * size;
   const blurR1 = Math.max(1, Math.round(size / 96));
   const blurR2 = Math.max(2, Math.round(size / 48));
 
-  // Pre-blur deeper cloud layers on the CPU so WebGPU and WebGL2 scatter identically
+  // Blurred on the CPU, not by mipmaps, so WebGPU and WebGL2 match
   const midBillowBlur = blurPeriodic(P.billowRelief, size, blurR1, 2);
   const midBubbles = blurPeriodic(stamps.bubblesMid, size, blurR1, 1);
   const midWisps = blurPeriodic(P.brineWisps, size, blurR1, 1);
@@ -922,7 +905,7 @@ export function bakeFinish({ size = 256 }, P, stamps) {
   const { rockH } = P;
   const rockNx = new Float32Array(count);
   const rockNy = new Float32Array(count);
-  // Gain tuned at 512; texel steps shrink as size grows, so this keeps relief size-independent
+  // Tuned at size 512; texel steps shrink as size grows
   const rockK = 3.4 * (size / 512);
   for (let y = 0; y < size; y++) {
     const ym = wrapInt(y - 1, size) * size;
@@ -948,7 +931,6 @@ export function bakeFinish({ size = 256 }, P, stamps) {
   };
 }
 
-/* Every static ice texture as RGBA8 bytes (size² × 4), keyed by LAYER_NAMES, on one thread */
 export function bakeIceData(params) {
   return bakeFinish(params, bakeRows(params), bakeStamps(params));
 }

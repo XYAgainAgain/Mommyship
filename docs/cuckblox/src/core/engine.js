@@ -1,5 +1,5 @@
-// CUCKBLOX engine: the rules of Falling Lightblocks by Benjamin Schulte (Apache 2.0, see LICENSE-lightblocks),
-// ported to a pure, deterministic module. Floats go through Math.fround so ticks match Lightblocks' Java floats.
+// Ported from Falling Lightblocks by Benjamin Schulte (Apache 2.0, see LICENSE-lightblocks).
+// Math.fround keeps every tick matching Lightblocks' Java floats.
 
 const f = Math.fround;
 
@@ -26,7 +26,7 @@ const LOCK_MOVES = 15;
 const SCORE_CAP = 999999;
 const CRITICAL_PERCENT = 70;
 
-// Modern lock delay is 333 ms; Lightblocks used 500 (ModernFreezeModel.LOCK_DELAY)
+// Lightblocks uses 500 (ModernFreezeModel.LOCK_DELAY)
 export const MODERN_LOCK_DELAY_MS = 333;
 
 export const MODES = Object.freeze({
@@ -39,7 +39,7 @@ export const MODES = Object.freeze({
 
 const SPEEDS = [1.25, 1.4, 1.58, 1.8, 2.15, 2.6, 3.33, 4.6, 7.5, 10].map(f);
 
-/** Gravity in cells per second for a level. */
+/** Cells per second. */
 export function gravityFor(level) {
   if (level < 10) return SPEEDS[level];
   if (level <= 12) return f(12);
@@ -48,12 +48,11 @@ export function gravityFor(level) {
   return level >= 29 ? f(60) : SOFT_DROP_SPEED;
 }
 
-/** Highest Practice start level unlocked by the best Marathon or Retro line count. */
 export function practiceMaxStartLevel(bestMarathonLines) {
   return Math.min(19, Math.max(14, Math.trunc(bestMarathonLines / 10) + 1));
 }
 
-// Block offsets [x, y] inside each piece's 4×4 box, y-up, indexed [piece][rotation]
+// [x, y] in each piece's 4×4 box, y-up, indexed [piece][rotation]
 const NRS = [
   [[[0, 1], [1, 1], [2, 1], [3, 1]], [[2, 0], [2, 1], [2, 2], [2, 3]]],
   [[[1, 0], [0, 1], [1, 1], [2, 1]], [[1, 0], [0, 1], [1, 1], [1, 2]], [[0, 1], [1, 1], [2, 1], [1, 2]], [[1, 0], [1, 1], [2, 1], [1, 2]]],
@@ -77,7 +76,7 @@ export function pieceTemplates(type, srs) {
   return (srs ? SRS : NRS)[type];
 }
 
-/** SRS kick test i (0–3) for a rotation out of `rot`, as an [dx, dy] offset (Tetromino.getWallkickPosition). */
+/** SRS kick test i (0–3) as [dx, dy] (Tetromino.getWallkickPosition). */
 export function kickOffset(type, rot, cw, i) {
   let dx = 0;
   let dy = 0;
@@ -113,7 +112,6 @@ export function kickOffset(type, rot, cw, i) {
   return [dx, dy];
 }
 
-/** Mulberry32 with readable state, so a saved run resumes the exact same piece stream. */
 export class Mulberry32 {
   constructor(seed) {
     this.state = seed | 0;
@@ -126,7 +124,7 @@ export class Mulberry32 {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
-  /** Inclusive integer range, like libGDX MathUtils.random(min, max). */
+  /** Inclusive, like libGDX MathUtils.random(min, max). */
   int(min, max) {
     return min + Math.floor(this.next() * (max - min + 1));
   }
@@ -143,7 +141,7 @@ class BagDrawer {
     return this.queue.shift();
   }
 
-  // Full Fisher–Yates; Lightblocks stopped two short (i < size - 2), skewing the bag's last two pieces
+  // Full Fisher–Yates; Lightblocks stops early (i < size - 2), skewing the bag's last two pieces
   refill() {
     const q = this.queue;
     const start = q.length;
@@ -159,7 +157,6 @@ class BagDrawer {
   }
 }
 
-// NES: roll 0–7; a 7 or a repeat of the last piece rerolls once over 0–6
 class NesDrawer {
   constructor(rng, saved) {
     this.rng = rng;
@@ -200,8 +197,7 @@ function newPiece(type) {
 const HELD_ACTIONS = new Set(['left', 'right', 'softDrop', 'hardDrop']);
 
 export class Game {
-  /** opts: mode, startLevel, seed, sequence (a fixed piece order), best (this board's bests; maxCombo is
-   *  all-time across modes, as in Lightblocks), onEvent, and snapshot (a serialize() result to resume). */
+  /** opts.sequence fixes the piece order, best.maxCombo spans every mode, and opts.snapshot is a serialize() result. */
   constructor(opts = {}) {
     this.listeners = opts.onEvent ? [opts.onEvent] : [];
     if (opts.snapshot) {
@@ -276,7 +272,7 @@ export class Game {
     return this.board[y * COLS + x];
   }
 
-  /** -1 off the board, 1 occupied, 0 free (Gameboard.isValidCoordinate). */
+  /** -1 off the board, 0 free, 1 occupied. */
   cellState(x, y) {
     if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return -1;
     return this.board[y * COLS + x] === EMPTY ? 0 : 1;
@@ -298,7 +294,6 @@ export class Game {
     return i - 1;
   }
 
-  /** Input. Actions: left, right, softDrop, hardDrop, rotateCW, rotateCCW, hold. */
   press(action) {
     if (this.gameOver) return;
     switch (action) {
@@ -321,20 +316,20 @@ export class Game {
     }
   }
 
-  /** A release landing before any tick ran since its press waits one tick, so every press gets a turn. */
+  /** A release in the same tick as its press waits for the next one, so every press gets a turn. */
   release(action) {
     if (!HELD_ACTIONS.has(action)) return;
     if (this.pressTick[action] === this.tick) this.deferredRelease.add(action);
     else this.#applyRelease(action);
   }
 
-  /** One-shot sideways step for touch flicks (inputDoOneHorizontalMove). */
+  /** Lightblocks' inputDoOneHorizontalMove. */
   moveOnce(isLeft) {
     this.movingLeft = isLeft ? 3 : 0;
     this.movingRight = isLeft ? 0 : 3;
   }
 
-  /** Touch grace freeze; set, not added, so it can be cancelled with 0. */
+  /** Set, not added, so 0 cancels it. */
   setInputFreeze(seconds) {
     this.inputFreeze = f(seconds);
   }
@@ -347,7 +342,6 @@ export class Game {
     this.paused = true;
   }
 
-  /** Unpausing freezes play while the board fades back in, and drops any rotate pressed while paused. */
   resume({ immediate = false } = {}) {
     if (!this.paused) return;
     this.paused = false;
@@ -355,7 +349,6 @@ export class Game {
     this.inputRotate = 0;
   }
 
-  /** Advance one fixed 1/120 s tick. */
   step() {
     if (this.paused) return;
     this.tick++;
@@ -450,7 +443,7 @@ export class Game {
     }
   }
 
-  // Retro caps every drop request at soft drop, so the hard drop key soft-drops instead (RetroMarathonModel)
+  // Retro has no hard drop, so its key soft-drops (RetroMarathonModel)
   #setSoftDrop(factor) {
     this.softDropFactor = this.mode.retro ? f(Math.min(factor, FACTOR_SOFT)) : factor;
   }
@@ -517,7 +510,6 @@ export class Game {
       this.movingRight = 0;
     }
 
-    // Left and right held together move nothing
     if ((this.movingLeft > 0 && this.movingRight === 0) || (this.movingLeft === 0 && this.movingRight > 0)) {
       if (this.movingLeft >= 2 || this.movingRight >= 2) {
         this.movingCountdown = REPEAT_START_OFFSET;
@@ -609,7 +601,7 @@ export class Game {
     const from = this.blocksOf(p);
     if (kick) [p.x, p.y] = kick;
     const r = this.#norm(p.type, newRot);
-    // An O's rotation "succeeds" without changing anything; it still counts as a move for lock delay
+    // An O's rotation changes nothing but still counts as a move for lock delay
     if (p.rot !== r) {
       p.rot = r;
       p.lastMove = 1;
@@ -626,7 +618,7 @@ export class Game {
     this.#emit('lock', { piece: p.type, blocks });
     this.noDropSinceHold = false;
 
-    // T-spin: last action a rotation and 3+ diagonal neighbors of the center blocked (walls, floor, ceiling count)
+    // Walls, floor, and ceiling count as blocked corners
     let tSpin = p.type === PIECE.T && p.lastMove === 1;
     if (tSpin) {
       const cx = p.x + 1;
@@ -674,7 +666,7 @@ export class Game {
       this.#emit('clear', { rows, special });
     }
 
-    // Entry delay: the higher the piece locked, the longer the pause before the next one
+    // Entry delay grows with lock height
     this.freeze = f(f(Math.max(0, this.freeze)) + f(ARE_FACTOR * f(10 + f(p.y / 2))));
     this.#activateNext();
   }
@@ -687,7 +679,7 @@ export class Game {
       if (full) rows.push(y);
     }
     const n = rows.length;
-    // Decided before Retro's scoring override, so a Retro T-spin double still gets the special clear animation
+    // Ignores Retro's scoring override, so a Retro T-spin double still gets the special animation
     const special = n === 4 || (n >= 2 && tSpin);
     if (n > 0) {
       for (let i = n - 1; i >= 0; i--) {
@@ -739,7 +731,7 @@ export class Game {
     return gained;
   }
 
-  // BestScore.setBestScores: ties count as a new best, and only nontrivial runs get the callout
+  // Ties count as a new best, as in BestScore.setBestScores
   #updateBest() {
     const b = this.best;
     b.lines = Math.max(b.lines, this.lines);
@@ -770,7 +762,7 @@ export class Game {
     this.#emit('gameOver', {});
   }
 
-  // Lightblocks' hold also wiped combo, back-to-back, and unbanked drop points; CUCKBLOX keeps them
+  // Lightblocks' hold also wipes combo, back-to-back, and unbanked drop points
   #holdActive() {
     if (!this.canHold) return false;
     const from = this.blocksOf(this.active);

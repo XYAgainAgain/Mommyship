@@ -1,5 +1,4 @@
-/* Footer greebles: a seeded 1280×48 SVG strip of cable runs, modules, and circuit parts that tiles
-   both ways. Each page load builds a fresh strip; a baked copy ships as the no-JS fallback. Looks rad! */
+/* A seeded 1280×48 SVG strip that tiles both ways; assets/images/footer-greebles.svg is the baked no-JS copy */
 
 const W = 1280;
 const LANE_Y = [8, 24, 40];
@@ -34,8 +33,7 @@ function shuffle(a) {
   return a;
 }
 
-// Output: one batched <path> per style layer keeps the file small. Every shape winds clockwise so
-// overlapping tints in one layer merge instead of punching holes.
+// Every shape winds clockwise, so overlapping tints in one layer merge instead of punching holes
 const LAYERS = [
   ['band', ' fill="#fff" fill-opacity=".22" stroke="none"'],
   ['tint', ' fill="#fff" fill-opacity=".22"'],
@@ -79,7 +77,7 @@ function circle(layer, cx, cy, r) {
   out(layer, M(cx - r, cy) + a + r1(2 * r) + ' 0' + a + r1(-2 * r) + ' 0z');
 }
 
-// Anything within a stroke of either edge is drawn again one tile over, replaying the same RNG stream
+// Redraws whatever touches an edge one tile over, replaying the same RNG stream
 function wrapped(x0, x1, fn) {
   const s = S;
   fn();
@@ -89,8 +87,7 @@ function wrapped(x0, x1, fn) {
   DX = 0; S = e;
 }
 
-// Occupancy boxes (circular in x) keep detours, risers, and small parts from colliding. A 32px
-// bucket ring keeps the first, un-JITted run fast.
+// Occupancy boxes, circular in x; the bucket ring keeps the first, un-JITted run fast
 const CELL = 32, NCELL = W / CELL;
 let grid;
 function forCells(x0, x1, fn) {
@@ -112,8 +109,6 @@ function free(x0, y0, x1, y1, skipA, skipB) {
   });
   return ok;
 }
-
-// Module parts
 
 function gauge(cx, cy, r) {
   circle('line', cx, cy, r);
@@ -142,7 +137,7 @@ function fanBlades(cx, cy, r) {
   circle('solid', cx, cy, Math.max(0.7, r * 0.1));
 }
 
-// Single-lane modules: a box centered on one lane, full height at both sides so plugs always land
+// Single-lane modules must reach full height at both sides, so plugs always land
 
 function chip({ x, y, w, h }) {
   rrect('line', x, y, w, h, 1);
@@ -271,7 +266,6 @@ function fuse({ x, y, w, h }) {
   poly('fine', pts);
 }
 
-// Bare circuit board: pads on the edges where runs plug in, 45° traces fanning into a QFP
 function board(m) {
   const { x, y, w, h, ports } = m;
   rrect('line', x, y, w, h, 1.5);
@@ -299,7 +293,6 @@ function board(m) {
       circle('fine', x + rel, ey + dir * 4.1, 0.9);
     }
   }
-  // A few chip pins escape to vias above and below, the way real boards fan out
   for (const dir of [-1, 1]) {
     const edge = dir < 0 ? c0y - 1.4 : c0y + s + 1.4;
     if ((dir < 0 ? edge - y : y + h - edge) < 6.5) continue;
@@ -312,7 +305,7 @@ function board(m) {
   }
 }
 
-// Order-preserving 45° fan: every trace jogs from the same x, so sorted inputs never cross
+// Every trace jogs from the same x, so sorted inputs never cross
 function fanIn(ys, edgeX, pinX, pinYs, sgn) {
   if (!ys.length) return;
   ys = [...ys].sort((a, b) => a - b);
@@ -335,8 +328,6 @@ function fanIn(ys, edgeX, pinX, pinYs, sgn) {
   });
   out('fine', d);
 }
-
-// Tall modules: span two or three lanes
 
 function panel({ x, y, w, h }) {
   rrect('tint', x, y, w, h, 2);
@@ -373,7 +364,6 @@ function junction({ x, y, w, h }) {
   for (let i = 0; i < Math.floor((w - 14) / 4); i++) circle('solid', x + 9 + i * 4, y + h * 0.64, 0.8);
 }
 
-// Stacked rack units, each with its own face
 function rack({ x, y, w, h }) {
   rect('tint', x, y, w, h);
   out('line', M(x + 2.4, y) + 'v' + r1(h) + M(x + w - 2.4, y) + 'v' + r1(h));
@@ -466,8 +456,6 @@ const TALL = [
   { wt: 1.2, spans: [[0, 1], [1, 2]], w: () => uni(34, 52), draw: dials },
 ];
 
-// Filler parts for the channels: L and R are lead ends where traces attach
-
 function resistor(x, y) {
   out('line', M(x, y + 1.5) + 'h2' + M(x + 10, y + 1.5) + 'h2');
   rrect('line', x + 2, y, 8, 3, 1.2);
@@ -505,6 +493,7 @@ function trimpot(x, y) {
   out('fine', M(x + 2.2, y + 3.3) + L(x + 3.8, y + 1.7) + M(x, y + 2.5) + 'h1' + M(x + 5, y + 2.5) + 'h1');
 }
 
+// L and R are the lead ends where traces attach
 const PARTS = [
   { wt: 3, w: 12, h: 3, L: [0, 1.5], R: [12, 1.5], draw: resistor },
   { wt: 3, w: 6.4, h: 1.8, L: [0, 0.9], R: [6.4, 0.9], draw: smd },
@@ -516,7 +505,7 @@ const PARTS = [
   { wt: 1, w: 6, h: 5, L: [0, 2.5], R: [6, 2.5], draw: trimpot },
 ];
 
-// Cable runs: pad = sheath half-thickness beyond the outer wire, cap = plug half-height beyond it
+// pad = sheath half-thickness beyond the outer wire, cap = plug half-height beyond it
 const STYLE = {
   bare: { wt: 3, n: [2, 4], sp: 3, pad: 0, cap: 2, events: true, detour: true, tap: true, draw: drawBare },
   sheath: { wt: 3, n: [2, 4], sp: 2.4, pad: 1.8, cap: 2.6, events: true, detour: true, tap: true, draw: drawSheath },
@@ -527,8 +516,7 @@ const STYLE = {
 };
 const STYLE_LIST = Object.entries(STYLE).map(([id, s]) => ({ id, wt: s.wt }));
 
-// Wire path at offset o from the lane center. Detour jogs shift per wire by o·tan(22.5°) so
-// parallel wires keep their spacing through the 45° bends.
+// Jogs shift per wire by o·tan(22.5°), so parallel wires keep their spacing through the 45° bends
 function pathAt(R, o) {
   const y = R.c + o;
   if (!R.detour) return [[R.x0, y], [R.x1, y]];
@@ -662,8 +650,6 @@ function drawRiser(r) {
   rect('tint', r.nubX0, r.nubY, r.nubX1 - r.nubX0, 1.6);
 }
 
-// Placement
-
 function addModule(mods, m) {
   m.ports = { L: [], R: [], T: [], B: [] };
   mods.push(m);
@@ -733,8 +719,7 @@ function buildRuns(mods) {
   return lanes;
 }
 
-// Risers: peel the outer wires off a run, drop them 45° into the channel, and plug them into a
-// module on the neighboring lane (or the reverse, merging in). Wire counts change at the collar.
+// Peels a run's k outer wires off into a module on the neighboring lane, or merges them in from it
 function tryRiser(R, dir, k, mods) {
   const c = R.c;
   const peel = dir > 0 ? R.slots.slice(-k).reverse() : R.slots.slice(0, k);
@@ -746,7 +731,7 @@ function tryRiser(R, dir, k, mods) {
     for (const sh of SHIFTS) {
       const mx = m.x + sh;
       for (const mode of shuffle([1, -1])) {
-        // mode 1: split, lane wire ends at s and the riser heads right; -1: merge from the left
+        // 1 splits off to the right, -1 merges in from the left
         const lo = Math.max(mx + 4 + (mode < 0 ? spread : 0), R.x0 + 14);
         const hi = Math.min(mx + m.w - 4 - (mode > 0 ? spread : 0), R.x1 - 14);
         if (hi < lo) continue;
@@ -820,7 +805,7 @@ function addClamps(R) {
   }
 }
 
-// Tap point on a run's facing edge, or null where the run is busy (plugs, bends, collars, clamps)
+// null where the run is busy (plugs, bends, collars, clamps)
 function edgeAt(runs, x, dir) {
   for (const R of runs) {
     for (const sh of SHIFTS) {
@@ -872,7 +857,6 @@ function placeParts(lanes) {
   const draws = [];
   for (let ch = 0; ch < 2; ch++) {
     const yLo = LANE_Y[ch] + 3, yHi = LANE_Y[ch + 1] - 3;
-    // Denser stretches with chained parts read as exposed board
     const zones = [];
     for (let i = int(1, 2); i > 0; i--) { const a = uni(0, W - 160); zones.push([a, a + uni(70, 160)]); }
     let x = uni(2, 10), prev = null;
@@ -927,7 +911,6 @@ export function generateGreebles(seed) {
   }
   for (const R of runs) if (STYLE[R.style].detour && !R.events.length && !R.short && R.x1 - R.x0 > 56 && (R.style === 'pcb' || chance(0.6))) addDetour(R);
   for (const R of runs) addClamps(R);
-  // Ports tell boards where to land their edge traces
   for (const R of runs) {
     for (const s of R.slots) {
       if (s.a <= R.x0 + 0.01) R.left.ports.R.push(R.c + s.o);
@@ -955,7 +938,7 @@ if (typeof document !== 'undefined') {
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     const url = URL.createObjectURL(new Blob([generateGreebles(seed)], { type: 'image/svg+xml' }));
     document.documentElement.style.setProperty('--footer-greebles', `url("${url}")`);
-    // Exposed so a favorite layout can be baked into the static fallback
+    // For baking a favorite layout into the no-JS copy
     document.documentElement.dataset.greebleSeed = seed;
   } catch (err) {
     document.documentElement.dataset.greebles = 'static';

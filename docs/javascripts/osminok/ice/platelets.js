@@ -13,7 +13,6 @@ import { skyAt } from './storm.js';
 import { swellAt } from './sway.js';
 
 export function createPlatelets({ baked, uniforms, seed = ICE_DEFAULTS.seed, quality = 'desktop', floorDepth = ICE_DEFAULTS.floorDepth }) {
-  // Phones gain less: fill cost grows with count × size²
   const count = quality === 'phone' ? 900 : 2100;
   const bandBottom = -floorDepth + 0.9;
   const bandTop = -0.7;
@@ -30,7 +29,6 @@ export function createPlatelets({ baked, uniforms, seed = ICE_DEFAULTS.seed, qua
   const aB = slot('aB');
   const dist = aA.z;
 
-  // Wraps across with the kit's current and surge, and up only between seafloor and ceiling
   const halfH = dist.mul(uTanHalf);
   const spanX = halfH.mul(uAspect).mul(2.35);
   const riseSpeed = uniforms.plateletSpeed.mul(aB.y);
@@ -61,14 +59,13 @@ export function createPlatelets({ baked, uniforms, seed = ICE_DEFAULTS.seed, qua
   const hexMask = smoothstep(0.62, 0.92, hexDist).oneMinus();
   const rim = smoothstep(0.45, 0.78, hexDist).mul(hexMask);
 
-  // Per-instance terms go through varyings so fragments only shape the hexagon
   const glint = varying(pow(clamp(float(1.0).sub(abs(tilt)), 0.0, 1.0), 4.0).mul(uniforms.glintStrength).mul(0.85));
 
   const inShaft = shaftGlowAt(center, baked.leads);
   const colAmbient = color(ICE_PALETTE.ceilingLit.clone().lerp(ICE_PALETTE.ceilingShadow, 0.35).multiplyScalar(0.4));
   const col = colAmbient.add(color(ICE_PALETTE.ceilingLit).mul(inShaft.mul(1.1).add(0.12))).mul(skyAt(worldX));
 
-  // Fades out at the band's ends, where instances wrap
+  // Instances wrap at the band's ends
   const topSoft = smoothstep(bandTop - 1.2, bandTop, worldY).oneMinus();
   const botSoft = smoothstep(bandBottom, bandBottom + 1.4, worldY);
   const tint = varying(col.mul(topSoft).mul(botSoft).mul(uniforms.plateletBrightness).mul(haze(dist)));

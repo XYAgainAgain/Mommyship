@@ -6,22 +6,20 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULTS, ROLE_PART } from './station-tree.js';
 
-// Raw /255 like station-material's hexToRgb, so both tiers start from the same palette.
+// Mirrors hexToRgb in station-material.js
 function hexToRgb(hex, fallback) {
   const v = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
   const n = parseInt(v.slice(1), 16);
   return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
 }
 
-/* Diffuse-only tints need these gains to match the detail model's radiance (least-squares fit over eight lab views
-   with the galaxy lights). A design's root `lodGain` trims the hull gain. */
+/* Least-squares fit to the detail model's radiance, over eight lab views with the galaxy lights */
 const PAINTED_GAIN = { hull: 2.57, solar: 3.35 };
 
 const mixRgb = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 const scaleRgb = (a, k) => a.map((x) => x * k);
 
-/* Flat diffuse albedo per part and style, averaged from station-material's hullColor and metalness.
-   Alpha flags the tint: 1 emissive, -1 solar, 0 hull. */
+/* Averaged from hullColor and hullMetalness in station-material.js. Alpha is 1 emissive, -1 solar, 0 hull. */
 function lodTint(part, style, pal) {
   if (part === ROLE_PART.engine) return [...scaleRgb(pal.eng, 1.6), 1];
   if (pal.painted && part === ROLE_PART.habitat) return [...scaleRgb(pal.win, style === 3 || style === 6 ? 0.4 : 0.75), 1];
@@ -41,8 +39,7 @@ function lodTint(part, style, pal) {
   return [...scaleRgb(albedo, 1 - metal), 0];
 }
 
-/* Merges flattened groups into one geometry in the first group's frame. pose(group) returns a moving part's matrix
-   in that frame, or a falsy value; posed lists those vertex ranges with unposed data for poseParts. */
+/* Everything is in the first group's frame, pose(group) included; pose is falsy for a fixed part */
 export function buildLodGeometry(groups, { rootParams = DEFAULTS, pose = null } = {}) {
   if (!groups.length) return null;
   const posed = [];
@@ -91,7 +88,7 @@ const _pm = new THREE.Matrix4();
 const _nm = new THREE.Matrix3();
 const _pv = new THREE.Vector3();
 
-/* Merges panel parts into one geometry for the detail model, unposed until poseParts runs. */
+/* Unposed until poseParts runs */
 export function mergePanels(groups, radius) {
   if (!groups.length) return null;
   let start = 0;
@@ -107,11 +104,11 @@ export function mergePanels(groups, radius) {
   return { geometry, posed };
 }
 
-/* Rewrites posed vertex ranges in place; matrixFor(group) gives each part's matrix in the geometry's frame. */
+/* matrixFor(group) is in the geometry's frame */
 export function poseParts(geometry, posed, matrixFor) {
   const pos = geometry.getAttribute('position'), nrm = geometry.getAttribute('normal');
   for (const attr of [pos, nrm]) attr.clearUpdateRanges();
-  // Adjacent parts share one range, since each range is a separate GPU write.
+  // Adjacent parts share a range, since each range is a separate GPU write
   let from = 0, to = 0;
   const flush = () => { if (to > from) for (const attr of [pos, nrm]) attr.addUpdateRange(from * 3, (to - from) * 3); };
   for (const p of posed) {
@@ -139,7 +136,7 @@ export const lodUniforms = {
   uSolarGain: uniform(1.0),
 };
 
-/* Per instance: aLodSun = (sun dir, LOD fade), aLodFill = (fill dir, detail fade), aLodKey = key color. */
+/* aLodSun = (sun dir, LOD fade), aLodFill = (fill dir, detail fade), aLodKey = key color */
 const lodColor = Fn(() => {
   const c = attribute('lodColor', 'vec4');
   const n = normalize(attribute('normal', 'vec3'));
@@ -154,7 +151,7 @@ const lodColor = Fn(() => {
   return mix(diffuse, c.xyz, max(c.w, 0));
 });
 
-/* IGN matches the marker and detail dither: the LOD owns [detail fade, LOD fade). */
+/* Same dither as the marker and detail model; the LOD owns [detail fade, LOD fade) */
 const lodOutput = Fn(() => {
   const ign = fract(float(52.9829189).mul(
     fract(float(0.06711056).mul(screenCoordinate.x)
@@ -184,7 +181,7 @@ export function disposeStationLodMaterial() {
   sharedMaterial = null;
 }
 
-/* Instanced attributes live on a clone, so the template can be re-instanced at a larger capacity. */
+/* Cloned so the template can be re-instanced at a larger capacity */
 export function createLodMesh(template, capacity) {
   const geo = template.clone();
   geo.setAttribute('aLodSun', new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4));
@@ -201,7 +198,7 @@ export function createLodMesh(template, capacity) {
 const _invQ = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 
-/* Light directions go in model space, so the shader needs no instance-normal transform. */
+/* Light directions go in model space, so the shader needs no normal transform */
 export function writeLodInstance(mesh, i, matrix, quat, sunWorld, fillWorld, keyColor, lodFade, detailFade) {
   mesh.setMatrixAt(i, matrix);
   const geo = mesh.geometry;

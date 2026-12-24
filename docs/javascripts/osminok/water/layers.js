@@ -12,45 +12,43 @@ import { SHAFTS, shaftAt, shaftReach, shaftLight, glowFogAt } from './shafts.js'
 import { swayAt, rewrap } from './eddies.js';
 
 export const SNOW = {
-  bright: uniform(0.4), // share of the ambient light a flake scatters
+  bright: uniform(0.4),
   lit: uniform(2.5),
   size: uniform(1),
-  sink: uniform(0.34), // m/s; each flake sinks at 0.35–1.9× this
-  glint: uniform(0.3), // light a flake gives off, so it shows where the ambient light has died
-  // Set by scenes that need them (the ice)
-  swell: uniform(0), // share of the surge each flake also rides up and down, a quarter turn behind
-  flash: uniform(0), // share of the lightning (SKYLIGHT) a flake scatters
-  flake: uniform(0), // 0 round soft dots, 1 sharp irregular flakes and fibers, mostly tiny
-  soft: uniform(0.12), // edge blur of the flakes, in quad half-widths
-  eat: uniform(0).setGroup(renderGroup), // 0–1 share of flakes the Light Eaters have eaten, each at its own threshold
+  sink: uniform(0.34), // m/s; flakes sink at 0.35–1.9× this
+  glint: uniform(0.3),
+  swell: uniform(0), // share of the surge, up and down
+  flash: uniform(0),
+  flake: uniform(0), // 0 round dots, 1 irregular flakes and fibers
+  soft: uniform(0.12), // flake edge blur, in quad half-widths
+  eat: uniform(0).setGroup(renderGroup), // 0–1 share of flakes the Light Eaters have eaten
 };
 
 export const MURK = {
   strength: uniform(0.5),
-  cell: uniform(15), // m per noise cell on a slab 40 m away; slabs scale with distance
-  tint: uniform(0.8), // brightness against the water behind it
+  cell: uniform(15), // m per noise cell at 40 m; slabs scale with distance
+  tint: uniform(0.8),
   lit: uniform(0.6),
-  drift: uniform(1), // share of the current it rides
+  drift: uniform(1), // × CURRENT.drift
   rise: uniform(0.02), // m/s
-  churn: uniform(1.15), // share of the churn that warps the murk clouds
-  variety: uniform(0.4), // 0 plain water color, 1 full plankton, silt, and sulfur tints
-  dark: uniform(0), // brightness of the darkest patches against the water
+  churn: uniform(1.15),
+  variety: uniform(0.4), // 0 plain water color, 1 full tints
+  dark: uniform(0), // × the water's brightness in the darkest patches
 };
 
-/* Bands of darker and tinted water, painted on the backdrop at fixed depths */
 export const STRATA = {
   strength: uniform(0.6),
   band: uniform(50), // m of depth per noise cell
-  width: uniform(420), // m of backdrop x per noise cell
+  width: uniform(420), // m of x per noise cell
 };
 
-/* Far layers hold more flakes because the frustum widens; order interleaves them with the murk slabs */
+/* near and far in m; order interleaves with MURK_SLABS */
 export const SNOW_LAYERS = [
   { near: 5, far: 40, count: 4000, seed: 11, order: 70 },
   { near: 40, far: 100, count: 8000, seed: 12, order: 50 },
   { near: 100, far: 180, count: 12000, seed: 13, order: 20 },
 ];
-/* Listed in the order tiers switch them on, so the cheapest tier keeps the middle slab */
+/* Listed in the order tiers switch them on */
 export const MURK_SLABS = [
   { dist: 60, seed: 3, order: 40 },
   { dist: 170, seed: 7, order: 10 },
@@ -71,7 +69,6 @@ export function columnBackdrop(light, depth = depthAtScreen()) {
   const farX = textX.mul(SHAFTS.farDist.div(uTextDist));
   const bgShape = shaftAt(farX, depth.negate(), SHAFTS.farDist);
   const bgShaft = bgShape.mul(shaftLight(depth, farX)).mul(SHAFTS.backdrop);
-  // Gaps fade out with the steady shafts, so strength 0 leaves the water undimmed
   const gaps = shaftReach(depth.negate()).sub(bgShape).mul(SHAFTS.gaps.mul(smoothstep(0, 0.25, SHAFTS.strength))).oneMinus();
   const bgGlow = glowFogAt(light.glowAt ? light.glowAt() : light.lightAt(), textX, depth.negate());
   const s = valueNoise(vec2(farX.div(STRATA.width), depth.div(STRATA.band)));
@@ -81,8 +78,7 @@ export function columnBackdrop(light, depth = depthAtScreen()) {
 
 const pow4 = (x) => x.mul(x).mul(x.mul(x));
 
-/* 0–1 coverage of one irregular flake, or a bent fiber for about a quarter of them, inside the quad's unit circle.
-   h is a per-flake 0–1 vec2; the lobes come from cos 3θ and sin 5θ, so no atan. */
+/* 0–1 coverage; h is a per-flake 0–1 vec2. The lobes are cos 3θ and sin 5θ expanded, which spares an atan. */
 function flakeShape(h, soft) {
   const ang = h.x.mul(TAU);
   const p = uv().sub(0.5).mul(2);
@@ -98,7 +94,7 @@ function flakeShape(h, soft) {
   return mix(flake, fiber, step(0.74, h.x));
 }
 
-/* `flakes` builds the irregular-flake shape that SNOW.flake blends in; without it the flakes stay round dots */
+/* SNOW.flake works only on a layer built with flakes: true */
 export function snowLayer(L, light, { flakes = false } = {}) {
   // aA = (seed x, seed y, dist m, sink ×), aB = (size m)
   const geo = instancedQuads(L.count, ['aA', 'aB'], (rng, row) => {
@@ -113,7 +109,7 @@ export function snowLayer(L, light, { flakes = false } = {}) {
   const eddy = swayAt(base.x, base.y, a.z).add(vec2(0, swell));
   const center = rewrap(base, eddy, a.z, win);
   const depth = varying(center.y.negate());
-  // Built from center, never from the depth varying, which reads zero in r184
+  // Not from `depth`: in Three.js a varying built from another varying reads zero
   const shaft = varying(shaftLight(center.y.negate(), center.x).mul(shaftAt(center.x, center.y, a.z, null, eddy.x)));
   const lit = ambientAt(depth).mul(SNOW.bright)
     .add(shaft.mul(SHAFTS.snow))
@@ -121,7 +117,6 @@ export function snowLayer(L, light, { flakes = false } = {}) {
     .add(GLINT.mul(SNOW.glint))
     .add(SKYLIGHT.flashColor.mul(SKYLIGHT.flash.mul(SNOW.flash)).mul(varying(exp(abs(center.x.sub(SKYLIGHT.flashX)).div(-90)).mul(0.65).add(0.35))));
   let shape = disc(6);
-  // A flake shrinks away as eat passes its threshold, so flakes go one by one and return in reverse order
   const keep = smoothstep(SNOW.eat.mul(1.03).sub(0.03), SNOW.eat.mul(1.03), hash21(floor(a.xy.mul(65536)).add(vec2(17, 29))));
   let size = b.x.mul(SNOW.size).mul(keep);
   if (flakes) {
@@ -137,7 +132,6 @@ export function snowLayer(L, light, { flakes = false } = {}) {
 
 const murkCell = (S) => MURK.cell.mul(S.dist / 40);
 
-/* laps() steps whole spans per clock period, and tileNoise repeats every span, so the wrap never shows */
 function murkFlow(S, xy, churn) {
   const span = murkCell(S).mul(MURK_TILE);
   return vec2(
@@ -153,8 +147,7 @@ function murkDensity(S, xy, churn) {
   return smoothstep(0.42, 0.8, mix(n2, n1, 0.6));
 }
 
-/* Tint patches 8 cells wide and 2 tall, so they lie in bands; the periods divide MURK_TILE.
-   Broad enough to sample per vertex, which spares a phone 8 hashes a pixel. */
+/* Broad enough to sample per vertex; the periods divide MURK_TILE */
 const tintPoint = (S, xy, sway) => murkFlow(S, xy, sway).div(vec2(murkCell(S).mul(8), murkCell(S).mul(2))).add(S.seed * 5.7);
 const tintTone = (qt) => tileNoise(qt, vec2(MURK_TILE / 8, MURK_TILE / 2));
 const tintShade = (qt) => tileNoise(qt.mul(vec2(2, 1)).add(vec2(3.1, 7.7)), vec2(MURK_TILE / 4, MURK_TILE / 2));
@@ -162,7 +155,7 @@ const murkShadow = (shade) => smoothstep(0.22, 0.5, shade).oneMinus();
 const murkAlpha = (density, shadow, depth) => min(density.mul(MURK.strength).mul(shadow.mul(0.6).add(1)), 1).mul(smoothstep(0, 3, depth));
 
 export function murkSlab(S, light) {
-  // World xy from placeMurk's placement: a varying built from positionWorld, itself a varying, reads zero
+  // World xy as placeMurk lays it out, since positionWorld is a varying
   const hgt = uTanHalf.mul(2.04 * S.dist);
   const wxy = cameraPosition.xy.add(positionLocal.xy.mul(vec2(hgt.mul(uAspect), hgt)));
   const sway = swayAt(wxy.x, wxy.y, S.dist);
@@ -175,11 +168,10 @@ export function murkSlab(S, light) {
   const shadow = murkShadow(t2);
   const sulfur = smoothstep(0.62, 0.82, t2);
   const tone = mix(mix(PLANKTON, SILT, step(0.5, t1)), SULFUR, sulfur);
-  // Plain water where t1 sits mid-range, so the tinted patches have edges
   const tinted = smoothstep(0.06, 0.3, abs(t1.sub(0.5))).max(sulfur).mul(MURK.variety);
   const depth = max(w.y.negate(), 0);
   const water = waterAt(depth);
-  // Tones scale the water's luminance: blue water times a tint can't turn brown, and luminance dies with depth
+  // Tones scale the water's luminance, since blue water times a tint can't turn brown
   const body = mix(water, tone.mul(dot(water, LUMA)), tinted).mul(mix(1, MURK.dark, shadow.mul(MURK.variety)));
   const shaft = shaftAt(w.x, w.y, S.dist, null, eddy.x);
   const color = body.mul(MURK.tint)
@@ -188,7 +180,7 @@ export function murkSlab(S, light) {
   const alpha = murkAlpha(density, shadow, w.y.negate());
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   material.colorNode = vec4(color, alpha);
-  // Subdivided so the churn and tint varyings bend smoothly across the slab
+  // Subdivided for the churn and tint varyings
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 32, 18), material);
   mesh.frustumCulled = false;
   mesh.renderOrder = S.order;
@@ -196,7 +188,7 @@ export function murkSlab(S, light) {
   return mesh;
 }
 
-/* Fills the view with each slab at its distance; murkSlab's world xy assumes this placement */
+/* murkSlab and murkVeil assume this placement */
 export function placeMurk(murk, camera) {
   const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
   for (const m of murk) {
@@ -210,9 +202,9 @@ export function placeMurk(murk, camera) {
 /* 1 while that MURK_SLABS entry draws */
 export const MURK_ON = MURK_SLABS.map(() => uniform(0));
 export const AFTER_MURK = Math.max(...MURK_SLABS.map((S) => S.order)) + 5;
-const VEIL_RAMP = 4; // m over which a slab's veil fades in, so a critter crossing its distance never pops
+const VEIL_RAMP = 4; // m over which a slab's veil fades in
 
-/* `d` (m) moved at least `pad` m clear of every slab, only along `dir` (−1 nearer, 1 farther, 0 the side it is on) */
+/* d moved at least pad m clear of every slab; dir −1 goes nearer, 1 farther, 0 to the side it is on */
 export function clearOfMurk(d, dir = 0, pad = VEIL_RAMP / 2 + 1) {
   for (const S of [...MURK_SLABS].sort((a, b) => (dir < 0 ? b.dist - a.dist : a.dist - b.dist))) {
     const off = d - S.dist;
@@ -221,8 +213,7 @@ export function clearOfMurk(d, dir = 0, pad = VEIL_RAMP / 2 + 1) {
   return d;
 }
 
-/* Share of light from world point `p` that gets through the slabs in front of it; `gate` is 0 or 1, and 0 skips the slab work.
-   Vertex stage only: build `p` and `gate` from attributes and uniforms, never from a varying. */
+/* Share of light from world point p that passes the slabs ahead of it; gate 0 skips the work. Vertex stage only: never pass a varying. */
 export const murkVeil = (p, gate = null) => Fn(() => {
   const d = cameraPosition.z.sub(p.z);
   const t = float(1).toVar();
@@ -230,7 +221,6 @@ export const murkVeil = (p, gate = null) => Fn(() => {
     const on = gate ? MURK_ON[i].mul(gate) : MURK_ON[i];
     const k = d.sub(S.dist).div(VEIL_RAMP).add(0.5).clamp(0, 1).mul(on).toVar();
     If(k.greaterThan(0), () => {
-      // Where the ray to `p` crosses the slab, as placeMurk lays it out
       const xy = cameraPosition.xy.add(p.xy.sub(cameraPosition.xy).mul(S.dist).div(d));
       const sway = swayAt(xy.x, xy.y, S.dist);
       const alpha = murkAlpha(murkDensity(S, xy, sway), murkShadow(tintShade(tintPoint(S, xy, sway))), xy.y.negate());
@@ -240,8 +230,7 @@ export const murkVeil = (p, gate = null) => Fn(() => {
   return t;
 })();
 
-/* Veils a material that draws after the murk (render order AFTER_MURK). Additive light dims in color only; a color
-   premultiplied in the node (custom One, OneMinusSrcAlpha) dims color and alpha; other blends dim alpha only. */
+/* For a material drawn at render order AFTER_MURK */
 export function veil(material, gate = null) {
   const pos = material.positionNode ?? modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz;
   const t = varying(murkVeil(pos, gate));

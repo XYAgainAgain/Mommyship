@@ -1,6 +1,6 @@
 import { bakeRows, bakeStamps, bakeFinish, ROW_PLANES } from './bake-core.js';
 
-// One job per worker: a band of rows, or the finisher, which stamps while the bands bake and then assembles them
+// One job per worker: a band of rows, or the finisher that assembles them
 let finish = null;
 
 self.onmessage = ({ data }) => {

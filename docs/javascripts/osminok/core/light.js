@@ -3,8 +3,7 @@ import { texture, screenUV, uniform, renderGroup } from 'three/tsl';
 
 const hasVisible = (o) => o.visible && (o.isMesh || o.children.some(hasVisible));
 
-/* Glows draw into target (glowAt), caustics into causticTarget (causticAt), so murk and backdrop skip
-   caustics while snow, bubbles, and critters read lightAt() for both. `div` is the resolution divisor. */
+/* Two targets, so murk and backdrop can skip caustics (glowAt); `div` is the resolution divisor */
 export function createLightBuffer({ div = 4 } = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
@@ -36,11 +35,11 @@ export function createLightBuffer({ div = 4 } = {}) {
       causticTarget.setSize(w, h);
       causticCleared = false;
     },
-    // Before any compile, draw, or sampling: switching type later reallocates both targets
+    // Call before any compile, draw, or sampling: a later type switch reallocates both targets
     prepare(renderer) {
       if (checked) return;
       checked = true;
-      // three r184's WebGL2 path asks only for EXT_color_buffer_float before rendering to half float
+      // Three.js r188 relies on this extension to render to half float in WebGL2
       if (!renderer.backend.isWebGPUBackend && !renderer.backend.gl?.getExtension('EXT_color_buffer_float')) {
         for (const t of [target, causticTarget]) {
           t.texture.type = THREE.UnsignedByteType;
@@ -71,7 +70,7 @@ export function createLightBuffer({ div = 4 } = {}) {
       }
       renderer.setRenderTarget(previous);
     },
-    // r184 frees the texture with the target only once render() ran; sampling alone registers it separately
+    // Three.js r188 frees the texture with its target only if the target has rendered
     dispose() {
       target.dispose();
       target.texture.dispose();

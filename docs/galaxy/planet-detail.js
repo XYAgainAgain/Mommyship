@@ -1,36 +1,83 @@
 import * as THREE from 'three';
 import { NodeMaterial, MeshBasicNodeMaterial } from 'three/webgpu';
-import { uniform, float, int, vec3, mat3, Fn, length, exp, max, normalize, dot, Discard, If, varying, varyingProperty, positionLocal, uv, vec2, vec4 } from 'three/tsl';
-import { main as planetDetailVert, uTime as vertUTime } from './tsl/vert/planet-detail.tsl.js';
-import { main as planetDetailFrag, uTime as fragUTime } from './tsl/frag/planet-detail.tsl.js';
+import { uniform, float, vec3, Fn, length, exp, max, normalize, dot, Discard, If, varying, varyingProperty, positionLocal, texture, uv, vec2, vec4 } from 'three/tsl';
+import { createPlanetDetailVert, craterVert, terrainMain as terrainVert, uTime as vertUTime } from './tsl/vert/planet-detail.tsl.js';
+import { createPlanetDetailFrag, uTime as fragUTime } from './tsl/frag/planet-detail.tsl.js';
 import { main as atmoVert } from './tsl/vert/planet-atmo.tsl.js';
 import { main as atmoFrag, uTime as atmoUTime } from './tsl/frag/planet-atmo.tsl.js';
 import { createRng } from './rng.js';
 import { parsePlanetType, findParentStar, hashString } from './planet-params.js';
 import { PLANET_SUBTYPES } from './planet-subtypes.js';
+import { BARREN_MODE, bodyRadius, cloudLift, cloudShare, NO_RIVERS, setTerrainUniforms, TERRAIN_MODE } from './terrain.js';
 
 const DETAIL_SEGMENTS = 48;
 const DETAIL_ROWS = 32;
+const TALL_RELIEF = 0.07; // peakHeight × rangeHeight; past it, the coarse mesh turns long slopes into spikes
 const MARKER_RADIUS = 2.5;
 const POOL_SIZE = 12;
-/* Cinema grows the pool past POOL_SIZE to fit a whole system; entries persist */
+/* Cinema grows the pool to fit a whole system */
 const POOL_HARD_CAP = 40;
 const MAX_ACTIVATE_PER_FRAME = 4;
 const GLOW_SCALE = 1.8;
 
-/* Apparent size = visualRadius/dist (radians). Tuned by feel at 1.5× the original
-   bands: a depth-1 planet (visualRadius 0.6) fades in from ~27u, full by ~22u. */
+/* Apparent size: visualRadius / dist, in radians */
 export const SIZE_FULL = 0.0267;
 export const SIZE_ACTIVATE = 0.0222;
 export const SIZE_RELEASE = 0.0178;
-/* Shader LOD tiers were tuned in camera distance on a depth-1 size-M planet (visualRadius 0.6);
-   scaling by it keeps that planet identical while every other size gets the same on-screen LOD */
+/* visualRadius of a depth-1, size-M planet, the one the shader's LOD distances are tuned on */
 export const LOD_REF_RADIUS = 0.6;
 
 const ATMO_BY_SUBTYPE = new Map(PLANET_SUBTYPES.map(s => [s.name, s]));
 const DEFER_DEPTH_MODES = new Set(PLANET_SUBTYPES.filter(s => s.deferDepthWrite).map(s => s.mode));
 
-/* Per-subtype atmosphere scale — thick for gas, thin for rocky, skip for airless */
+/* [ mode, depthWrite ] */
+const SURFACES = [
+  ...PLANET_SUBTYPES.map(s => [s.mode, true]),
+  ...PLANET_SUBTYPES.filter(s => s.deferDepthWrite).map(s => [s.mode, false])
+];
+
+/* [ type, default ]; a single number fills a whole vector */
+const SURFACE_UNIFORMS = {
+  pSeed: ['float', 0], pSlopeness: ['float', 1], pOceanLevel: ['float', 0.3], pTemperature: ['float', 0.5],
+  pCraterDensity: ['float', 0], pSpecular: ['float', 0],
+  pBaseColor1: ['vec3', 0], pBaseColor2: ['vec3', 0], pBaseColor3: ['vec3', 0],
+  pAtmoIntensity: ['float', 0.2], pAtmoTint: ['vec3', 0],
+  pBandCount: ['float', 8], pWarpStrength: ['float', 0], pStormSize: ['float', 0],
+  pCrackScale: ['float', 5], pSubsurfaceColor: ['vec3', 0], pEmissiveIntensity: ['float', 0],
+  pEmissiveColor: ['vec3', 0], pBulbosity: ['float', 0],
+  pRoughness: ['float', 0.7], pMetalness: ['float', 0], pCrystalMetric: ['int', 0],
+  pMoistureOffset: ['float', 0], pBiomeCount: ['float', 0.5],
+  pRotation: ['mat3'], pLightDir: ['vec3', 0, 1, 0], pLodDist: ['float', 18], pFadeIn: ['float', 1], pOpacity: ['float', -1],
+  pCloudCover: ['float', 0], pCloudColor: ['vec3', 1], pStorminess: ['float', 0],
+  pTerrainType: ['int', 1], pCrackPattern: ['int', 0],
+  pDisplacementAmp: ['float', 0.03], pLumpiness: ['float', 0], pWobble: ['float', 0],
+  pLand: ['vec4', 1], pRange: ['vec4', 1], pGround: ['vec4', 0], pClimate: ['vec3', 0]
+};
+const ATMO_UNIFORMS = {
+  pAtmoTintA: ['vec3', 0], pAtmoIntensityA: ['float', 0.2], pAtmoLightDir: ['vec3', 0, 1, 0], pAtmoFadeIn: ['float', 1],
+  pAtmoCloudCover: ['float', 0], pAtmoCloudColor: ['vec3', 1], pAtmoStorminess: ['float', 0],
+  pAtmoSeed: ['float', 0], pAtmoPlanetMode: ['int', 0], pAtmoBandCount: ['float', 8], pCloudRotation: ['mat3']
+};
+
+function defaultValue([type, x, y = x, z = x]) {
+  return type === 'mat3' ? new THREE.Matrix3() : type === 'vec4' ? new THREE.Vector4(x, x, x, x) : type === 'vec2' ? new THREE.Vector2(x, x) : type === 'vec3' ? new THREE.Vector3(x, y, z) : x;
+}
+
+/* One set of nodes for the whole pool; each reads its value off the mesh being drawn */
+function poolUniforms(spec) {
+  const nodes = {};
+  for (const key in spec) {
+    nodes[key] = uniform(defaultValue(spec[key]), spec[key][0]).onObjectUpdate(({ object }) => object.userData.uniforms[key].value);
+  }
+  return nodes;
+}
+
+function uniformValues(spec) {
+  const values = {};
+  for (const key in spec) values[key] = { value: defaultValue(spec[key]) };
+  return values;
+}
+
 function computeAtmoDensity(params) {
   if (params.atmosphereIntensity < 0.1) return 1.0;
   const sub = ATMO_BY_SUBTYPE.get(params.subtype);
@@ -38,14 +85,11 @@ function computeAtmoDensity(params) {
   return sub.atmoBase + params.atmosphereIntensity * sub.atmoCoeff;
 }
 
-/* Uniform, not a literal: an inlined 1.0 makes mix(2,4,q) all-literal, and Firefox's
-   Naga rejects abstract-typed expressions outside const contexts (Chrome tolerates) */
+/* Not a literal: Firefox's Naga rejects mix(2, 4, q) when q is an inlined 1.0 */
 const uDetailQuality = uniform(float(1.0));
 
-/* Inline TSL glow shader — billboard with light-biased radial falloff */
 const vGlowUv = varying(vec2(), 'vGlowUv');
-/* Must return a position: vertexNode/void here emitted `builtinClipSpace = ;`
-   (invalid WGSL), so the glow pipeline never compiled. Needs JS billboarding when re-enabled. */
+/* Must return a position, or TSL emits invalid WGSL. Has no billboarding yet. */
 const glowVertNode = /*@__PURE__*/ Fn(() => {
   vGlowUv.assign(uv().mul(2.0).sub(1.0));
   return positionLocal;
@@ -64,118 +108,101 @@ function createGlowFragFn(pGlowColor, pGlowIntensity, pGlowLightDir, pGlowFadeIn
   });
 }
 
-export async function createPlanetDetail(renderer) {
+/* axialTilt is in degrees; only rocky and barren params carry it and spinSpeed */
+export function detailSpin({ seed, lumpiness, axialTilt, spinSpeed }) {
+  const rng = createRng(seed + 777);
+  const isLumpy = (lumpiness || 0) > 0.05;
+  const autoTilt = isLumpy ? 15 + rng.next() * 75 : 5 + rng.next() * 25;
+  const tiltRad = (axialTilt ?? autoTilt) * Math.PI / 180;
+  const azimuth = rng.next() * Math.PI * 2;
+  const axis = new THREE.Vector3(
+    Math.sin(tiltRad) * Math.cos(azimuth),
+    Math.cos(tiltRad),
+    Math.sin(tiltRad) * Math.sin(azimuth)
+  ).normalize();
+  const autoSpeed = isLumpy ? 0.06 + rng.next() * 0.18 : 0.03 + rng.next() * 0.08;
+  return { axis, speed: spinSpeed ?? autoSpeed, autoTilt, autoSpeed };
+}
+
+/* needRivers(bodyId) runs when a close-up opens without its river map */
+export async function createPlanetDetail(renderer, needRivers) {
   const surfaceGeo = new THREE.SphereGeometry(MARKER_RADIUS, DETAIL_SEGMENTS, DETAIL_ROWS);
-  /* Match surface tessellation — the limb silhouette needs smooth geometry */
+  const tallGeo = new THREE.SphereGeometry(MARKER_RADIUS, DETAIL_SEGMENTS * 2, DETAIL_ROWS * 2);
+  tallGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), MARKER_RADIUS * 1.4); // Culling can't see vertex displacement
+  const craterGeo = new THREE.SphereGeometry(MARKER_RADIUS, DETAIL_SEGMENTS * 3, DETAIL_ROWS * 3);
+  craterGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), MARKER_RADIUS * 4.9); // Every noise at its peak, with lumps at 2 and relief at 3
   const atmoGeo = new THREE.SphereGeometry(MARKER_RADIUS, DETAIL_SEGMENTS, DETAIL_ROWS);
+
+  const surfaceGeometry = p => p.mode === BARREN_MODE ? craterGeo : p.mode === TERRAIN_MODE && p.peakHeight * p.rangeHeight > TALL_RELIEF ? tallGeo : surfaceGeo;
 
   const pool = [];
   const container = new THREE.Group();
 
-  /* Factory so cinema mode can lazily grow the pool beyond POOL_SIZE */
-  function makePoolEntry() {
-    /* Per-instance TSL uniform nodes for surface shader */
-    const pSeed = uniform(float(0));
-    const pPlanetMode = uniform(int(0));
-    const pSlopeness = uniform(float(1.0));
-    const pOceanLevel = uniform(float(0.3));
-    const pTemperature = uniform(float(0.5));
-    const pCraterDensity = uniform(float(0.0));
-    const pSpecular = uniform(float(0.0));
-    const pBaseColor1 = uniform(vec3(0, 0, 0));
-    const pBaseColor2 = uniform(vec3(0, 0, 0));
-    const pBaseColor3 = uniform(vec3(0, 0, 0));
-    const pAtmoIntensity = uniform(float(0.2));
-    const pAtmoTint = uniform(vec3(0, 0, 0));
-    const pBandCount = uniform(float(8.0));
-    const pWarpStrength = uniform(float(0.0));
-    const pStormSize = uniform(float(0.0));
-    const pCrackScale = uniform(float(5.0));
-    const pSubsurfaceColor = uniform(vec3(0, 0, 0));
-    const pEmissiveIntensity = uniform(float(0.0));
-    const pEmissiveColor = uniform(vec3(0, 0, 0));
-    const pBulbosity = uniform(float(0.0));
-    const pRoughness = uniform(float(0.7));
-    const pMetalness = uniform(float(0.0));
-    const pCrystalMetric = uniform(int(0));
-    const pMoistureOffset = uniform(float(0.0));
-    const pBiomeCount = uniform(float(0.5));
-    const pRotation = uniform(mat3());
-    /* THREE.Vector3 value (not TSL vec3()) so .value.copy() actually mutates —
-       uniform() wrapping a TSL vec3 freezes .value as a node. */
-    const pLightDir = uniform(new THREE.Vector3(0, 1, 0));
-    const pLodDist = uniform(float(18.0));
-    const pFadeIn = uniform(float(1.0));
-    const pOpacity = uniform(float(-1.0));
-    const pCloudCover = uniform(float(0.0));
-    const pCloudColor = uniform(vec3(1, 1, 1));
-    const pStorminess = uniform(float(0.0));
-    const pDisplacementAmp = uniform(float(0.03));
-    const pLumpiness = uniform(float(0.0));
-    const pTerrainType = uniform(int(1));
-    const pCrackPattern = uniform(int(0));
+  const s = poolUniforms(SURFACE_UNIFORMS);
+  s.pRiverMap = texture(NO_RIVERS).onObjectUpdate(({ object }) => object.userData.uniforms.pRiverMap.value);
+  const surfaceValues = () => ({ ...uniformValues(SURFACE_UNIFORMS), pRiverMap: { value: NO_RIVERS } });
+  const surfaceMats = new Map();
 
-    const mat = new NodeMaterial();
-    mat.positionNode = planetDetailVert(pSeed, pDisplacementAmp, pLumpiness, pRotation, pFadeIn);
-    mat.fragmentNode = planetDetailFrag(
-      pSeed, pPlanetMode, pSlopeness, pOceanLevel, pTemperature, pCraterDensity, pSpecular,
-      pBaseColor1, pBaseColor2, pBaseColor3, pAtmoIntensity, pAtmoTint,
-      pBandCount, pWarpStrength, pStormSize,
-      pCrackScale, pSubsurfaceColor, pEmissiveIntensity, pEmissiveColor, pBulbosity,
-      pRoughness, pMetalness, pCrystalMetric, pMoistureOffset, pBiomeCount,
-      pRotation, pLightDir, pLodDist, pFadeIn, pOpacity,
-      pCloudCover, pCloudColor, pStorminess, uDetailQuality, pTerrainType, pCrackPattern
+  function surfaceMaterial(mode, depthWrite) {
+    const key = depthWrite ? mode : ~mode;
+    let mat = surfaceMats.get(key);
+    if (mat) return mat;
+    mat = new NodeMaterial();
+    mat.positionNode = mode === TERRAIN_MODE ? terrainVert(s.pSeed, s.pLand, s.pRange, s.pGround, s.pRotation, s.pFadeIn)
+      : mode === BARREN_MODE ? craterVert(s.pSeed, s.pLand, s.pRange, s.pGround, s.pRotation, s.pFadeIn)
+      : createPlanetDetailVert(mode)(s.pSeed, s.pDisplacementAmp, s.pLumpiness, s.pRotation, s.pFadeIn, s.pWobble);
+    mat.fragmentNode = createPlanetDetailFrag(mode)(
+      s.pSeed, s.pSlopeness, s.pOceanLevel, s.pTemperature, s.pCraterDensity, s.pSpecular,
+      s.pBaseColor1, s.pBaseColor2, s.pBaseColor3, s.pAtmoIntensity, s.pAtmoTint,
+      s.pBandCount, s.pWarpStrength, s.pStormSize,
+      s.pCrackScale, s.pSubsurfaceColor, s.pEmissiveIntensity, s.pEmissiveColor, s.pBulbosity,
+      s.pRoughness, s.pMetalness, s.pCrystalMetric, s.pMoistureOffset, s.pBiomeCount,
+      s.pRotation, s.pLightDir, s.pLodDist, s.pFadeIn, s.pOpacity,
+      s.pCloudCover, s.pCloudColor, s.pStorminess, uDetailQuality, s.pTerrainType, s.pCrackPattern,
+      s.pLand, s.pRange, s.pGround, s.pClimate, s.pRiverMap
     );
     mat.transparent = true;
-    /* IGN (interleaved gradient noise) crossfade keeps pixels opaque, so depth
-       stays valid through the fade */
-    mat.depthWrite = true;
+    /* The dithered crossfade keeps pixels opaque, so depth is valid mid-fade */
+    mat.depthWrite = depthWrite;
+    surfaceMats.set(key, mat);
+    return mat;
+  }
 
-    const mesh = new THREE.Mesh(surfaceGeo, mat);
+  const a = poolUniforms(ATMO_UNIFORMS);
+  const atmoMat = new NodeMaterial();
+  atmoMat.positionNode = atmoVert(a.pCloudRotation);
+  atmoMat.fragmentNode = atmoFrag(
+    a.pAtmoTintA, a.pAtmoIntensityA, a.pAtmoLightDir, a.pAtmoFadeIn,
+    a.pAtmoCloudCover, a.pAtmoCloudColor, a.pAtmoStorminess,
+    a.pAtmoSeed, a.pAtmoPlanetMode, a.pAtmoBandCount
+  );
+  atmoMat.transparent = true;
+  atmoMat.blending = THREE.CustomBlending;
+  atmoMat.blendSrc = THREE.OneFactor;
+  atmoMat.blendDst = THREE.OneMinusSrcAlphaFactor;
+  atmoMat.blendSrcAlpha = THREE.OneFactor;
+  atmoMat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+  atmoMat.depthWrite = false;
+  atmoMat.depthTest = true;
+  atmoMat.side = THREE.DoubleSide;
+
+  function makePoolEntry() {
+    /* The warm-up needs every material on the idle pool: POOL_SIZE ≥ SURFACES.length */
+    const mesh = new THREE.Mesh(surfaceGeo, surfaceMaterial(...SURFACES[pool.length % SURFACES.length]));
+    const surface = mesh.userData.uniforms = surfaceValues();
     mesh.scale.setScalar(0.95);
 
-    /* Invisible hitbox for raycasting — matches visual scale */
-    const hitboxGeo = new THREE.SphereGeometry(MARKER_RADIUS, 8, 6);
+    const hitboxGeo = new THREE.SphereGeometry(MARKER_RADIUS, 24, 16);
     const hitbox = new THREE.Mesh(hitboxGeo, new THREE.MeshBasicMaterial({
       visible: false, depthWrite: false,
     }));
 
-    /* Per-instance atmosphere uniforms */
-    const pAtmoTintA = uniform(vec3(0, 0, 0));
-    const pAtmoIntensityA = uniform(float(0.2));
-    const pAtmoLightDir = uniform(new THREE.Vector3(0, 1, 0));
-    const pAtmoFadeIn = uniform(float(1.0));
-    const pAtmoCloudCover = uniform(float(0.0));
-    const pAtmoCloudColor = uniform(vec3(1, 1, 1));
-    const pAtmoStorminess = uniform(float(0.0));
-    const pAtmoSeed = uniform(float(0));
-    const pAtmoPlanetMode = uniform(int(0));
-    const pAtmoBandCount = uniform(float(8.0));
-    const pCloudRotation = uniform(mat3());
-
-    const atmoMat = new NodeMaterial();
-    atmoMat.positionNode = atmoVert(pCloudRotation);
-    atmoMat.fragmentNode = atmoFrag(
-      pAtmoTintA, pAtmoIntensityA, pAtmoLightDir, pAtmoFadeIn,
-      pAtmoCloudCover, pAtmoCloudColor, pAtmoStorminess,
-      pAtmoSeed, pAtmoPlanetMode, pAtmoBandCount
-    );
-    atmoMat.transparent = true;
-    atmoMat.blending = THREE.CustomBlending;
-    atmoMat.blendSrc = THREE.OneFactor;
-    atmoMat.blendDst = THREE.OneMinusSrcAlphaFactor;
-    atmoMat.blendSrcAlpha = THREE.OneFactor;
-    atmoMat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
-    atmoMat.depthWrite = false;
-    atmoMat.depthTest = true;
-    atmoMat.side = THREE.DoubleSide;
-
     const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+    const atmo = atmoMesh.userData.uniforms = uniformValues(ATMO_UNIFORMS);
     atmoMesh.renderOrder = 6;
     atmoMesh.visible = false;
     atmoMesh.raycast = () => {};
 
-    /* Per-instance glow uniforms + inline TSL glow material */
     const pGlowColor = uniform(vec3(0, 0, 0));
     const pGlowIntensity = uniform(float(0.3));
     const pGlowLightDir = uniform(new THREE.Vector3(0, 1, 0));
@@ -205,23 +232,11 @@ export async function createPlanetDetail(renderer) {
     group.renderOrder = 5;
 
     const entry = {
-      group, mat, mesh, hitbox, atmoMat, atmoMesh, glowMat, glowMesh,
-      bodyId: null, parentStarId: null, radius: 1.0,
+      group, mesh, hitbox, atmoMesh, glowMat, glowMesh,
+      bodyId: null, parentStarId: null, params: null, radius: 1.0, mode: 0, cloudCover: 0,
       atmoDensity: 1.03,
       rotAxis: new THREE.Vector3(0, 1, 0), rotSpeed: 0.1,
-      /* Surface uniform refs */
-      pSeed, pPlanetMode, pSlopeness, pOceanLevel, pTemperature, pCraterDensity,
-      pSpecular, pBaseColor1, pBaseColor2, pBaseColor3, pAtmoIntensity, pAtmoTint,
-      pBandCount, pWarpStrength, pStormSize, pCrackScale, pSubsurfaceColor,
-      pEmissiveIntensity, pEmissiveColor, pBulbosity, pRoughness, pMetalness,
-      pCrystalMetric, pMoistureOffset, pBiomeCount, pRotation, pLightDir,
-      pLodDist, pFadeIn, pOpacity, pCloudCover, pCloudColor, pStorminess,
-      pDisplacementAmp, pLumpiness, pTerrainType, pCrackPattern,
-      /* Atmo uniform refs */
-      pAtmoTintA, pAtmoIntensityA, pAtmoLightDir, pAtmoFadeIn,
-      pAtmoCloudCover, pAtmoCloudColor, pAtmoStorminess, pAtmoSeed,
-      pAtmoPlanetMode, pAtmoBandCount, pCloudRotation,
-      /* Glow uniform refs */
+      ...surface, ...atmo,
       pGlowColor, pGlowIntensity, pGlowLightDir, pGlowFadeIn,
     };
     pool.push(entry);
@@ -235,6 +250,7 @@ export async function createPlanetDetail(renderer) {
   const _rotMat3 = new THREE.Matrix3();
   const _rotMat4 = new THREE.Matrix4();
   const _lightDir = new THREE.Vector3();
+  const _normal = new THREE.Vector3();
   const _color = new THREE.Color();
 
   let cachedPlanetIds = null;
@@ -251,7 +267,6 @@ export async function createPlanetDetail(renderer) {
     const seed = hashString(bodyId);
 
     entry.pSeed.value              = seed;
-    entry.pPlanetMode.value        = params.mode;
     entry.pSlopeness.value         = params.slopeness;
     entry.pOceanLevel.value        = params.oceanLevel;
     entry.pTemperature.value       = params.temperature;
@@ -282,6 +297,7 @@ export async function createPlanetDetail(renderer) {
     entry.pBulbosity.value         = params.bulbosity;
     entry.pDisplacementAmp.value   = params.displacementAmp;
     entry.pLumpiness.value         = params.lumpiness || 0.0;
+    entry.pWobble.value            = params.wobble;
     entry.pRoughness.value         = params.roughness ?? 0.7;
     entry.pMetalness.value         = params.metalness ?? 0.0;
     entry.pCrystalMetric.value     = params.crystalMetric ?? 0;
@@ -290,16 +306,18 @@ export async function createPlanetDetail(renderer) {
     entry.pTerrainType.value       = params.terrainType ?? 1;
     entry.pCrackPattern.value      = params.crackPattern ?? 0;
     entry.pOpacity.value           = params.opacity ?? 1.0;
+    setSurface(entry, params);
+
+    if (params.rivers > 0 && entry.pRiverMap.value === NO_RIVERS) needRivers(bodyId);
 
     entry.radius = params.radius;
 
-    /* Atmosphere shell */
     const ad = computeAtmoDensity(params);
     entry.atmoDensity = ad;
     _color.set(params.atmosphereTint);
     entry.pAtmoTintA.value.set(_color.r, _color.g, _color.b);
     entry.pAtmoIntensityA.value = params.atmosphereIntensity;
-    entry.pAtmoCloudCover.value = params.cloudCover ?? 0;
+    entry.cloudCover = params.cloudCover ?? 0;
     _color.set(params.cloudColor ?? '#ffffff');
     entry.pAtmoCloudColor.value.set(_color.r, _color.g, _color.b);
     entry.pAtmoStorminess.value = params.storminess ?? 0;
@@ -308,27 +326,19 @@ export async function createPlanetDetail(renderer) {
     entry.pAtmoBandCount.value = params.bandCount;
     entry.atmoMesh.visible = params.atmosphereIntensity >= 0.1 || (params.cloudCover ?? 0) > 0.01;
 
-    /* Outer glow — disabled pending WebGPU depth fix (shows through planet) */
+    /* Disabled: it shows through the planet on WebGPU */
     entry.glowMesh.visible = false;
 
-    entry.isCrystalline = DEFER_DEPTH_MODES.has(params.mode);
+    entry.mode = params.mode;
+    entry.params = params;
 
-    /* Cache parent star ID for per-frame light direction lookups */
     let sid = bodies[bodyId]?.parentId, sidGuard = 0;
     while (sid && bodies[sid]?.type !== 'star' && sidGuard++ < 16) sid = bodies[sid]?.parentId;
     entry.parentStarId = bodies[sid]?.type === 'star' ? sid : null;
 
-    const rng = createRng(seed + 777);
-    const isLumpy = (params.lumpiness || 0) > 0.05;
-    const tiltDeg = isLumpy ? 15 + rng.next() * 75 : 5 + rng.next() * 25;
-    const tiltRad = tiltDeg * Math.PI / 180;
-    const azimuth = rng.next() * Math.PI * 2;
-    entry.rotAxis.set(
-      Math.sin(tiltRad) * Math.cos(azimuth),
-      Math.cos(tiltRad),
-      Math.sin(tiltRad) * Math.sin(azimuth)
-    ).normalize();
-    entry.rotSpeed = isLumpy ? 0.06 + rng.next() * 0.18 : 0.03 + rng.next() * 0.08;
+    const spin = detailSpin(params);
+    entry.rotAxis.copy(spin.axis);
+    entry.rotSpeed = spin.speed;
 
     entry.bodyId = bodyId;
     entry.group.userData.bodyId = bodyId;
@@ -344,7 +354,6 @@ export async function createPlanetDetail(renderer) {
     entry.glowMesh.visible = false;
   }
 
-  /* Every planet/moon sharing the tracked body's top ancestor (handles binaries) */
   function gatherCinemaSystem(trackedId, bodies) {
     const rootOf = (id) => {
       let a = id, guard = 0;
@@ -365,18 +374,13 @@ export async function createPlanetDetail(renderer) {
     return _cinemaSystem;
   }
 
-  /* Reused per-frame scratch — update() runs every rotating frame, so no fresh allocations */
   const _candidates = [];
   const _desired = new Set();
   const _fadeMap = new Map();
   const _cinemaSystem = new Set();
 
-  /**
-   * Per-frame update — activates detail for the largest on-screen planets/moons.
-   * @returns {Map<string, number>} bodyId → fade (0–1); caller keeps atlas visible until fade > 0.99
-   */
+  /* Returns bodyId → fade, 0–1, in a Map the next call reuses */
   function update(trackedId, cameraPos, bodyWorldPos, galaxyData, rotationTime, bodyMeta, cinemaMode) {
-    /* Set shared uTime across all materials */
     vertUTime.value = rotationTime;
     fragUTime.value = rotationTime;
     atmoUTime.value = rotationTime;
@@ -389,7 +393,6 @@ export async function createPlanetDetail(renderer) {
       });
     }
 
-    /* Apparent size (visualRadius/dist) drives both selection and fade */
     lastAppSizes.clear();
     _candidates.length = 0;
     for (const id of cachedPlanetIds) {
@@ -402,14 +405,12 @@ export async function createPlanetDetail(renderer) {
       const visualRadius = MARKER_RADIUS * meta.instanceScale * (meta.planetRadius || 1);
       const appSize = visualRadius / dist;
       lastAppSizes.set(id, appSize);
-      /* Hysteresis: active bodies hold their slot down to the lower release size */
       const threshold = activeIds.has(id) ? SIZE_RELEASE : SIZE_ACTIVATE;
       if (appSize > threshold) _candidates.push(id);
     }
 
     const cinemaSystem = (cinemaMode && trackedId) ? gatherCinemaSystem(trackedId, bodies) : null;
 
-    /* Selection: whole tracked system in cinema, else the biggest N on screen */
     _desired.clear();
     const desired = _desired;
     if (cinemaSystem) {
@@ -417,8 +418,7 @@ export async function createPlanetDetail(renderer) {
     } else {
       const tt = bodies[trackedId]?.type;
       if (trackedId && (tt === 'planet' || tt === 'moon')) desired.add(trackedId);
-      /* Rank hysteresis: actives get a 15% size bonus so a marginally bigger
-         newcomer can't thrash the pool cutoff frame-to-frame */
+      /* The bonus for actives keeps near ties from thrashing the pool */
       _candidates.sort((a, b) =>
         lastAppSizes.get(b) * (activeIds.has(b) ? 1.15 : 1) -
         lastAppSizes.get(a) * (activeIds.has(a) ? 1.15 : 1));
@@ -428,11 +428,9 @@ export async function createPlanetDetail(renderer) {
       }
     }
 
-    /* Per-frame activation budget, doubled while filling a cinema system */
     const budget = cinemaSystem ? MAX_ACTIVATE_PER_FRAME * 2 : MAX_ACTIVATE_PER_FRAME;
 
-    /* Grow pool on demand for oversized cinema systems (persists, capped).
-       Throttled to the budget so graph builds spread across frames, not one hitch. */
+    /* Budgeted, so graph builds spread across frames */
     if (cinemaSystem) {
       let grown = 0;
       while (pool.length < desired.size && pool.length < POOL_HARD_CAP && grown < budget) {
@@ -441,7 +439,6 @@ export async function createPlanetDetail(renderer) {
       }
     }
 
-    /* Deactivate pool entries no longer needed (immediate — no perf cost) */
     for (const entry of pool) {
       if (entry.bodyId && !desired.has(entry.bodyId)) {
         activeIds.delete(entry.bodyId);
@@ -449,18 +446,15 @@ export async function createPlanetDetail(renderer) {
       }
     }
 
-    /* Flush stale queue entries that are no longer desired */
     for (let i = activationQueue.length - 1; i >= 0; i--) {
       if (!desired.has(activationQueue[i])) activationQueue.splice(i, 1);
     }
 
-    /* Enqueue new bodies that aren't active or already queued */
     for (const id of desired) {
       if (activeIds.has(id) || activationQueue.includes(id)) continue;
       activationQueue.push(id);
     }
 
-    /* Drain queue with the per-frame budget computed above */
     let activated = 0;
     while (activationQueue.length > 0 && activated < budget) {
       const id = activationQueue.shift();
@@ -472,7 +466,6 @@ export async function createPlanetDetail(renderer) {
       activated++;
     }
 
-    /* Update all active entries */
     for (const entry of pool) {
       if (!entry.bodyId) continue;
       const wp = bodyWorldPos.get(entry.bodyId);
@@ -482,7 +475,6 @@ export async function createPlanetDetail(renderer) {
       const meta = bodyMeta?.get(entry.bodyId);
       if (meta) entry.group.scale.setScalar(meta.instanceScale * entry.radius);
 
-      /* Shader LOD and fade both follow apparent size, so giants and moons get detail at the same pixel size */
       const dx = cameraPos.x - wp.x, dy = cameraPos.y - wp.y, dz = cameraPos.z - wp.z;
       const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
       const visualRadius = meta ? MARKER_RADIUS * meta.instanceScale * (meta.planetRadius || 1) : LOD_REF_RADIUS;
@@ -495,15 +487,14 @@ export async function createPlanetDetail(renderer) {
         fade = Math.min(1, Math.max(0, (appSize - SIZE_ACTIVATE) / (SIZE_FULL - SIZE_ACTIVATE)));
       }
       entry.pFadeIn.value = fade;
-      /* Crystalline facets have real sub-1 alpha unrelated to the crossfade —
-         only they defer depth writes until fully faded in */
-      entry.mat.depthWrite = !entry.isCrystalline || fade > 0.99;
+      /* Deferred modes have real alpha, so they write no depth until faded in */
+      entry.mesh.material = surfaceMaterial(entry.mode, !DEFER_DEPTH_MODES.has(entry.mode) || fade > 0.99);
 
-      /* Axial rotation */
       _rotQuat.setFromAxisAngle(entry.rotAxis, entry.rotSpeed * rotationTime);
       _rotMat4.makeRotationFromQuaternion(_rotQuat);
       _rotMat3.setFromMatrix4(_rotMat4);
       entry.pRotation.value.copy(_rotMat3);
+      entry.hitbox.quaternion.copy(_rotQuat);
 
       if (entry.parentStarId) {
         const starWp = bodyWorldPos.get(entry.parentStarId);
@@ -517,25 +508,22 @@ export async function createPlanetDetail(renderer) {
         }
       }
 
-      /* Atmosphere shell — scale, fade, cloud rotation */
       if (entry.atmoMesh.visible) {
-        entry.atmoMesh.scale.setScalar(0.95 * entry.atmoDensity);
+        entry.atmoMesh.scale.setScalar(0.95 * entry.atmoDensity * cloudLift(entry.params));
         entry.pAtmoFadeIn.value = fade;
-        /* Clouds drift at 70% of surface rotation speed for visible parallax */
+        entry.pAtmoCloudCover.value = entry.cloudCover * cloudShare(entry.params);
+        /* Slower than the surface, for visible parallax */
         _rotQuat.setFromAxisAngle(entry.rotAxis, entry.rotSpeed * 0.7 * rotationTime);
         _rotMat4.makeRotationFromQuaternion(_rotQuat);
         _rotMat3.setFromMatrix4(_rotMat4);
         entry.pCloudRotation.value.copy(_rotMat3);
       }
-      /* Glow sprite — wider halo behind the atmo mesh */
       if (entry.glowMesh.visible) {
         entry.glowMesh.scale.setScalar(MARKER_RADIUS * 2.0 * GLOW_SCALE);
         entry.pGlowFadeIn.value = fade;
       }
     }
 
-    /* Return map of bodyId → fade (0–1). Caller keeps atlas visible when fade < 1.
-       Reused scratch: consumed synchronously by systems.js within the same frame. */
     _fadeMap.clear();
     for (const entry of pool) {
       if (entry.bodyId) _fadeMap.set(entry.bodyId, entry.pFadeIn.value);
@@ -547,14 +535,12 @@ export async function createPlanetDetail(renderer) {
     cachedPlanetIds = null;
     paramsCache = null;
     activationQueue.length = 0;
-    /* Force re-activation so pool entries pick up fresh params after rebake */
     for (const entry of pool) {
       if (entry.bodyId) deactivate(entry);
     }
     activeIds.clear();
   }
 
-  /* Invalidate just one body — deactivate its pool entry so it re-activates with fresh params */
   function invalidateBody(bodyId) {
     if (paramsCache) paramsCache.delete(bodyId);
     for (const entry of pool) {
@@ -564,12 +550,40 @@ export async function createPlanetDetail(renderer) {
     cachedPlanetIds = null;
   }
 
+  function shapeHitbox(geometry, radius) {
+    const { position, normal } = geometry.attributes;
+    for (let i = 0; i < normal.count; i++) {
+      _normal.fromBufferAttribute(normal, i);
+      _normal.multiplyScalar(MARKER_RADIUS * radius(_normal.x, _normal.y, _normal.z));
+      position.setXYZ(i, _normal.x, _normal.y, _normal.z);
+    }
+    geometry.computeBoundingSphere();
+  }
+
+  function setSurface(entry, params) {
+    entry.mesh.geometry = surfaceGeometry(params);
+    setTerrainUniforms(params, entry.pSeed, entry.pLand, entry.pRange, entry.pGround, entry.pClimate, entry.pRiverMap);
+    shapeHitbox(entry.hitbox.geometry, params.mode === BARREN_MODE ? bodyRadius(params) : () => 1);
+  }
+
+  /* Doesn't restart the fade */
+  function refreshTerrain(bodyId) {
+    const entry = pool.find(e => e.bodyId === bodyId);
+    if (!entry) return;
+    entry.pSeed.value = entry.params.seed;
+    setSurface(entry, entry.params);
+  }
+
+  const showsMap = map => pool.some(e => e.bodyId && e.pRiverMap.value === map);
+
   function dispose() {
     surfaceGeo.dispose();
+    tallGeo.dispose();
+    craterGeo.dispose();
     atmoGeo.dispose();
+    atmoMat.dispose();
+    for (const mat of surfaceMats.values()) mat.dispose();
     for (const entry of pool) {
-      entry.mat.dispose();
-      entry.atmoMat.dispose();
       entry.glowMat.dispose();
       entry.glowMesh.geometry.dispose();
       entry.hitbox.geometry.dispose();
@@ -577,5 +591,5 @@ export async function createPlanetDetail(renderer) {
     }
   }
 
-  return { update, container, dispose, setParamsCache, invalidateCaches, invalidateBody };
+  return { update, container, dispose, setParamsCache, invalidateCaches, invalidateBody, refreshTerrain, showsMap };
 }

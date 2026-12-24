@@ -1,6 +1,3 @@
-/* Station Foundry flatten pass: resolve inheritance → expand symmetry → place children on parent surfaces → auto-strut floaters,
-   emitting one merged BufferGeometry per spin group in the lab's aInfoA/aInfoB packing. Throws only on an invalid tree. */
-
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { resolve, childrenOf, validate, clampParams, createRng, ROLE_PART, VALID_STYLES } from './station-tree.js';
@@ -10,7 +7,7 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const STRUT_EPS = 0.04;
 const MAX_SPIN_GROUPS = 8;
 const TRI_BUDGET = 7000;
-/* Far-LOD limits as fractions of the design radius, which spans about 31 px at the detail handoff. */
+/* Far-LOD limits: fractions of the design radius, about 31 px at the detail handoff */
 const LOD_DROP_ROLES = new Set(['dock', 'blinker', 'sensor']);
 const LOD_MIN_SIZE = 0.06;
 const LOD_MIN_THICK = 0.04;
@@ -32,7 +29,7 @@ function sweepSections(p, panel) {
     if (panel) {
       across.set(1, 0, 0);
     } else {
-      // Transport the section frame to avoid twists around vertical bends.
+      // Parallel transport avoids twists around vertical bends
       if (Math.abs(across.dot(tangent)) > 0.999) {
         across.set(0, 0, 1);
         if (Math.abs(tangent.z) > 0.9) across.set(1, 0, 0);
@@ -55,7 +52,6 @@ function sweepGeometry(p, panel) {
   const rings = sweepSections(p, panel);
   const sides = rings[0].length, last = rings.length - 1;
   const pos = [], uv = [], index = [];
-  // Split rectangular corners and caps so lighting stays flat across a thin sheet.
   function vertex(i, j) {
     pos.push(...rings[i][j % sides].toArray());
     uv.push(j / sides, i / last);
@@ -86,7 +82,7 @@ function sweepGeometry(p, panel) {
   return geom;
 }
 
-// Preserve the smooth tube normals across the wrap while giving the closing strip a second U.
+// Gives the closing strip its U = 1 column while keeping normals smooth across the wrap
 function splitTubeSeam(geom, sides, rows) {
   const idx = geom.index.array;
   const start = geom.attributes.position.count;
@@ -111,10 +107,10 @@ function splitTubeSeam(geom, sides, rows) {
 
 export const METRIC_PLATE = 0.61;
 const plates = (len) => Math.max(1, Math.round(len / METRIC_PLATE));
-// Anchors c in [-D/2, D/2] at the face edge and stretches D to whole plates.
+// c is in [-D/2, D/2]; stretches D to whole plates
 const snapPlates = (c, D) => (c + D / 2) * plates(D) * METRIC_PLATE / Math.max(D, 1e-6);
 
-// Non-indexed so each band snaps to whole plates and seams land on its facet and bevel lines.
+// Non-indexed so each band snaps to whole plates
 function mapLathe(geom, p) {
   const faces = geom.index ? geom.toNonIndexed() : geom;
   const { uv } = faces.attributes;
@@ -125,7 +121,7 @@ function mapLathe(geom, p) {
     const a = prof[i], b = prof[i + 1];
     start.push(start[i] + plates(Math.hypot((b.r - a.r) * apothem, b.y - a.y)) * METRIC_PLATE);
     const wa = chord * a.r, wb = chord * b.r;
-    // Tapered bands keep one plate per facet: affine UVs kink interior seams across the quad diagonal.
+    // One plate per facet on tapered bands: affine UVs kink interior seams across the quad diagonal
     cols.push(Math.min(wa, wb) < 0.85 * Math.max(wa, wb) ? 1 : plates((wa + wb) / 2));
   }
   for (let t = 0; t < uv.count; t += 3) {
@@ -137,7 +133,7 @@ function mapLathe(geom, p) {
   return faces;
 }
 
-// Smoothed vertex normals can disagree on an axis within one triangle, so meshes pick it per face.
+// Axis picked per face, since smoothed vertex normals can disagree within one triangle
 function mapMesh(geom) {
   const { position, uv } = geom.attributes;
   const tri = new THREE.Triangle(), n = new THREE.Vector3();
@@ -184,7 +180,7 @@ function mapSurface(geom, primitive, p) {
   return geom;
 }
 
-// Ramer-Douglas-Peucker over profile or path rows; coords maps a row to the numbers compared.
+// Ramer–Douglas–Peucker
 function simplifyRows(rows, tol, coords) {
   if (!Array.isArray(rows) || rows.length <= 2) return rows;
   const pts = rows.map(coords);
@@ -212,7 +208,6 @@ function segmentDistance(p, a, b) {
   return Math.sqrt(d);
 }
 
-// Round sections lose about two thirds of their sides; hex and other low counts stay as authored.
 function lodParams(primitive, raw, R) {
   const out = { ...raw };
   const tol = raw.lod === true ? 0 : LOD_TOLERANCE * R;
@@ -232,7 +227,7 @@ function lodParams(primitive, raw, R) {
     out.seg = cut(raw.seg, 20, 6);
     out.tubeSeg = Math.max(3, Math.round(fin(raw.tubeSeg, 10) * 0.4));
   } else if (primitive === 'tube' || primitive === 'panel') {
-    // Panel outlines carry the silhouette and cost little as sheets, so they keep finer detail.
+    // Panel outlines carry the silhouette and cost little as sheets
     const pathTol = primitive === 'panel' ? tol / 3 : tol;
     out.path = simplifyRows(raw.path, pathTol, (row) => (Array.isArray(row) ? row.slice(0, 4).map((x) => fin(x, 0)) : [0, 0, 0, 0]));
     if (primitive === 'tube') out.seg = Math.max(3, Math.ceil(fin(raw.seg, 6) / 2));
@@ -241,14 +236,13 @@ function lodParams(primitive, raw, R) {
   return out;
 }
 
-// Thin parts shimmer below a pixel, so the far LOD drops them by their narrowest readable span.
 function lodThickness(primitive, p, extent) {
   if (primitive === 'tube') return 2 * Math.max(...p.path.map((row) => row[3]));
   if (primitive === 'cyl' && p.open) return p.h;
   return extent[1];
 }
 
-// Cyl/cone run along +Y and torus lies in XY, matching surfaceAt so a child lands where its anchor says.
+// Axes match surfaceAt: cyl and cone run along +Y, torus lies in XY
 function buildGeometry(primitive, rawParams) {
   const p = clampParams(primitive, rawParams);
   switch (primitive) {
@@ -295,7 +289,7 @@ function buildGeometry(primitive, rawParams) {
   }
 }
 
-/* Returns { point, normal } at (along, t, angle) in the primitive's local frame, so anchors read off any hull. */
+/* Primitive-local point and normal; axes match buildGeometry */
 function surfaceAt(primitive, rawParams, along, t, angle) {
   const p = clampParams(primitive, rawParams);
   const c = Math.cos(angle), s = Math.sin(angle);
@@ -343,7 +337,6 @@ function boxSurface(p, along, t, c, s) {
   return { point: [pt.x, pt.y, pt.z], normal: [n.x, n.y, n.z] };
 }
 
-/* Truncated cone: r0 at the −Y cap, r1 at +Y. The normal tilts with the meridian slope so parts embed flush on a taper. */
 function coneSurface(r0, r1, h, t, c, s) {
   const y = (t - 0.5) * h;
   const r = lerp(r0, r1, t);
@@ -369,7 +362,6 @@ function norm3(v) {
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
-/* Local matrix of a node relative to its parent, plus a strut spec when a floating child needs a connector. */
 function anchorMatrix(node, parentNode) {
   const m = new THREE.Matrix4();
   const a = node.anchor;
@@ -380,7 +372,7 @@ function anchorMatrix(node, parentNode) {
       const d = new THREE.Vector3(...a.dir.map((v) => fin(v, 0)));
       if (d.lengthSq() > 1e-9) q.setFromUnitVectors(Y_AXIS, d.normalize());
     } else if (a?.rot) q.setFromEuler(new THREE.Euler(fin(a.rot[0], 0), fin(a.rot[1], 0), fin(a.rot[2], 0)));
-    /* roll = azimuth about the parent's up axis, applied before dir, so free-anchored signage can fan out. */
+    /* Free anchors roll about the parent's up axis, after dir */
     const rollFree = fin(a?.roll, 0);
     if (rollFree) q.premultiply(new THREE.Quaternion().setFromAxisAngle(Y_AXIS, rollFree));
     m.compose(new THREE.Vector3(...pos), q, new THREE.Vector3(1, 1, 1));
@@ -392,10 +384,8 @@ function anchorMatrix(node, parentNode) {
   if (a.type === 'stack') {
     const half = axisHalfLength(parentNode, along);
     point = axisVec(along, (t - 0.5) * 2 * half);
-    /* Outward cap normal flips with the end: −axis near t=0, +axis past the midpoint. */
     normal = axisVec(along, t < 0.5 ? -1 : 1);
   } else {
-    /* 'ring' falls through to plain 'surface' placement; there is no ring-distribution anchor. */
     const sa = surfaceAt(parentNode.primitive, parentNode.params, along, t, angle);
     point = sa.point; normal = sa.normal;
   }
@@ -423,8 +413,6 @@ function axisVec(along, v) {
 }
 function strutRadius(len) { return clampJS(len * 0.06, 0.03, 0.14); }
 
-/* Symmetry op in the parent frame: radialN fans about an axis, mirror reflects.
-   Expanded at flatten, so editing the master edits every copy. */
 function symMatrix(sym, i) {
   const m = new THREE.Matrix4();
   if (!sym || i === 0) return m;
@@ -439,8 +427,7 @@ function symCount(sym) {
   return Math.max(1, Math.min(64, sym.count || 1));
 }
 
-/* Per-vertex wear channels as in the lab's addPart: edge = local-bbox rim/corner proximity, cavity = down-facing plus small-part bias.
-   Runs before the transform. */
+/* Edge is proximity to the local bounding box's rims, so this runs before the transform */
 function localEdge(geom) {
   const pos = geom.getAttribute('position');
   const n = pos.count;
@@ -463,7 +450,6 @@ function localEdge(geom) {
   return { edge, smallBias, partSize };
 }
 
-/* Null keeps the default bounding-box wear. */
 function authoredEdge(node, geom) {
   const scale = node.params.wear ?? 1;
   const { idx, edge } = node.primitive === 'mesh' ? clampParams('mesh', node.params) : {};
@@ -474,7 +460,7 @@ function authoredEdge(node, geom) {
   return data;
 }
 
-/* A mirrored transform reverses winding; applyMatrix4 keeps normals outward. Runs last so every attribute swaps together. */
+/* A mirrored transform reverses winding. Runs last so every attribute swaps together. */
 function flipWinding(geom) {
   if (geom.index) {
     const idx = geom.index.array;
@@ -512,7 +498,7 @@ function emitGeometry(geom, localMatrix, partId, meta, style, partSizeOverride, 
   bucket.geoms.push(geom);
 }
 
-// Negative meta flags blinker modes: (-2, -1] chases by station-space azimuth (even inside a hinge), -3 alternates colors.
+// Codes read by hullEmissive in station-material.js: (-2, -1] chases by station azimuth, -3 alternates colors
 function blinkerMeta(node, resolved, world) {
   if (node.role !== 'blinker') return null;
   if (resolved.alternate) return -3;
@@ -521,7 +507,7 @@ function blinkerMeta(node, resolved, world) {
   return -1 - (phase + 1) % 1;
 }
 
-/* Panel parts share one draw and are posed on the CPU. */
+/* Panel parts share one draw and are posed on the CPU */
 export const isPanelPart = (group) => !!group.spin.track?.startsWith('panel');
 
 function newBucket(spin, worldMatrix) {
@@ -596,7 +582,7 @@ export function flatten(tree, opts = {}) {
   return lod ? { groups, warnings, dropped: [...dropped] } : { groups, warnings };
 }
 
-// Emissive parts stay however small, since their glow reads at any size.
+// Engines stay however small: their glow reads at any size
 function lodDrops(node, p, geom, R) {
   if (node.params.lod != null) return node.params.lod === false;
   if (LOD_DROP_ROLES.has(node.role)) return true;
@@ -617,7 +603,6 @@ export function flattenRadius(groups) {
   return Math.max(Math.sqrt(maxSq), 0.5);
 }
 
-/* Connector cylinder from the parent surface point to a floating child's origin. */
 function emitStrut(strut, parentWorld, sym, i, bucket, meta, style, slotId) {
   const from = new THREE.Vector3(...strut.from);
   const to = new THREE.Vector3(...strut.to);

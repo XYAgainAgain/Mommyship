@@ -1,7 +1,6 @@
-/* Lightning schedule with no three import, so node can test the flash gate. Times are s on the sky's
-   clock; distances are m, with `xFrac` resolved against the view's half width at render time. */
+/* No three import, so node can test the flash gate. Times in s, distances in m, `xFrac` in view half widths. */
 
-// WCAG 2.3.1: at most three flashes in any second. Every brightening counts, return strokes included.
+// WCAG 2.3.1: at most three flashes in any second, return strokes included
 export const ONSET_GAP_S = 1.2;
 export const WINDOW_S = 1;
 export const MAX_RISES = 3;
@@ -9,21 +8,20 @@ const ATTACK_S = 0.03;
 const STROKE_S = 0.07;
 const DIP_S = 2 / 60;
 const LEADER_S = 0.03;
-// A stroke, its dip, and the next attack never overlap, so each return reads as one rise
+// Pulses never overlap, so each return reads as one rise
 const PULSE_GAP_S = STROKE_S + DIP_S + ATTACK_S + 0.02;
 const FADE_S = 0.12;
-// Under the limit a strike joins only near its onset, so nothing pops in half spent
+// Under the limit, a strike joins only this near its onset
 const LATE_S = 0.15;
 const MAX_SPAN_S = 1.8;
 export const MAX_SEGMENTS = 64;
 const MAIN_POINTS = 22;
 const BOLT_SALT = 0x5bd1e995;
-// r along the kit's lightningColor palette: bolts take its first four stops, flashes and crawlers all five,
-// each spread toward its neighbors
+// 0–1 along the kit's lightningColor palette, which has five stops
 const tintOf = (h, stops) => Math.min(Math.max(Math.floor(h(777) * stops) + (h(778) - 0.5) * 0.8, 0), stops - 1) / 4;
 const SHAPE_SALT = 0x27d4eb2f;
 
-/* Port of KELPII's thunder.ts hash: uniform in (0, 1) */
+/* Uniform in (0, 1) */
 export function hash(seed, index, lane) {
   const lo = ((index % 4294967296) + 4294967296) % 4294967296 | 0, hi = Math.floor(index / 4294967296) | 0;
   let x = seed ^ Math.imul(lo, 0x9e3779b1) ^ Math.imul(hi, 0xc2b2ae35) ^ Math.imul(lane, 0x85ebca77);
@@ -48,8 +46,7 @@ function channel(from, to, n, wander, h, lane, out) {
   }
 }
 
-/* Segments (x0, y0, x1, y1, weight, reveal 0–1 from the top) in m relative to the strike's x, after
-   KELPII's boltOf: a wandering main channel to the foot (sea or a target) with 3–6 forks dying out. */
+/* Segments (x0, y0, x1, y1, weight, reveal 0–1 from the top), in m with x off the strike's */
 function boltOf(top, h, footY = 0) {
   const sea = [(h(42) - 0.5) * (top - footY) * 0.6, footY];
   const main = [];
@@ -74,8 +71,7 @@ function boltOf(top, h, footY = 0) {
   return segs;
 }
 
-/* Spider lightning along the cloud base: a long horizontal channel with short forks. y is absolute m,
-   and reveal is the share of the crawl, so the channel grows from its start. */
+/* Spider lightning; segments as boltOf's, with reveal the share of the crawl */
 function crawlOf(len, dir, base, h) {
   const segs = [];
   const pts = [];
@@ -104,7 +100,7 @@ function crawlOf(len, dir, base, h) {
   return segs;
 }
 
-/* Pulse times (s after onset), ascending and at least PULSE_GAP_S apart, with their energies */
+/* `times` in s after onset, ascending */
 function pulsesOf(n, from, to, h, lane) {
   const times = [0], energy = [1];
   for (let k = 1; k < n; k++) {
@@ -116,8 +112,7 @@ function pulsesOf(n, from, to, h, lane) {
   return { times, energy };
 }
 
-/* Bolt j: slot P s long, onset in its first 0.3 P, alive at least 1.5 × `spacing` (s to the next kept slot, else P),
-   so the next bolt lands before this one fades. `target` (world m) ends it mid-air. */
+/* Outlives `spacing` (s to the next kept slot) up to 1.4 s, so bolts overlap; `target` (world m) ends it mid-air */
 export function boltStrike(seed, j, { boltRate, intensity, spacing }, target = null) {
   const P = 60 / Math.max(boltRate, 1);
   const h = (lane) => hash(seed ^ BOLT_SALT, j, lane);
@@ -148,7 +143,7 @@ export function boltStrike(seed, j, { boltRate, intensity, spacing }, target = n
   };
 }
 
-/* Flash slot k: an in-cloud flash, a crawler along the cloud base, or nothing; null when it holds none */
+/* An in-cloud flash or a crawler; null when slot k is empty */
 export function flashStrike(seed, k, { rate, intensity, crawlOdds }) {
   const Q = 60 / Math.max(rate, 0.1);
   const h = (lane) => hash(seed, k, lane);
@@ -158,7 +153,7 @@ export function flashStrike(seed, k, { rate, intensity, crawlOdds }) {
   if (h(2) < crawlOdds) {
     const crawlS = 0.22 + 0.25 * h(13);
     const life = crawlS + 0.3 + 0.3 * h(6);
-    // Returns wait for the crawl to finish, so the growing channel stays a single rise
+    // Returns wait for the crawl to finish, so it stays a single rise
     const { times, energy } = pulsesOf(1 + (h(5) < 0.5 ? 1 : 0), crawlS + 0.03, life - 0.12, h, 30);
     const dir = h(7) < 0.5 ? -1 : 1;
     const len = 1400 + 3400 * h(12);
@@ -209,8 +204,7 @@ export function flashStrike(seed, k, { rate, intensity, crawlOdds }) {
 
 export const strikeSpan = (s) => Math.max(s.life, s.pulses[s.pulses.length - 1] + DIP_S + Math.max(s.decay, s.kind === 'crawl' ? s.crawlS + 0.1 : 0));
 
-/* Sum of the admitted pulses, each rising over its attack and easing out over the strike's decay. A return
-   starts after its channel dip, and a crawler's first pulse rises for the whole crawl, so each is one rise. */
+/* A crawler's first pulse rises for the whole crawl, so it counts as one rise */
 export function broadAt(s, a, admitted) {
   let sum = 0;
   for (let k = 0; k < s.pulses.length; k++) {
@@ -224,7 +218,6 @@ export function broadAt(s, a, admitted) {
   return sum;
 }
 
-/* 0–1: a steady glow for the channel's life, and at each admitted return a short dip, then a spike */
 export function channelAt(s, a, admitted) {
   if (s.kind === 'cloud' || a < 0 || a >= s.life) return 0;
   if (s.kind === 'crawl' && a < s.crawlS) return 0.7;
@@ -238,10 +231,8 @@ export function channelAt(s, a, admitted) {
   return k;
 }
 
-/* 0–1 of the channel drawn: the stepped leader for a bolt, the crawl for a spider */
 export const revealAt = (s, a) => Math.min(1, Math.max(0, a / (s.kind === 'crawl' ? s.crawlS : LEADER_S)));
 
-/* Admits or refuses each brightening once, in time order; refused strikes stay dark */
 export class FlashGate {
   constructor() {
     this.rises = [];
@@ -267,19 +258,19 @@ export class FlashGate {
     return true;
   }
 
-  /* Counts the window as full, for a switch from unlimited light that stamped nothing */
+  /* For a switch from unlimited light, which stamps nothing */
   fill(t) {
     this.rises = Array(MAX_RISES).fill(t);
     this.lastOnset = t;
   }
 
-  /* Stamps past t count as just made, so a backward clock jump neither silences nor frees the gate */
+  /* So a backward clock jump neither silences nor frees the gate */
   rewind(t) {
     this.rises = this.rises.map((r) => Math.min(r, t));
     this.lastOnset = Math.min(this.lastOnset, t);
   }
 
-  /* Moves the stamps onto a new sky's clock, keeping their ages, so a rebuilt sky inherits the flash window */
+  /* Moves the stamps onto a new sky's clock, keeping their ages */
   rebase(t) {
     if (this.lastStep === null) return;
     const d = t - this.lastStep;
@@ -288,14 +279,12 @@ export class FlashGate {
   }
 }
 
-/* Shared by every sky on the page, so rebuilding one (a quality change) never resets the flash limit */
+/* Shared by every sky on the page, so a rebuild never resets the flash limit */
 const pageGate = new FlashGate();
 
-/* Plays the seeded schedule into fixed pools: `channels` (bolts, crawlers) and `lights` (in-cloud flashes).
-   `limited` runs every brightening through the WCAG gate: on for lore pages, off for the exempt dive. */
+/* `limited` runs every brightening through the WCAG gate: on for lore pages, off for the exempt dive */
 export function createStormClock(seed, { limited = true, channels = 5, lights = 6, gate = pageGate } = {}) {
-  // `keep` (0–1) thins the flash slots by hash, so a changing share never renumbers them. `boltPhase(t)`, when
-  // set, counts bolts landed by t s: slot j is kept when it crosses a whole count, and `boltKey` names the curve.
+  // `keep` is the share of flash slots kept; bolt slots stay where `boltPhase(t)` crosses a whole count, and `boltKey` names the curve
   const opts = { rate: 900, boltRate: 150, intensity: 0.9, crawlOdds: 0.12, keep: 1, boltPhase: null, boltKey: '' };
   let enabled = true;
   const chan = Array(channels).fill(null);
@@ -324,7 +313,7 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
     glow.fill(null);
   };
 
-  /* A slot whose strike has ended, else the oldest one that `may` evict; -1 when none */
+  /* An ended slot, else the oldest that `may` evict, else −1 */
   function slotFor(pool, t, may) {
     let best = -1;
     for (let i = 0; i < pool.length; i++) {
@@ -343,7 +332,6 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
       if (i < 0) i = slotFor(chan, t, () => true);
     } else if (s.kind === 'crawl') {
       i = slotFor(chan, t, (e) => e.s.kind === 'crawl');
-      // No room among the channels: it lights the cloud instead
       if (i < 0) {
         pool = glow;
         i = slotFor(glow, t, () => true);
@@ -362,7 +350,7 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
     if (!s || t < s.onset || t >= s.onset + strikeSpan(s) || judged.has(s.id)) return;
     judged.set(s.id, s.onset);
     if (limited && t - s.onset > LATE_S) return;
-    // Retargeted when admitted, so the cache keeps the plain bolt for a replay
+    // Retargeted here, so the cache keeps the plain bolt for a replay
     const target = s.kind === 'bolt' && !s.target && aim ? aim(s, t) : null;
     admit(target ? { ...boltStrike(seed, s.slot, { ...opts, spacing: s.spacing }, target), id: s.id, onset: s.onset } : s, t);
   }
@@ -372,7 +360,7 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
     const { s } = e;
     const a = t - s.onset;
     if (a < 0 || a >= strikeSpan(s)) return null;
-    // A stroke whose time passed between frames stays dark; at most one brightening a frame
+    // A stroke missed between frames stays dark; at most one brightening a frame
     while (e.next < s.pulses.length && a >= s.pulses[e.next] + DIP_S + STROKE_S) e.next++;
     if (e.next < s.pulses.length && a >= s.pulses[e.next]) {
       e.admitted[e.next] = !limited || gate.rise(t);
@@ -397,23 +385,22 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
     get limited() { return limited; },
     set limited(on) {
       if (on && !limited) {
-        // Unlimited light stamped nothing, so the window starts full and lit strikes go dark
         gate.fill(lastT ?? 0);
         clearPools();
       }
       limited = on;
     },
-    /* `fn(strike, t)` returns a world point (m) for a scheduled bolt to end on, or null for the sea */
+    /* `fn(strike, t)` returns a world point (m) for a bolt to end on, or null for the sea */
     aimAt(fn) {
       aim = fn;
     },
-    /* An extra strike at t, through the gate when limited; a ground strike may end on `target` (world m) */
+    /* Gated when limited; `target` in world m */
     force(t, ground = true, target = null) {
       const n = ++forceN;
       const s = ground
         ? boltStrike(seed, 1e7 + n, { ...opts, boltRate: Math.min(opts.boltRate, 120) || 120, intensity: 1 }, target)
         : flashStrike(seed, 1e7 + n, { ...opts, intensity: 1, crawlOdds: 0 });
-      // A string id, since scheduled slot ids run negative early in the clock
+      // A string id, since scheduled ids run negative early in the clock
       if (s) forced.push({ ...s, id: `x${n}`, onset: t });
     },
     reseed(next) {
@@ -425,7 +412,7 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
     },
     step(t) {
       if (lastT === null) gate.rebase(t);
-      // A backward jump plays the schedule again; a lit strike replayed from an earlier age would rise again uncounted
+      // A lit strike replayed from an earlier age rises again uncounted, so the pools clear
       else if (t < lastT) {
         gate.rewind(t);
         judged.clear();
@@ -434,7 +421,7 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
       lastT = t;
       gate.lastStep = t;
       const key = `${opts.rate}|${opts.boltRate}|${opts.intensity}|${opts.crawlOdds}`;
-      // Slot ids restart when a rate changes, so earlier verdicts are void; the other options only reshape strikes
+      // A rate change renumbers the slots, which voids earlier verdicts
       if (key !== optKey) {
         if (key.split('|', 2).join() !== optKey.split('|', 2).join()) judged.clear();
         optKey = key;
@@ -467,7 +454,7 @@ export function createStormClock(seed, { limited = true, channels = 5, lights = 
           cands.push(s);
         }
       }
-      // Under the limit a bolt about to land outranks the flashes, so lore pages see bolts
+      // Under the limit, an imminent bolt outranks the flashes
       if (opts.rate > 0 && !(limited && boltNear)) {
         const Q = 60 / Math.max(opts.rate, 0.1);
         const k0 = Math.floor((t - MAX_SPAN_S) / Q) - 1, spanK = Math.floor(t / Q) - k0;

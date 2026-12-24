@@ -4,7 +4,7 @@ import { colordodgeNebula } from './colordodge.tsl.js';
 export const uTime = uniform( float( 0 ) );
 const vWorldDir = varyingProperty( 'vec3', 'vWorldDir' );
 
-/* Uniforms not literals so they stay tunable & Naga-safe. */
+/* Uniforms, never literals, for Naga */
 const u = {
   res1: uniform( float( 1.75 ) ), res2: uniform( float( 1.45 ) ), resMix: uniform( float( 1.0 ) ),
   warp: uniform( float( 0.3 ) ), octaves: uniform( float( 4.25 ) ), contrast: uniform( float( 4.2 ) ),
@@ -27,6 +27,3 @@ export const main = /*@__PURE__*/ Fn( () => {
 	return vec4( nebula( p ), 1.0 );
 
 } );
-
-// Wire to NodeMaterial:
-//   material.colorNode = main();

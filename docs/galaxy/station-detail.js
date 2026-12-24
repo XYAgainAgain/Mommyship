@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { lights } from 'three/tsl';
 import { createRng, hashString } from './rng.js';
 import { parseMK } from './star-params.js';
+import { reveal, BODY_REVEAL } from './map-filter.js';
 import { deserialize, resolve, SCHEMA_VERSION } from './foundry/station-tree.js';
 import { flatten, isPanelPart } from './foundry/station-flatten.js';
 import * as cholyokeHooks from './foundry/designs/cholyoke-station.hooks.js';
@@ -18,18 +19,17 @@ import { createBeamGeometry, createBeamMesh, setBeamTime, disposeBeamMaterial } 
 const MARKER_RADIUS = 2.5;
 const POOL_SIZE = 4;
 
-/* Apparent-size bands (visualRadius/dist, radians) matching planet-detail hysteresis. */
+/* Mirrors planet-detail.js */
 export const SIZE_FULL = 0.0267;
 export const SIZE_ACTIVATE = 0.0222;
 export const SIZE_RELEASE = 0.0178;
-/* Marker radius in drawing-buffer px where the far LOD dithers in over the sphere marker. */
+/* Marker radius in drawing-buffer px */
 export const LOD_PX_HIDE = 2.5;
 export const LOD_PX_FULL = 3.5;
 
-/* Model bounding radius sits just above the sphere marker so slender spines read clearly at system zoom. */
 const STATION_SCALE_MUL = 1.15;
 const DEFAULT_ROLL_SPEED = 0.05;
-/* Local neighborhood cap prevents distant supergiants across the galaxy from outranking nearby suns. */
+/* Keeps distant supergiants from outranking nearby suns */
 const SUN_MAX_RANGE_SQ = 120 * 120;
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -68,7 +68,7 @@ function stationGroupScale(markerR, body, design) {
   return markerR * STATION_SCALE_MUL * Math.max(body.visual?.stationScale ?? 1, 0.01) / design.boundingRadius;
 }
 
-/* Holds the far LOD's petals, spinners, and panels in the detail model's pose. Petals start aimed up the spine. */
+/* Poses the far LOD's moving parts like the detail model's; null when nothing moves */
 function createLodRig(designId, groups) {
   if (!groups.length) return null;
   const hooks = designHooks.get(designId);
@@ -97,11 +97,11 @@ function spunMatrix(out, g, time) {
   return out.fromArray(g.matrix).multiply(_spinMat.makeRotationAxis(AXIS_V[g.spin.axis] || AXIS_V.y, g.spin.speed * time));
 }
 
-/* A part's matrix in the first group's frame, or null when it never moves. The caller must not keep it. */
+/* In the first group's frame, or null when the part never moves. The caller must not keep it. */
 function rigMatrix(rig, g) {
   const spinner = rig?.spinners.get(g);
   if (spinner) {
-    // The LOD instance carries the first group's spin, which the detail model's other groups don't inherit.
+    // Undoes the first group's spin, which the LOD instance carries
     spunMatrix(spinner, rig.base, rig.time).invert();
     return spinner.multiply(spunMatrix(_rigMat, g, rig.time));
   }
@@ -133,7 +133,6 @@ function computeDesignRadius(groups) {
 export async function createStationDetail(renderer, initialBodies = null, onAsyncReady = null) {
   const container = new THREE.Group();
 
-  /* Star-tinted key, cool counter-fill for dark-side relief, and an ambient floor. */
   const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.0);
   keyLight.position.set(60, 25, 80);
   const fillLight = new THREE.DirectionalLight(0x8fa2cc, 0.45);
@@ -146,7 +145,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
   lodUniforms.uFill.value.set(fillLight.color.r, fillLight.color.g, fillLight.color.b).multiplyScalar(fillLight.intensity);
   lodUniforms.uKeyGain.value = keyLight.intensity;
 
-  /* Minimal flattened box shares the exact 5-buffer layout so warmUpShaders compiles the real PSO. */
+  /* flatten() gives the real buffer layout, so warmUpShaders compiles the real pipeline */
   const warmFlatten = flatten({
     schemaVersion: SCHEMA_VERSION,
     nodes: { root: { primitive: 'box', role: 'hull', parentId: null, params: { w: 0.1, h: 0.1, d: 0.1 } } },
@@ -279,7 +278,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     return promise;
   }
 
-  /* Preload designs referenced at boot so initial views and screenshot booth never wait on a late fetch. */
+  /* First views and the screenshot booth can't wait on a late fetch */
   if (initialBodies) {
     const ids = new Set();
     for (const body of Object.values(initialBodies)) {
@@ -299,7 +298,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
   const _candidates = [];
   const _desired = new Set();
   const _cinemaSystem = new Set();
-  /* Marker fade per body (the larger of the LOD and detail fades); detail fade alone drives marker scale 0. */
+  /* The larger of a body's LOD and detail fades */
   const _fadeMap = new Map();
   const _detailFadeMap = new Map();
 
@@ -347,7 +346,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     }
   }
 
-  /* Per-body spine frame shared by the detail pool and the far LOD, so both tiers hold the same pose. */
+  /* Shared by the detail pool and the far LOD, so both hold the same pose */
   function bodyFrame(bodyId, body, design) {
     let frame = bodyFrames.get(bodyId);
     if (frame && frame.designId === design.id) return frame;
@@ -370,7 +369,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     return frame;
   }
 
-  /* stationFacing turns the design's +Z face toward that body, and its sway hook moves it from there. */
+  /* stationFacing turns the design's +Z face toward that body */
   function stationBaseQuat(out, body, wp, bodyWorldPos, fallbackAxis, rollSpeed, rotationTime) {
     const facingWp = body.visual?.stationFacing ? bodyWorldPos.get(body.visual.stationFacing) : null;
     if (facingWp) {
@@ -549,7 +548,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     return design.lodMesh;
   }
 
-  /* Hooks ease on sim time; -1 snaps the pose on a fresh activation or when the clock is reset. */
+  /* Hooks ease on sim time; −1 snaps the pose */
   const trackStep = (last, now) => (last === null || now < last ? -1 : now - last);
 
   function applySunTracking(entry, sunDirWorld, rotationTime) {
@@ -559,7 +558,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     hooks?.trackSun?.(entry.group, sunDirWorld, entry.meshes[0], dt);
     const { panels } = entry.design;
     if (!panels || !hooks?.posePanel) return;
-    // Two stations with one design share this geometry, so the last one updated sets both poses.
+    // Stations with one design share this geometry, so the last one updated poses them all
     hooks.aimPanels(entry.aim, entry.group.quaternion, sunDirWorld, dt);
     poseParts(panels.geometry, panels.posed, (g) => hooks.posePanel(_panelMat, g, entry.aim, rotationTime));
   }
@@ -683,7 +682,6 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     );
   }
 
-  /* Every designed station gets a far-LOD instance between the pixel floor and full detail. */
   function updateLods(bodies, bodyWorldPos, bodyMeta, rotationTime, pxPerRad) {
     for (const design of designCache.values()) if (design.lodMesh) design.lodMesh.count = 0;
     for (let i = 0; i < cachedDesignedIds.length; i++) {
@@ -700,7 +698,8 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       }
       const markerFade = Math.max(lodFade, detailFade);
       if (markerFade > 0) _fadeMap.set(id, markerFade);
-      if (lodFade <= detailFade) continue;
+      const size = reveal(id, appSize ?? 0, BODY_REVEAL);
+      if (lodFade <= detailFade || size <= 0) continue;
 
       const mesh = ensureLodMesh(design, cachedDesignedCounts.get(design.id) ?? 1);
       const wp = bodyWorldPos.get(id);
@@ -713,7 +712,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
         pivot(frame.pivotNode, _lodQuat, _lodSun, -1);
         _lodQuat.copy(frame.pivotNode.quaternion);
       }
-      _lodMat.compose(_lodPos.set(wp.x, wp.y, wp.z), _lodQuat, _lodScale.setScalar(scale));
+      _lodMat.compose(_lodPos.set(wp.x, wp.y, wp.z), _lodQuat, _lodScale.setScalar(scale * size));
       const b0 = design.buckets[0];
       _lodLocal.copy(b0.quat);
       if (b0.spin.speed !== 0) _lodLocal.multiply(_spinQuat.setFromAxisAngle(AXIS_V[b0.spin.axis] || AXIS_V.y, b0.spin.speed * rotationTime));
@@ -733,7 +732,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
     }
   }
 
-  /* The rig follows a design's first LOD instance this frame; other instances of that design share its pose. */
+  /* Follows the design's first LOD instance; the others share its pose */
   function trackLodRig(design, mesh, rotationTime) {
     const rig = design.lodRig;
     const dt = trackStep(rig.trackTime, rotationTime);
@@ -746,7 +745,7 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       designHooks.get(design.id).trackSun(rig.group, _lodSun, rig.hull, dt);
     }
     if (rig.panels.size > 0) {
-      // _lodQuat includes the first group's pose; the panels aim in the station's frame.
+      // _lodQuat includes the first group's pose; the panels aim in the station's frame
       _panelQuat.copy(_lodLocal).invert().premultiply(_lodQuat);
       rig.hooks.aimPanels(rig.aim, _panelQuat, _lodSun, dt);
     }
@@ -795,7 +794,6 @@ export async function createStationDetail(renderer, initialBodies = null, onAsyn
       && !failedDesigns.has(bodies[trackedId].visual.stationDesignId));
     const cinemaSystem = (cinemaMode && trackedId) ? gatherCinemaSystem(trackedId, bodies) : null;
 
-    /* The pool idles with no designed station active or near activation; the far LOD still runs. */
     if (_candidates.length > 0 || activeIds.size > 0 || trackedHasDesign || (cinemaSystem && cinemaSystem.size > 0)) {
       updatePool(trackedId, bodyWorldPos, bodies, rotationTime, bodyMeta, cinemaSystem, trackedHasDesign);
     }

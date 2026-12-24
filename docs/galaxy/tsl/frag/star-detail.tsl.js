@@ -1,39 +1,30 @@
-// Three.js Transpiler r183
-
 import { abs, add, Break, clamp, cos, cross, Discard, dot, float, Fn, fract, fwidth, If, length, Loop, max, mix, mod, mul, normalize, pow, screenCoordinate, select, sin, smoothstep, sqrt, sub, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
 
 const vLocalPos = varyingProperty( 'vec3', 'vLocalPos' );
 const vNormal = varyingProperty( 'vec3', 'vNormal' );
 const vViewDir = varyingProperty( 'vec3', 'vViewDir' );
 
-/* Shared across all detail instances */
 export const uTime = uniform( float( 0 ) );
 
-/* Shared surface-look tuning knobs, exposed on window.starTweak for live tweaking.
-   Safe range 0–1 for all four; limbStrength > 1 sign-flips color at the limb. */
+/* 0–1, live on window.starTweak; uLimbStrength above 1 flips the color's sign at the limb */
 export const uLimbStrength = uniform( float( 0.45 ) );
 export const uLimbTempDrop = uniform( float( 0.12 ) );
 export const uShadeAmp = uniform( float( 0.6 ) );
 export const uGlowBoost = uniform( float( 1.0 ) );
 
-/* Turbulence knobs — defaults sit at full SDO drama, pull back live if it's too much.
-   Bake reads the granule/filament/lane knobs at load; live tweaks only move detail. */
+/* The bake reads the granule, filament, and lane knobs at load, so live changes only move the detail mesh */
 export const uSupergranuleScale = uniform( float( 1.0 ) );
 export const uFilamentStrength = uniform( float( 0.55 ) );
 export const uLaneStrength = uniform( float( 0.6 ) );
 export const uChurnSpeed = uniform( float( 3.0 ) );
 export const uPromIntensity = uniform( float( 1.0 ) );
 export const uCmeRate = uniform( float( 1.0 ) );
-/* Amplitude multiplier on the close-up-only octaves 4–5 — punchier micro-detail.
-   Parity-safe: those octaves are gated to zero through the whole crossfade band. */
+/* Scales octaves 4–5, which are gated to 0 through the crossfade */
 export const uDetailBoost = uniform( float( 1.8 ) );
-
-/* Per-instance uniforms accepted as parameters for multi-instance pool rendering */
 
 import { gnoised, fbm as fbmCommon, fbmO, blackbodyRGB } from '../glsl/noise-common.tsl.js';
 
-/* Differential advection FBM: alternating per-octave rotation, speed rises with octave.
-   Break() skips octaves past the gate, so time 0/gate 0 matches noise-common fbm exactly (bake parity). */
+/* At time 0 and gate 0 it must match noise-common's fbm exactly, which the bake uses */
 
 export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate, detailBoost ] ) => {
 
@@ -62,8 +53,6 @@ export const fbm = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate, det
 	return v;
 
 }, { p: 'vec3', slopeness: 'float', time: 'float', gate: 'float', detailBoost: 'float', return: 'float' } );
-
-/* Full FBM with derivative output — only needed for the final call (normal perturbation) */
 
 export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate, detailBoost ] ) => {
 
@@ -96,7 +85,7 @@ export const fbmd = /*@__PURE__*/ Fn( ( [ p_immutable, slopeness, time, gate, de
 
 }, { p: 'vec3', slopeness: 'float', time: 'float', gate: 'float', detailBoost: 'float', return: 'vec4' } );
 
-/* Shared tempFactor and darken math so bake (sway 0) and detail stay identical across the LOD crossfade. */
+/* vec2( tempFactor, darken ), shared so the bake (sway 0) and the detail mesh match across the crossfade */
 
 export const starSurfaceFactors = /*@__PURE__*/ Fn( ( [ dir, pFine, pCell, sway, s, q, rx, f, slopeness, spotAmp, filamentStrength, laneStrength ] ) => {
 
@@ -117,7 +106,6 @@ export const starSurfaceFactors = /*@__PURE__*/ Fn( ( [ dir, pFine, pCell, sway,
 		.add( superg.mul( 0.55 ) ).add( lane ).sub( filament ).sub( spotMask.mul( 0.5 ) ), 0.0, 1.0 ).toVar();
 	tempFactor.assign( tempFactor.mul( tempFactor ).mul( sub( 3.0, mul( 2.0, tempFactor ) ) ) );
 
-	/* Filaments and umbrae go near-black on top of the temp drop; penumbra uses the wider band */
 	const darken = sub( 1.0, filament.mul( 0.75 ) ).mul( sub( 1.0, spotMask.mul( 0.9 ) ) );
 
 	return vec2( tempFactor, darken );
@@ -140,7 +128,7 @@ export const starSurfaceFactors = /*@__PURE__*/ Fn( ( [ dir, pFine, pCell, sway,
 
 export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale, uCellScale, uSpotAmp, uSize, uSlopeness, uEmissive, uRotation, uAtmosphereColor, uAtmosphereIntensity, uFade, uGate ] ) => {
 
-	/* IGN dither complementary to star-atlas.tsl.js — detail keeps ign < fade */
+	/* Interleaved gradient noise (Jimenez 2014); star-atlas.tsl.js discards the complement */
 	const ign = fract( float( 52.9829189 ).mul(
 		fract( float( 0.06711056 ).mul( screenCoordinate.x )
 			.add( float( 0.00583715 ).mul( screenCoordinate.y ) ) ) ) );
@@ -150,13 +138,12 @@ export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale
 	const rotated = uRotation.mul( objNormal );
 	const s = fract( uSeed.mul( 0.00000013 ) ).mul( 100.0 );
 
-	/* Two-scale split: fine granulation at fixed angular frequency (crisp at any size),
-	   supergranules scale with physical size — a giant shows MORE cells, not blur */
+	/* Granules keep a fixed angular size, but a bigger star shows more supergranules */
 	const pFine = rotated.mul( uGranScale );
 	const pCell = rotated.mul( uCellScale ).mul( uSupergranuleScale );
 	const tt = uTime.mul( uChurnSpeed );
 
-	/* Top-octave AA — fade octaves 4–5 before their cells shrink under a pixel */
+	/* Fades octaves 4–5 before their cells shrink under a pixel */
 	const fw = length( fwidth( pFine ) );
 	const gate = uGate.mul( sub( 1.0, smoothstep( 0.005, 0.012, fw ) ) );
 
@@ -164,16 +151,14 @@ export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale
 	const V = normalize( vViewDir );
 	const mu = max( 0.0, dot( N, V ) );
 
-	/* Spicule fuzz, scaled by uGate: close-up the limb gets high-freq bites + rim roughening.
-	   Must gate off at crossfade distance — ungated 40× noise is sparkle on a small disc. */
+	/* Spicules gate off at crossfade distance: 40× noise sparkles on a small disc */
 	const spicA = tt.mul( 0.05 );
 	const spSa = sin( spicA ), spCa = cos( spicA );
 	const spP = vec3( rotated.x.mul( spCa ).sub( rotated.z.mul( spSa ) ), rotated.y, rotated.x.mul( spSa ).add( rotated.z.mul( spCa ) ) );
 	const spic = gnoised( spP.mul( 40.0 ).add( vec3( s.mul( 3.13 ).add( 6.1 ) ) ) ).x.mul( uGate );
 	If( mu.lessThan( spic.mul( 0.05 ).add( uGate.mul( 0.018 ) ) ), () => { Discard(); } );
 
-	/* Domain warping gives each layer its own time scale for organic morphing. q stays
-	   4-octave (extra octaves die after 2 warps); r/final take half gate — that's where stipple shows. */
+	/* q skips the extra octaves, which don't survive two warps */
 
 	const qx = fbm( pFine.add( vec3( s, s.mul( 1.37 ), s.mul( 0.71 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ), uDetailBoost );
 	const qy = fbm( pFine.add( vec3( s.mul( 2.31 ), s.mul( 0.53 ), s.mul( 1.91 ) ) ), uSlopeness, tt.mul( 1.0 ), float( 0.0 ), uDetailBoost );
@@ -188,7 +173,7 @@ export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale
 	const f = finalNoise.x;
 	const noiseDeriv = finalNoise.yzw;
 
-	/* Low-freq layers stay time-frozen so they never drift off the static atlas; sway is zeroed by uGate in the fade band. */
+	/* The slow layers move only by sway, which uGate zeroes in the crossfade, so they stay on the static atlas */
 	const sway = vec3( sin( tt.mul( 0.11 ) ), sin( tt.mul( 0.07 ).add( 2.1 ) ), cos( tt.mul( 0.09 ) ) ).mul( uGate.mul( 0.22 ) );
 	const factors = starSurfaceFactors(
 		rotated, pFine, pCell, sway, s, q, r.x, f,
@@ -197,19 +182,13 @@ export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale
 	const tempFactor = factors.x;
 	const darken = factors.y;
 
-	/* Limb cooling: disc-edge sightlines exit through cooler, shallower gas —
-	   the redder rim sells "glowing volume" over "lit ball" */
 	const kelvin = mix( uLowTemp, uHighTemp, tempFactor )
 		.mul( mix( sub( 1.0, uLimbTempDrop ), 1.0, sqrt( mu ) ) );
 	const surfaceColor = blackbodyRGB( kelvin ).toVar();
 
-	/* HDR emissive boost — only the hottest 25% of cells clip to white */
-
 	const emissive = smoothstep( 0.75, 1.0, tempFactor ).mul( uEmissive );
 	surfaceColor.mulAssign( add( 1.0, emissive ) );
 	surfaceColor.mulAssign( darken );
-
-	/* Perturb normal with noise derivatives for surface depth illusion */
 
 	const up = select( abs( N.y ).lessThan( 0.999 ), vec3( 0.0, 1.0, 0.0 ), vec3( 1.0, 0.0, 0.0 ) );
 	const T = normalize( cross( up, N ) );
@@ -217,16 +196,11 @@ export const main = /*@__PURE__*/ Fn( ( [ uSeed, uLowTemp, uHighTemp, uGranScale
 	const perturbedN = normalize( N.sub( add( 0.15, uGate.mul( 0.15 ) ).mul( noiseDeriv.x.mul( T ).add( noiseDeriv.y.mul( B ) ) ) ) );
 	const muP = max( 0.0, dot( perturbedN, V ) );
 
-	/* Relief splits from limb darkening: only bumps tipping away from view should darken —
-	   full perturbed-NdotV shading would read as specular sheen instead of surface relief. */
+	/* Only bumps that tip away from view darken, since shading by muP alone looks like a specular sheen */
 	surfaceColor.mulAssign( sub( 1.0, uShadeAmp.mul( clamp( mu.sub( muP ), 0.0, 1.0 ) ) ) );
-
-	/* Limb darkening on the smooth geometric normal, sqrt-spread across the disc */
 
 	surfaceColor.mulAssign( sub( 1.0, uLimbStrength.mul( sub( 1.0, sqrt( mu ) ) ) ) );
 	surfaceColor.mulAssign( uGlowBoost );
-
-	/* Rim glow uses smooth geometric normal — spicule noise roughens the edge band */
 
 	const rimFactor = pow( sub( 1.0, mu ), 4.0 ).mul( add( 1.0, spic.mul( sub( 1.0, mu ) ).mul( 1.5 ) ) );
 	surfaceColor.addAssign( uAtmosphereColor.mul( uAtmosphereIntensity ).mul( rimFactor ) );

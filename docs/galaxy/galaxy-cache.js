@@ -1,5 +1,4 @@
-/* IndexedDB cache for baked 3D volume noise, content-hashed so changes auto-invalidate.
-   The planet/star stores and key helpers are unused: atlases always bake fresh now. */
+/* Only the volume store is in use: planet and star atlases bake fresh every load */
 
 const DB_NAME = 'galaxy-cache';
 const DB_VERSION = 1;
@@ -24,8 +23,7 @@ function openDB() {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    /* Another tab holding an older version blocks the upgrade forever — settle instead
-       of hanging init at the volume-bake step */
+    /* Another tab on an older version blocks the upgrade forever */
     req.onblocked = () => {
       dbPromise = null;
       reject(new Error('Galaxy cache DB blocked by another tab'));
@@ -39,7 +37,6 @@ function openDB() {
   return dbPromise;
 }
 
-/* FNV-1a 32-bit — better avalanche than djb2 for cache key hashing */
 function fnv1a(str) {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
@@ -49,7 +46,6 @@ function fnv1a(str) {
   return (h >>> 0).toString(36);
 }
 
-/* Build a cache key from body ID + the params that affect baked output */
 export function planetCacheKey(bodyId, params) {
   return fnv1a(JSON.stringify([
     CACHE_VERSION, bodyId, params.seed, params.mode, params.slopeness,
@@ -92,15 +88,12 @@ export async function getEntry(storeName, key) {
   } catch { return null; }
 }
 
-/* Fire-and-forget write — openDB is the only async step, then put() runs
-   synchronously on the fresh transaction so it can't auto-commit early */
 export async function putEntry(storeName, key, data) {
   try {
     const db = await openDB();
     const tx = db.transaction(storeName, 'readwrite');
     const req = tx.objectStore(storeName).put(data, key);
-    /* Quota failures land asynchronously, long after this catch is out of scope —
-       without these the bake silently re-runs on every load forever */
+    /* Quota failures land after the catch below is out of scope */
     req.onerror = () => console.warn('Galaxy cache put failed:', storeName, req.error);
     tx.onabort = () => console.warn('Galaxy cache write aborted:', storeName, tx.error);
     tx.onerror = () => console.warn('Galaxy cache transaction failed:', storeName, tx.error);
@@ -116,7 +109,6 @@ export async function clearStore(storeName) {
   } catch {}
 }
 
-/* Rejects if the clear doesn't commit, so callers can tell a real prune from a failed one */
 export async function clearAll() {
   const db = await openDB();
   const names = Object.values(STORES);
@@ -128,12 +120,10 @@ export async function clearAll() {
   });
 }
 
-/* Keys are content hashes, so entries from older CACHE_VERSIONs become
-   unreachable but never deleted — prune them once per version bump */
+/* Keys are content hashes, so a CACHE_VERSION bump strands every older entry */
 try {
   const lsKey = 'mommyship-galaxy-cache-version';
   if (localStorage.getItem(lsKey) !== String(CACHE_VERSION)) {
-    /* Record the bump only once the prune commits, or the stale entries are unprunable forever */
     clearAll().then(
       () => { try { localStorage.setItem(lsKey, String(CACHE_VERSION)); } catch {} },
       e => console.warn('Galaxy cache prune failed, retrying next load:', e)
@@ -141,7 +131,6 @@ try {
   }
 } catch {}
 
-/* Convenience: delete the entire database (settings button/manual clear) */
 export function deleteDatabase() {
   dbPromise = null;
   indexedDB.deleteDatabase(DB_NAME);

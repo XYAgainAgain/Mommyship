@@ -3,8 +3,7 @@ import { laps, tileNoise, CURRENT, churnAt, stirAt, uTanHalf, uAspect } from '..
 
 const CHURN_TILE = 32;
 
-/* Churn sample point, offset by distance so layers at different distances swirl apart. JS numbers fold in JS,
-   since Firefox's WGSL compiler rejects all-literal expressions. */
+/* Offset by distance, so layers swirl apart. Numbers fold in JS, since Firefox's WGSL compiler rejects all-literal expressions. */
 export const churnPoint = (x, y, dist) => {
   const isNum = typeof x === 'number', dNum = typeof dist === 'number';
   const shiftX = isNum && dNum ? float(x + dist * 7.3)
@@ -12,7 +11,7 @@ export const churnPoint = (x, y, dist) => {
   return vec2(shiftX, y);
 };
 
-/* Eddy sway (vec2, m) of something `dist` m ahead at world (x, y) */
+/* vec2 in m, for something dist m ahead at world (x, y) */
 export const swayAt = (x, y, dist) => churnAt(churnPoint(x, y, dist));
 
 /* The x term of churnAt alone, for per-pixel callers. Mirrors churnAt in core/current.js. */
@@ -23,8 +22,7 @@ export function churnX(p) {
   return ax.sub(0.5).mul(2).mul(CURRENT.churn).mul(stirAt(p.y.negate()));
 }
 
-/* Moves a wrapWindow center by `offset` (vec2, m) and wraps it again in the same window, so a displaced
-   instance wraps off screen. Pass the same pads and margin; mirrors the spans in core/instancing.js. */
+/* Offsets (vec2, m) a wrapWindow center and wraps it again; pass the same pads and margin. Mirrors the spans in core/instancing.js. */
 export function rewrap(center, offset, dist, { padX = 1.15, padY = 1.2, margin = 0 } = {}) {
   const halfH = (typeof dist === 'number' ? float(dist) : dist).mul(uTanHalf);
   const span = vec2(halfH.mul(uAspect).mul(2 * padX).add(2 * margin), halfH.mul(2 * padY).add(2 * margin));

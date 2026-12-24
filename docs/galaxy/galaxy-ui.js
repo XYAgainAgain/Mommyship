@@ -1,5 +1,3 @@
-/* Galaxy UI — search, context panel, 2D map delegation, settings, status bar */
-
 import { createMap2D } from './map2d.js';
 import { keepAwake, getOpenPage, setOpenPage, getGalaxyOfflineStatus, downloadGalaxy } from '../javascripts/pwa.js';
 import {
@@ -12,26 +10,27 @@ import {
   naviHistory, IS_MAC, hideNaviIndex
 } from './navicomputer.js';
 import { escapeHtml } from './escape-html.js';
+import * as mapFilter from './map-filter.js';
+import * as filterPanel from './filter-panel.js';
 import {
   NICE_KG, KG_PER_LB, escapeSpeed, density, habitableZone, myWeight,
-  fmtGravity, fmtSpeed, fmtPressure, fmtDensity, fmtWeight, fmtBrightness, fmtAU
+  fmtGravity, fmtSpeed, fmtPressure, fmtDensity, fmtWeight, fmtBrightness, fmtAU,
+  AU_KM, zoneVerdict, lapSeconds, hillKm, stripRange, placeLabels, fmtDistance, fmtDays, fmtReach
 } from './body-physics.js';
+import { realOrbitKm, generateOrbitalDefaults } from './orbital.js';
+import { surfaceColor } from './planet-params.js';
 
 let galaxyData = null;
 let selectedId = null;
 let callbacks = {};
 let isTracking = false;
 
-/* 2D canvas map (map2d.js) — created in init() */
 let map2dView = null;
 
 const map2d = document.getElementById('map-2d');
 
 map2d.addEventListener('contextmenu', (e) => e.preventDefault());
 
-/* Context panel */
-
-/* Biohazard SVG path for toxic indicator */
 const TOXIC_SVG = '<svg class="gx-p-toxic" viewBox="0 0 988.6 988.6" xmlns="http://www.w3.org/2000/svg">' +
   '<path d="M556.8,602.8c-3.8-6.6-12-9.3-19-6.3c-13.3,5.8-28,8.9-43.4,8.9s-29.9-3.2-43.2-8.9c-7-3-15.2-.4-19,6.3l-106,184.7c-4.3,7.4-1.5,16.9,6.1,20.8c25.7,13.2,85.3,38.9,161.2,39.3h1.8c75.3-.4,135.3-26.1,161.2-39.3c7.6-3.9,10.5-13.4,6.2-20.8z"/>' +
   '<path d="M385.5,483.8c3.6-30.6,19.7-57.8,43-75.5c6.1-4.6,7.8-13,3.9-19.5L325,205c-4.3-7.4-14-9.7-21.1-5c-24.3,15.8-76.4,55-114.2,120.2l-.8,1.4c-37.3,65.9-44.8,130.7-46.1,159.6c-.4,8.6,6.4,15.7,15,15.7h213c7.3.1,13.7-5.6,14.6-13.1z"/>' +
@@ -40,10 +39,11 @@ const TOXIC_SVG = '<svg class="gx-p-toxic" viewBox="0 0 988.6 988.6" xmlns="http
   '<path d="M843.8,144.8C753.5,54.5,633.2,0,494.3,0S235.1,54.5,144.8,144.8C54.5,235.1,0,355.4,0,494.3s54.5,259.2,144.8,349.5S355.4,988.6,494.3,988.6s259.2-54.5,349.5-144.8c90.3-90.3,144.8-210.6,144.8-349.5S934.1,235.1,843.8,144.8zM862.3,649.7c-20.1,47.5-48.9,90.2-85.6,126.9s-79.4,65.5-126.9,85.6C600.6,883,548.3,893.6,494.4,893.6s-106.2-10.6-155.4-31.4c-47.5-20.1-90.2-48.9-126.9-85.6c-36.7-36.7-65.5-79.4-85.6-126.9C105.6,600.5,95,548.2,95,494.3s10.6-106.2,31.4-155.4c20.1-47.5,48.9-90.2,85.6-126.9s79.4-65.5,126.9-85.6C388.2,105.6,440.5,95,494.4,95s106.2,10.6,155.4,31.4c47.5,20.1,90.2,48.9,126.9,85.6c36.7,36.7,65.5,79.4,85.6,126.9c20.8,49.2,31.4,101.5,31.4,155.4S883.1,600.5,862.3,649.7z"/>' +
   '</svg>';
 
-/* Getters keep both modules reading live values; bound at load, before init() */
+/* Getters, because both modules bind before init() sets the values */
 const uiCtx = {
   get galaxyData() { return galaxyData; },
   get selectedId() { return selectedId; },
+  get systems() { return editorSystems; },
   selectBody, deselectBody, flyToBody, updatePanelHeader, updateControlsVisibility
 };
 bindEditor(uiCtx);
@@ -55,7 +55,6 @@ const TYPE_COLORS = {
   anomaly: 'var(--gx-accent)', nebula: '#aa66cc'
 };
 
-/* Editor tooltips — 1250ms hover delay */
 let tooltipEl = null;
 let tooltipTimer = 0;
 function wireTooltips() {
@@ -83,7 +82,7 @@ function wireTooltips() {
   });
 }
 
-/* C.U.C.K. stations open CUCKBLOX; the button shows a random piece drawn in the game's block style */
+/* CUCKBLOX's pieces as [x, y] cells */
 const CUCKNOMINOS = [
   [[0, 0], [1, 0], [2, 0], [3, 0]], [[1, 0], [0, 1], [1, 1], [2, 1]], [[2, 0], [0, 1], [1, 1], [2, 1]],
   [[0, 0], [0, 1], [1, 1], [2, 1]], [[0, 0], [1, 0], [1, 1], [2, 1]], [[1, 0], [2, 0], [0, 1], [1, 1]],
@@ -101,11 +100,9 @@ function recTermLink() {
     '<span class="gx-recterm-btn"><svg viewBox="0 0 4 4" aria-hidden="true">' + blocks + '</svg></span></a>';
 }
 
-/* Shared header update — used by both view and editor modes */
 function updatePanelHeader(body) {
   const typeEl = document.getElementById('panel-type');
   typeEl.style.color = TYPE_COLORS[body.type] || 'var(--gx-text-dim)';
-  /* MK spectral fills in subtype for stars */
   let typeText = escapeHtml(body.type.toUpperCase());
   if (body.spectralClass) {
     const mk = body.spectralClass.toUpperCase();
@@ -146,6 +143,16 @@ const PHYS_TEXT = {
   noPressure: 'Vacuum',
   offChart: 'Off the chart',
   noSurface: 'No Surface',
+  malton: 'malton units',
+  days: 'days',
+  zone: {
+    in: ['Within Habitable Zone!'],
+    hotEdge: ['Within Habitable Zone!', 'hot edge'],
+    coldEdge: ['Within Habitable Zone!', 'cold edge'],
+    hot: ['Too Hot'],
+    cold: ['Too Cold'],
+  },
+  key: [['in', 'Habitable'], ['maybe', 'Maybe'], ['hot', 'Too hot'], ['cold', 'Too cold']],
 };
 const WEDIT_KEY = 'gx-weight-edit';
 let weditState = false;
@@ -158,7 +165,7 @@ const weditOpen = {
   }
 };
 
-/* Callers pass escaped HTML; a null value drops the item */
+/* value must be escaped HTML */
 function metaItem(label, value, cls = '') {
   if (value == null) return '';
   return '<div class="gx-p-meta-item"><label>' + label + '</label><div class="value' + (cls ? ' ' + cls : '') + '">' + value + '</div></div>';
@@ -175,7 +182,18 @@ function weightFieldValue() {
   return String(Math.round((unit === 'lb' ? kg / KG_PER_LB : kg) * 10) / 10);
 }
 
-function buildPhysicsItems(body) {
+function buildOrbitItems(body, id) {
+  const host = galaxyData.bodies[body.parentId];
+  const km = realOrbitKm(body, host);
+  if (km == null) return '';
+  /* Not the drawn eccentricity, which is capped to fit the map */
+  const e = body.orbital.e ?? generateOrbitalDefaults(id, body.type === 'moon' ? 2 : 1).e;
+  return metaItem('Year Length', escapeHtml(fmtDays(lapSeconds(km, body, host) / 86400) + ' ' + PHYS_TEXT.malton) +
+      ' <span class="gx-p-censor" tabindex="0">' + PHYS_TEXT.days + '</span>') +
+    metaItem('Moon Range', escOrNull(fmtReach(hillKm(km, e, body, host))));
+}
+
+function buildPhysicsItems(body, id) {
   let html = '';
   const g = body.surfaceGravity;
   const ng = body.shape === 'cube' ? body.naturalGravity : null;
@@ -196,14 +214,23 @@ function buildPhysicsItems(body) {
   }
   const rho = density(body);
   if (rho != null) html += metaItem('Density', escOrNull(fmtDensity(rho)));
+  return html + buildOrbitItems(body, id);
+}
 
+/* Includes the distance from the parent, alone when there's no weight */
+function buildWeight(body) {
+  let html = '';
+  const km = realOrbitKm(body, galaxyData.bodies[body.parentId]);
+  const distance = km == null ? '' : metaItem('Distance', escapeHtml(fmtDistance(km, body.type === 'planet')));
+  const g = body.surfaceGravity;
   const weightText = g != null ? fmtWeight(g, myWeight.get().kg) : null;
   if (weightText != null) {
     const open = weditOpen.get();
     const { unit } = myWeight.get();
-    html += '<div class="gx-p-meta-item gx-p-weight"><span class="gx-p-wlabel">Your Weight Here' +
+    html += '<div class="gx-p-meta-item gx-p-weight"><div class="gx-p-wrow">' + distance +
+      '<div><span class="gx-p-wlabel">Your Weight Here' +
       '<button type="button" class="gx-p-mine" aria-expanded="' + open + '" aria-controls="gx-wedit" aria-label="Use my weight" title="Use my weight"><span aria-hidden="true">✎</span></button></span>' +
-      '<div class="value" data-gx-weight="' + escapeHtml(String(g)) + '">' + escapeHtml(weightText) + '</div>' +
+      '<div class="value" data-gx-weight="' + escapeHtml(String(g)) + '">' + escapeHtml(weightText) + '</div></div></div>' +
       '<div class="gx-p-wedit" id="gx-wedit"' + (open ? '' : ' hidden') + '>' +
       '<label for="gx-wedit-in">My Weight IRL</label>' +
       '<input id="gx-wedit-in" type="text" inputmode="decimal" size="4" maxlength="6" autocomplete="off" value="' +
@@ -214,10 +241,125 @@ function buildPhysicsItems(body) {
       '<button type="button" class="gx-p-reset" title="Back to ' + NICE_KG + ' kg">Reset</button>' +
       '<div class="gx-p-wnote" id="gx-wedit-note">Temporary. Private. Valid. ♥</div></div></div>';
   }
-  return html;
+  return html || distance;
 }
 
-function buildStarlight(body) {
+/* { worldId, starId, au } or null. A planet's moon takes the planet's distance. */
+function sunOf(id) {
+  const { bodies } = galaxyData;
+  const body = bodies[id];
+  if (body.type !== 'planet' && body.type !== 'moon') return null;
+  const worldId = body.type === 'moon' && bodies[body.parentId]?.type === 'planet' ? body.parentId : id;
+  const starId = bodies[worldId].parentId;
+  if (bodies[starId]?.type !== 'star') return null;
+  const km = realOrbitKm(bodies[worldId], bodies[starId]);
+  return km == null ? null : { worldId, starId, au: km / AU_KM };
+}
+
+/* SVG units */
+const STRIP = { w: 336, x0: 22, x1: 330, y: 34, top: 18, h: 32 };
+let stripText = null;
+
+function labelWidth(text) {
+  if (!stripText) {
+    stripText = document.createElement('canvas').getContext('2d');
+    stripText.font = '600 8.5pt ' + getComputedStyle(document.documentElement).getPropertyValue('--gx-font');
+  }
+  return stripText.measureText(text).width;
+}
+
+/* "Wodden IX" → "IX" */
+function worldLabel(name, starName) {
+  const rest = name.startsWith(starName + ' ') ? name.slice(starName.length + 1) : '';
+  return /^[IVX]+$/.test(rest) ? rest : name;
+}
+
+/* ringId rings that world and drops the labels */
+function buildStrip(starId, ringId = null) {
+  const { bodies } = galaxyData;
+  const star = bodies[starId];
+  const worlds = [];
+  for (const [id, body] of Object.entries(bodies)) {
+    const km = body.parentId === starId ? realOrbitKm(body, star) : null;
+    if (km != null) worlds.push({ id, body, km, au: km / AU_KM });
+  }
+  if (!worlds.length) return '';
+  worlds.sort((a, b) => a.au - b.au);
+
+  const hz = habitableZone(star);
+  const [lo, hi] = stripRange(worlds.map(w => w.au), hz);
+  const { w: width, x0, x1, y, top, h } = STRIP;
+  const xOf = (au) => x0 + (x1 - x0) * Math.log(au / lo) / Math.log(hi / lo);
+  const band = (cls, from, to) => '<rect class="gx-strip-' + cls + '" x="' + from.toFixed(1) + '" y="' + top +
+    '" width="' + (to - from).toFixed(1) + '" height="' + h + '"/>';
+
+  let html = '<defs>' +
+    '<radialGradient id="gx-strip-sun" gradientUnits="userSpaceOnUse" cx="6" cy="' + STRIP.y + '" r="24"><stop offset="0"/><stop offset="0.35"/><stop offset="1" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="gx-strip-heat"><stop offset="0" stop-opacity="0.22"/><stop offset="1" stop-opacity="0"/></linearGradient>' +
+    '<linearGradient id="gx-strip-chill"><stop offset="0" stop-opacity="0"/><stop offset="1" stop-opacity="0.18"/></linearGradient>' +
+    '<filter id="gx-strip-blur" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="2.2"/></filter></defs>';
+  if (hz) {
+    const [oi, oo] = hz.optimistic.map(xOf), [ci, co] = hz.conservative.map(xOf);
+    html += band('hot', x0, oi) + band('cold', oo, x1) + band('maybe', oi, oo) + band('in', ci, co);
+  }
+  html += '<path class="gx-strip-line" d="M' + x0 + ' ' + y + 'H' + x1 + '"/>';
+
+  const ticks = [];
+  for (let p = Math.ceil(Math.log10(lo)); 10 ** p < hi; p++) ticks.push(p);
+  const unitTick = ticks.includes(0) ? 0 : ticks[0];
+  for (const p of ticks) {
+    const x = xOf(10 ** p).toFixed(1);
+    html += '<path class="gx-strip-mark" d="M' + x + ' ' + (top + h) + 'v4"/><text class="gx-strip-tick" x="' + x + '" y="65">' +
+      (10 ** p).toFixed(Math.max(0, -p)) + (p === unitTick ? ' AU' : '') + '</text>';
+  }
+  html += '<rect x="0" y="10" width="30" height="48" fill="url(#gx-strip-sun)"/><circle class="gx-strip-star" cx="6" cy="' + y + '" r="7"/>';
+
+  for (const w of worlds) {
+    w.x = xOf(w.au);
+    w.text = worldLabel(w.body.name, star.name);
+    w.w = labelWidth(w.text);
+  }
+  if (!ringId) {
+    placeLabels(worlds, width, 6).forEach(({ x, side }, i) => { worlds[i].labelX = x; worlds[i].labelY = side ? 76 : 13; });
+  }
+  for (const w of worlds) {
+    const x = w.x.toFixed(1);
+    const r = Math.min(8.5, Math.max(2.2, 4.35 * w.body.mass ** 0.16));
+    const at = '" cx="' + x + '" cy="' + y + '" r="';
+    const verdict = zoneVerdict(w.au, hz);
+    let leader = '';
+    if (!ringId && Math.abs(w.labelX - w.x) > w.w / 2) {
+      const above = w.labelY < y;
+      const endX = w.labelX - Math.sign(w.labelX - w.x) * w.w / 2;
+      leader = '<path class="gx-strip-line" d="M' + x + ' ' + (above ? y - r : y + r).toFixed(1) + 'L' + endX.toFixed(1) + ' ' + (above ? 15 : 67) + '"/>';
+    }
+    html += '<g class="gx-strip-world' + (ringId && ringId !== w.id ? ' dim' : '') + '" data-id="' + escapeHtml(w.id) +
+      '" style="--world:' + escapeHtml(surfaceColor(w.id, bodies)) + '"><title>' + escapeHtml(w.body.name + ', ' + fmtDistance(w.km, true)) + '</title>' +
+      '<circle class="gx-strip-hit' + at + '9"/>' + leader +
+      (verdict && verdict !== 'hot' && verdict !== 'cold' ? '<circle class="gx-strip-glow' + at + (r * 1.7).toFixed(1) + '"/>' : '') +
+      (ringId === w.id ? '<circle class="gx-strip-ring' + at + (r + 4).toFixed(1) + '"/>' : '') +
+      '<circle class="gx-strip-dot' + at + r.toFixed(1) + '"/>' +
+      (ringId ? '' : '<text x="' + w.labelX.toFixed(1) + '" y="' + w.labelY + '">' + escapeHtml(w.text) + '</text>') + '</g>';
+  }
+
+  const label = star.name + ' system' + (hz ? ', habitable zone ' + fmtAU(hz.conservative) : '') + ': ' +
+    worlds.map(w => w.body.name + ' ' + fmtDistance(w.km, true)).join(', ');
+  const color = star.visual?.color || star.visual?.spectralColor || '#ffffff';
+  return '<svg class="gx-strip" viewBox="0 0 ' + width + (ringId ? ' 68' : ' 78') + '" role="img" aria-label="' + escapeHtml(label) +
+    '" style="--sun:' + escapeHtml(color) + '">' + html + '</svg>' +
+    (hz && !ringId ? '<div class="gx-strip-key">' + PHYS_TEXT.key.map(([k, text]) =>
+      '<span><i class="gx-strip-' + k + '"></i>' + text + '</span>').join('') + '</div>' : '');
+}
+
+function buildWorldStarlight(body, sun) {
+  const verdict = zoneVerdict(sun.au, habitableZone(galaxyData.bodies[sun.starId]));
+  const [text, note] = verdict ? PHYS_TEXT.zone[verdict] : [PHYS_TEXT.offChart];
+  return '<div class="gx-p-section"><div class="gx-p-lit"><div class="gx-p-label">Starlight</div><div class="gx-p-zone gx-p-zone-' + (verdict ?? 'off') + '">' +
+    text + (note ? ' <small>· ' + note + '</small>' : '') + '</div></div>' +
+    buildStrip(sun.starId, sun.worldId) + buildWeight(body) + '</div>';
+}
+
+function buildStarlight(body, id) {
   if (body.type !== 'star') return '';
   let html = '<div class="gx-p-section"><div class="gx-p-label">Starlight</div><div class="gx-p-meta">';
   html += metaItem('Brightness', escOrNull(fmtBrightness(body.luminosity)), 'gx-p-warning');
@@ -230,10 +372,10 @@ function buildStarlight(body) {
   } else {
     html += metaItem('Habitable Zone', PHYS_TEXT.offChart, 'gx-p-muted');
   }
-  return html + '</div></div>';
+  return html + '</div>' + buildStrip(id) + '</div>';
 }
 
-/* Updates value text only, so the field keeps focus and caret while typing */
+/* Not a panel rebuild, so the field keeps its focus and caret while typing */
 myWeight.onChange(() => {
   const { kg } = myWeight.get();
   document.querySelectorAll('#panel-body [data-gx-weight]').forEach(el => {
@@ -272,7 +414,7 @@ function wireWeightEditor(panelBody) {
     const to = b.dataset.unit;
     if (to === unit) return;
     const inUnit = (fromKg) => (to === 'lb' ? fromKg / KG_PER_LB : fromKg);
-    /* The stored weight, not the rounded field, so toggling back and forth never drifts */
+    /* From the stored weight, since the field is rounded and toggling it drifts */
     if (!myWeight.set(inUnit(kg), to)) return;
     input.value = String(Math.round(inUnit(myWeight.get().kg) * 10) / 10);
     input.removeAttribute('aria-invalid');
@@ -286,7 +428,6 @@ function wireWeightEditor(panelBody) {
   });
 }
 
-/* View-only panel content */
 function buildViewPanel(body, id) {
   const faction = body.factionId ? galaxyData.factions[body.factionId] : null;
   let html = '';
@@ -324,10 +465,12 @@ function buildViewPanel(body, id) {
       html += '<div class="gx-p-meta-item"><label>Population</label><div class="value gx-p-mono">~' + body.stats.population.toLocaleString() + '</div></div>';
     }
   }
-  html += buildPhysicsItems(body);
+  html += buildPhysicsItems(body, id);
+  const sun = sunOf(id);
+  if (!sun) html += buildWeight(body);
 
   html += '</div></div>';
-  html += buildStarlight(body);
+  html += sun ? buildWorldStarlight(body, sun) : buildStarlight(body, id);
 
   if (body.description) {
     html += '<div class="gx-p-section"><div class="gx-p-label">Description</div>';
@@ -338,7 +481,6 @@ function buildViewPanel(body, id) {
     html += '<div class="gx-p-text">' + escapeHtml(body.notes) + '</div></div>';
   }
 
-  /* System hierarchy tree — hover-expand for children */
   const tree = buildSystemTree(id);
   if (tree) {
     html += '<div class="gx-p-section"><div class="gx-p-label" style="color:#fff">NAVICOMPUTER</div>';
@@ -376,6 +518,7 @@ function selectBody(id) {
   if (!galaxyData || !galaxyData.bodies[id]) return;
   if (id !== selectedId) hideNaviIndex();
   selectedId = id;
+  mapFilter.setSelected(id);
   naviPush(id);
   const body = galaxyData.bodies[id];
   const panel = document.getElementById('context-panel');
@@ -391,7 +534,6 @@ function selectBody(id) {
   const html = editorMode ? buildEditorPanel(body, id) : buildViewPanel(body, id);
   document.getElementById('panel-body').innerHTML = html;
 
-  /* Persist section collapse state per session */
   if (editorMode) {
     document.querySelectorAll('.gx-ed-details[data-sec]').forEach(det => {
       det.addEventListener('toggle', () => {
@@ -400,11 +542,10 @@ function selectBody(id) {
     });
     wireEditorEvents(id);
   } else {
-    /* Wire tree items + hyperlanes: L-click selects, R-click tracks. Scoped to the context
-       panel: the Navicomputer's items share these classes and wire themselves */
+    /* Scoped to this panel, since the Navicomputer wires its items with the same classes */
     const panelBody = document.getElementById('panel-body');
     wireWeightEditor(panelBody);
-    panelBody.querySelectorAll('.gx-nav-item[data-id], .gx-p-lane[data-id]').forEach(el => {
+    panelBody.querySelectorAll('.gx-nav-item[data-id], .gx-p-lane[data-id], .gx-strip-world[data-id]').forEach(el => {
       el.addEventListener('click', () => selectBody(el.dataset.id));
       el.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -412,7 +553,6 @@ function selectBody(id) {
         flyToBody(el.dataset.id);
       });
     });
-    /* Hover-expand collapsed tree branches with 200ms collapse delay */
     panelBody.querySelectorAll('.gx-nav-item[data-id]').forEach(el => {
       let collapseTimer = 0;
       const sibling = el.nextElementSibling;
@@ -438,6 +578,7 @@ function selectBody(id) {
 
 function deselectBody() {
   selectedId = null;
+  mapFilter.setSelected(null);
   const panel = document.getElementById('context-panel');
   panel.classList.remove('open');
   panel.classList.remove('gx-editor-active');
@@ -445,10 +586,8 @@ function deselectBody() {
   setPanelPortrait(null);
   map2dView?.setSelected(null);
 
-  /* Show system index in navicomputer when nothing is selected */
   updateNavicomputer(null);
 
-  /* Show nothing-selected editor state if editor mode is on */
   if (editorMode) {
     panel.classList.add('open');
     panel.classList.add('gx-editor-active');
@@ -466,7 +605,6 @@ function deselectBody() {
   if (callbacks.onDeselect) callbacks.onDeselect();
 }
 
-/* Fly to body — dispatches to 2D or 3D */
 function flyToBody(id) {
   if (viewMode === '2d') {
     map2dView?.flyTo(id);
@@ -475,30 +613,42 @@ function flyToBody(id) {
   }
 }
 
-/* Search */
 const searchInput = document.getElementById('search-input');
 const searchResults = document.getElementById('search-results');
 
-searchInput.addEventListener('input', () => {
+let blurTimer = 0;
+
+function closeResults() {
+  clearTimeout(blurTimer);
+  searchResults.classList.remove('open');
+  searchResults.innerHTML = '';
+  searchHighlight = -1;
+}
+
+function showResults() {
+  clearTimeout(blurTimer);
+  filterPanel.close();
   const q = searchInput.value.trim().toLowerCase();
-  if (!q || !galaxyData) { searchResults.classList.remove('open'); return; }
+  if (!galaxyData || (!q && !mapFilter.isOn())) { closeResults(); return; }
 
   const qNum = /^\d+$/.test(q) ? parseInt(q) : null;
-  const matches = Object.entries(galaxyData.bodies)
+  const matches = !q ? Object.entries(galaxyData.bodies)
+    .filter(([, b]) => mapFilter.matches(b))
+    .sort((a, b) => a[1].name.localeCompare(b[1].name, undefined, { numeric: true }))
+  : Object.entries(galaxyData.bodies)
     .filter(([id, b]) => {
       if (qNum !== null && b.colonizedCode === qNum) return true;
-      /* Pure-number queries only match colonization codes, not name substrings */
       if (qNum !== null) return false;
       return b.name.toLowerCase().includes(q) || id.includes(q);
     })
     .sort((a, b) => {
       const aCode = qNum !== null && a[1].colonizedCode === qNum ? 0 : 1;
       const bCode = qNum !== null && b[1].colonizedCode === qNum ? 0 : 1;
-      return aCode - bCode;
+      return aCode - bCode || mapFilter.matches(b[1]) - mapFilter.matches(a[1]);
     })
     .slice(0, 15);
 
-  if (!matches.length) { searchResults.classList.remove('open'); return; }
+  if (!matches.length) { closeResults(); return; }
 
   searchHighlight = -1;
   searchResults.innerHTML = matches.map(([id, b]) => {
@@ -506,34 +656,40 @@ searchInput.addEventListener('input', () => {
     const color = faction ? faction.color : '#555';
     const codeTag = b.colonizedCode != null
       ? '<span class="gx-search-code">System ' + escapeHtml(b.colonizedCode) + '</span>' : '';
-    return '<div class="gx-search-item" data-id="' + escapeHtml(id) + '">' +
+    return '<div class="gx-search-item' + (mapFilter.matches(b) ? '' : ' gx-filtered') + '" data-id="' + escapeHtml(id) + '">' +
       '<span class="gx-search-dot" style="background:' + escapeHtml(color) + '"></span>' +
       '<span class="gx-search-name">' + escapeHtml(b.name) + '</span>' +
       codeTag +
       '<span class="gx-search-type">' + escapeHtml(b.type) + '</span></div>';
   }).join('');
+  searchResults.scrollTop = 0;
   searchResults.classList.add('open');
-});
+}
+
+searchInput.addEventListener('input', showResults);
+searchInput.addEventListener('focus', showResults);
+/* Keeps focus in the box while the list's scrollbar is dragged */
+searchResults.addEventListener('mousedown', (e) => e.preventDefault());
 
 let searchHighlight = -1;
 
 function updateSearchHighlight() {
   const items = searchResults.querySelectorAll('.gx-search-item');
   items.forEach((el, i) => el.classList.toggle('highlighted', i === searchHighlight));
+  items[searchHighlight]?.scrollIntoView({ block: 'nearest' });
 }
 
 function confirmSearch() {
   const items = searchResults.querySelectorAll('.gx-search-item');
   const target = searchHighlight >= 0 && searchHighlight < items.length
-    ? items[searchHighlight] : items[0];
+    ? items[searchHighlight] : searchInput.value.trim() ? items[0] : null;
   if (!target) return;
   const id = target.dataset.id;
   selectBody(id);
   flyToBody(id);
   searchInput.value = '';
   searchInput.blur();
-  searchResults.classList.remove('open');
-  searchHighlight = -1;
+  closeResults();
 }
 
 searchResults.addEventListener('click', e => {
@@ -543,11 +699,17 @@ searchResults.addEventListener('click', e => {
   selectBody(id);
   flyToBody(id);
   searchInput.value = '';
-  searchResults.classList.remove('open');
-  searchHighlight = -1;
+  searchInput.blur();
+  closeResults();
 });
 
 searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    searchInput.value = '';
+    searchInput.blur();
+    closeResults();
+    return;
+  }
   const items = searchResults.querySelectorAll('.gx-search-item');
   if (!items.length) return;
   if (e.key === 'ArrowDown') {
@@ -561,19 +723,14 @@ searchInput.addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter') {
     e.preventDefault();
     confirmSearch();
-  } else if (e.key === 'Escape') {
-    searchInput.value = '';
-    searchInput.blur();
-    searchResults.classList.remove('open');
-    searchHighlight = -1;
   }
 });
 
 searchInput.addEventListener('blur', () => {
-  setTimeout(() => { searchResults.classList.remove('open'); searchHighlight = -1; }, 150);
+  clearTimeout(blurTimer);
+  blurTimer = setTimeout(closeResults, 150);
 });
 
-/* Settings dropdown */
 document.getElementById('settings-toggle').addEventListener('click', () => {
   document.getElementById('settings-dropdown').classList.toggle('open');
 });
@@ -584,14 +741,13 @@ document.addEventListener('click', e => {
   }
 });
 
-/* Controls popup */
 document.getElementById('controls-toggle').addEventListener('click', () => {
   document.getElementById('controls-popup').classList.toggle('open');
 });
 
 function updateControlsVisibility() {
   const activeModes = new Set();
-  activeModes.add(viewMode);           // '3d' or '2d'
+  activeModes.add(viewMode);
   if (viewMode === '3d' && isTracking) activeModes.add('track');
   if (editorMode) activeModes.add('edit');
 
@@ -599,9 +755,11 @@ function updateControlsVisibility() {
     const modes = el.getAttribute('data-mode').split(',');
     el.style.display = modes.some(m => activeModes.has(m)) ? '' : 'none';
   });
+  document.querySelectorAll('#controls-popup section').forEach(el => {
+    el.hidden = [...el.querySelectorAll('dl > div')].every(row => row.style.display === 'none');
+  });
 }
 
-/* Screenshot mode — hides all UI for clean screen captures */
 const screenshotBtn = document.getElementById('btn-screenshot');
 
 function toggleScreenshot() {
@@ -611,20 +769,19 @@ function toggleScreenshot() {
 
 screenshotBtn.addEventListener('click', toggleScreenshot);
 document.addEventListener('keydown', (e) => {
-  /* Editor toggle — works even when focused on inputs */
+  /* The editor keys come before the editable check, so they work while typing */
   if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyE') {
     e.preventDefault();
     toggleEditorMode();
+    if (editorMode) mapFilter.clear();
     return;
   }
-  /* Undo/redo — works even when focused on inputs */
   if (editorMode && e.ctrlKey && e.key === 'z' && !e.shiftKey) { e.preventDefault(); editorUndo(); return; }
   if (editorMode && e.ctrlKey && (e.key === 'Z' || (e.key === 'z' && e.shiftKey))) { e.preventDefault(); editorRedo(); return; }
   const editable = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
-  /* Alt+←/→ steps the Navicomputer history; once there is history, the galaxy owns the keys
-     (even at an end or in Spoogle) so an extra press can't navigate the page away */
+  /* Handled whenever there's history, even at its end, so an extra press can't leave the page */
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    /* On Mac, Option+Arrow is word-jump in text fields (browser back is Cmd+[) */
+    /* Option+Arrow jumps by word in Mac text fields */
     if (editable && IS_MAC) return;
     if (naviHistory.length) {
       e.preventDefault();
@@ -633,20 +790,19 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (editable) return;
-  /* Photo Mode's hide list only covers 3D chrome — in 2D it half-strips the UI with no visible undo */
+  /* In 2D, Photo Mode hides only half the UI and leaves no visible way back */
   if (e.key === 'F2' && viewMode === '3d') { e.preventDefault(); toggleScreenshot(); }
-  /* Bare 1/2/3 only (Ctrl+2 is a browser tab switch), and never mid-Muse — 2D hides Muse's exit affordance */
+  /* Never during Muse, because 2D hides its exit button */
   const museOn = document.getElementById('btn-muse')?.classList.contains('active');
   if (!e.ctrlKey && !e.altKey && !e.metaKey && !museOn) {
     if (e.key === '1') resetView();
     else if (e.key === '2') setViewMode('2d');
     else if (e.key === '3') setViewMode('3d');
   }
-  /* Close color picker on Escape */
+  if (e.key?.toLowerCase() === 'f' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) factionBox.click();
   if (e.key === 'Escape') escapeColorPicker();
 });
 
-/* Reset view — lerp back to default position */
 function resetView() {
   deselectBody();
   if (viewMode === '2d') {
@@ -656,11 +812,9 @@ function resetView() {
   }
 }
 
-/* Panel close */
 document.getElementById('panel-close').addEventListener('click', deselectBody);
 document.getElementById('context-panel').addEventListener('contextmenu', e => e.preventDefault());
 
-/* Status bar */
 function updateStatus() {
   if (!galaxyData) return;
   const bodies = Object.values(galaxyData.bodies);
@@ -687,12 +841,66 @@ function updateStatus() {
   document.getElementById('status-center').textContent = parts.join('  \u00b7  ');
 }
 
-/* View mode */
 let viewMode = '3d';
 const VIEW_KEY = 'mommyship-galaxy-view';
 
+/* No WebGPU, so 3D means reloading into the slow WebGL2 mode */
+let mapOnly = false;
+/* A view picked while loading waits here until init() knows whether to save it */
+let uiReady = false, earlyView = null;
+const SLOW_3D_TEXT = {
+  title: '3D Heads Up!',
+  noWebGPU: 'This browser doesn\u2019t support WebGPU, the graphics tech the 3D galaxy map is built on. ',
+  slow: 'You can still enjoy the 2D map, which has identical data but is easier to run.<br>If you want to try the 3D one anyway, you can give it a shot but it might take ages to load and run poorly. Go forth and explore!',
+  unavailableTitle: 'No 3D Here',
+  unavailable: 'It can\u2019t run the slower 3D view either, but everything on the 2D map still works.',
+  load: ['Load 3D Anyway', '3D Me'],
+  stay: ['2D For Safety', 'Stay 2D']
+};
+let slow3dDialog = null;
+
+function hasWebGL2() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return !!gl;
+}
+
+function offerSlow3d() {
+  if (!slow3dDialog) {
+    const canLoad = hasWebGL2();
+    const label = ([full, short]) => '<span class="gx-full">' + full + '</span><span class="gx-short">' + short + '</span>';
+    slow3dDialog = document.createElement('dialog');
+    slow3dDialog.className = 'gx-dialog';
+    slow3dDialog.setAttribute('aria-labelledby', 'slow-3d-title');
+    slow3dDialog.innerHTML = '<h2 class="gx-panel-name" id="slow-3d-title">' + (canLoad ? SLOW_3D_TEXT.title : SLOW_3D_TEXT.unavailableTitle) + '</h2>' +
+      '<p>' + SLOW_3D_TEXT.noWebGPU + (canLoad ? SLOW_3D_TEXT.slow : SLOW_3D_TEXT.unavailable) + '</p>' +
+      '<div class="gx-dialog-actions">' +
+      (canLoad ? '<button type="button" class="gx-btn" id="slow-3d-load">' + label(SLOW_3D_TEXT.load) + '</button>' : '') +
+      '<button type="button" class="gx-btn active" id="slow-3d-stay" autofocus>' + label(SLOW_3D_TEXT.stay) + '</button></div>';
+    document.body.appendChild(slow3dDialog);
+    const close = () => slow3dDialog.close();
+    slow3dDialog.querySelector('#slow-3d-stay').addEventListener('click', close);
+    slow3dDialog.querySelector('#slow-3d-load')?.addEventListener('click', () => {
+      const url = new URL(location.href);
+      url.searchParams.set('webgl', '1');
+      url.searchParams.set('view', '3d');
+      close(); // the Back button can restore this page as it was left
+      location.assign(url);
+    });
+    /* Only the backdrop reports the dialog as its target, because the padding sits on the children */
+    slow3dDialog.addEventListener('click', (e) => { if (e.target === slow3dDialog) close(); });
+    /* The map listens for its keys on window */
+    slow3dDialog.addEventListener('keydown', (e) => e.stopPropagation());
+  }
+  map2dView?.releaseKeys();
+  if (!slow3dDialog.open) slow3dDialog.showModal();
+}
+
 function setViewMode(mode) {
-  lsSet(VIEW_KEY, mode);
+  if (mapOnly && mode === '3d') { offerSlow3d(); return; }
+  /* A forced 2D map must not replace the saved view */
+  if (!uiReady) earlyView = mode;
+  else if (!mapOnly) lsSet(VIEW_KEY, mode);
   viewMode = mode;
   document.getElementById('btn-3d').classList.toggle('active', mode === '3d');
   document.getElementById('btn-2d').classList.toggle('active', mode === '2d');
@@ -706,10 +914,18 @@ function setViewMode(mode) {
 }
 
 document.getElementById('btn-3d').addEventListener('click', () => setViewMode('3d'));
-/* Same gate as the 1/2/3 keys: 2D hides Muse's exit affordance */
 document.getElementById('btn-2d').addEventListener('click', () => {
   if (document.getElementById('btn-muse')?.classList.contains('active')) return;
   setViewMode('2d');
+});
+
+const FACTION_COLORS_KEY = 'mommyship-galaxy-faction-colors';
+const factionBox = document.getElementById('faction-colors');
+factionBox.checked = lsGet(FACTION_COLORS_KEY) !== 'false';
+if (!factionBox.checked) mapFilter.setFactionColors(false);
+factionBox.addEventListener('change', () => {
+  lsSet(FACTION_COLORS_KEY, String(factionBox.checked));
+  mapFilter.setFactionColors(factionBox.checked);
 });
 
 const STATIONS_3D_KEY = 'mommyship-galaxy-stations-3d';
@@ -737,7 +953,6 @@ function bindStationSettings(systems) {
   });
 }
 
-/* App settings: on-open page and the galaxy offline download */
 function bindAppSettings() {
   const sel = document.getElementById('open-page-select');
   if (sel) {
@@ -751,7 +966,7 @@ function bindAppSettings() {
   const refresh = async () => {
     let status = null;
     try { status = await getGalaxyOfflineStatus(); } catch { }
-    /* The load-time check can land after a click started a download; don't re-enable mid-save */
+    /* A click can start a download while the status loads */
     if (busy) return;
     if (!status) {
       btn.textContent = 'Offline download unavailable';
@@ -788,7 +1003,6 @@ function bindAppSettings() {
   refresh();
 }
 
-/* Fullscreen toggle */
 const fullscreenBtn = document.getElementById('fullscreen-toggle');
 if (fullscreenBtn) {
   if (!document.documentElement.requestFullscreen) fullscreenBtn.hidden = true;
@@ -801,8 +1015,13 @@ if (fullscreenBtn) {
   });
 }
 
-export function init(data, cbs, systems) {
+export function init(data, cbs, systems, opts = {}) {
+  mapOnly = !!opts.mapOnly;
+  uiReady = true;
+  if (earlyView && !mapOnly) lsSet(VIEW_KEY, earlyView);
   galaxyData = data;
+  mapFilter.setData(data);
+  filterPanel.init(data, { onOpen: closeResults });
   callbacks = cbs || {};
   setEditorSystems(systems || null);
   updateStatus();
@@ -814,31 +1033,27 @@ export function init(data, cbs, systems) {
     callbacks: {
       onSelect: selectBody,
       onDeselect: deselectBody,
-      onTrack: (id) => { if (callbacks.onFlyTo) callbacks.onFlyTo(id); },
-      onUntrack: () => { if (callbacks.onUntrack) callbacks.onUntrack(); },
+      onTrack: (id) => { mapFilter.setTracked(id); if (callbacks.onFlyTo) callbacks.onFlyTo(id); },
+      onUntrack: () => { mapFilter.setTracked(null); if (callbacks.onUntrack) callbacks.onUntrack(); },
       onWake: () => callbacks.onWake2D?.()
     }
   });
-  /* Editor mode also works in 2D: any data mutation (edit, undo/redo, revert, import) must
-     drop the map's position, orbit, lane, color, and label caches */
-  systems?.onDataChanged?.(() => map2dView?.dataChanged());
-  /* ?view=2d|3d (launcher + app shortcuts) beats the saved view; '2' pressed during load still counts */
+  systems?.onDataChanged?.(() => { mapFilter.refresh(); map2dView?.dataChanged(); });
+  /* ?view= comes from the launcher and app shortcuts; viewMode holds a key pressed during load */
   const urlView = new URLSearchParams(location.search).get('view');
   const savedView = lsGet(VIEW_KEY);
-  const wanted = urlView === '2d' || urlView === '3d' ? urlView : savedView === '2d' ? '2d' : viewMode;
+  const wanted = mapOnly ? '2d' : urlView === '2d' || urlView === '3d' ? urlView : savedView === '2d' ? '2d' : viewMode;
   if (wanted !== viewMode) setViewMode(wanted);
   else map2dView.setActive(viewMode === '2d');
   bindAppSettings();
-  bindStationSettings(systems);
+  if (!mapOnly) bindStationSettings(systems);
   keepAwake();
 
   wireExportNav();
 
-  /* If editor mode was persisted, show the empty-state panel */
   if (editorMode && editorSystems) deselectBody();
   updateControlsVisibility();
 
-  /* Compass rose toggle — click center to shrink/restore, persisted in localStorage */
   const compassEl = document.getElementById('gx-compass');
   const smbhCircle = compassEl?.querySelector('#SMBH');
   if (smbhCircle) {
@@ -857,19 +1072,22 @@ export function init(data, cbs, systems) {
       applyCompass();
     });
   }
+
+  if (mapOnly && urlView === '3d') offerSlow3d();
 }
 
 export function getSelectedId() { return selectedId; }
 export function getViewMode() { return viewMode; }
 export function setTracking(v, id) {
   isTracking = v;
+  mapFilter.setTracked(v ? id : null);
   updateControlsVisibility();
-  /* Keep the 2D follow-cam honest: every 3D untrack path lands here */
+  /* Every 3D untrack path lands here */
   if (!map2dView) return;
   if (!v) map2dView.clearTracking();
   else if (id) map2dView.setTracked(id);
 }
-/* Returns false once 2D has nothing left to draw, which lets the paused loop park */
+/* Returns false once 2D has nothing left to draw */
 export function frame2d(delta, rotationTime, rotating, cinema) { return map2dView ? map2dView.frame(delta, rotationTime, rotating, cinema) : true; }
 export function get2DCamera() { return map2dView?.getCamera() || null; }
 

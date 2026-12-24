@@ -1,8 +1,5 @@
-/* Osminok Ocean Theme
-   Scoped to pages with .osminok-ocean wrapper.
-   Loaded globally via extra_css but inert without the wrapper class. */
+/* Loaded on every page through extra_css, so rules need an .osminok-* scope */
 
-/* Osminok fonts */
 @font-face {
   font-family: "Capriola";
   src: url("../assets/fonts/Capriola-Regular.woff2") format("woff2");
@@ -19,7 +16,6 @@
   font-display: swap;
 }
 
-/* Override Material palette to eliminate Mommyship color bleed */
 body:has(.osminok-ocean) {
   --md-default-fg-color: #CCC3C1;
   --md-default-fg-color--light: rgba(204, 195, 193, 0.7);
@@ -30,13 +26,11 @@ body:has(.osminok-ocean) {
   --md-typeset-a-color: #50A0FF;
 }
 
-/* Kill the space theme on ocean pages */
 body:has(.osminok-ocean) #warp-bg,
 body:has(.osminok-ocean) .galacticity-control {
   display: none !important;
 }
 
-/* Base: full-page ocean gradient on md-main */
 body:has(.osminok-ocean) {
   background: #000;
 }
@@ -55,17 +49,17 @@ body:has(.osminok-ocean) .md-main {
   ) !important;
 }
 
-/* The engine sets osm-next-live after its first frame; until then the old gradient stays */
+/* The engine sets osm-next-live after its first frame */
 body.osm-next-live:has(.osminok-next) .md-main {
   background: none !important;
 }
 
-/* onScroll writes the bio layers' display inline */
+/* onScroll in osminok.js writes display inline */
 body.osm-next-live:has(.osminok-next) .osminok-bio {
   display: none !important;
 }
 
-/* The engine's sky replaces the old storm, waves, and fade. Hidden, not removed, so the storm canvas keeps its size. */
+/* Hidden, not removed, so the storm canvas keeps its size */
 body.osm-next-live:has(.osminok-next) .ocean-surface {
   visibility: hidden;
 }
@@ -103,14 +97,13 @@ body:has(.osminok-ocean) .md-header__topic .md-ellipsis {
   -webkit-text-stroke: 0;
 }
 
-/* Reserve left nav space so content width matches the main site (only where the nav sidebar exists) */
+/* The nav sidebar's width, where the main site shows one */
 @media (width >= 76.25em) {
   body:has(.osminok-ocean) .md-content {
     margin-left: 12.1rem;
   }
 }
 
-/* Font swap: Capriola for body (slightly smaller), Gabriela for headings (slightly bigger) */
 body:has(.osminok-ocean) .md-typeset,
 body:has(.osminok-ocean) .md-nav,
 body:has(.osminok-ocean) .md-sidebar {
@@ -155,7 +148,7 @@ body:has(.osminok-ocean) .md-typeset h4 {
   font-family: "Gabriela", "Capriola", serif;
 }
 
-/* Stacking context so waves (z-index: -1) sit behind text */
+/* Stacking context for the z-index: -1 waves */
 body:has(.osminok-ocean) .md-content__inner {
   position: relative;
   isolation: isolate;
@@ -166,7 +159,6 @@ body:has(.osminok-ocean) .md-typeset {
   color: #CCC3C1;
 }
 
-/* Paragraph indentation for dense lore text */
 body:has(.osminok-ocean) .md-typeset p {
   text-indent: 2em;
 }
@@ -206,7 +198,6 @@ body:has(.osminok-ocean) .md-typeset blockquote {
   color: #C0BAB8;
 }
 
-/* Text-size rocker — override Mommyship pink, inherit body font */
 body:has(.osminok-ocean) .text-size-rocker__btn {
   font-family: "Capriola", sans-serif;
 }
@@ -226,18 +217,16 @@ body:has(.osminok-ocean) .text-size-rocker__btn[data-text-size="increase"]:activ
   background: #1e6a9e;
 }
 
-/* TOC active link — cyan to match headers */
 body:has(.osminok-ocean) .md-nav__link--current {
   color: #64D2E6 !important;
 }
 
-/* Override Mommyship pink hover (extra.css sets these as direct colors) */
+/* extra.css hardcodes these hover colors, so the palette above doesn't reach them */
 body:has(.osminok-ocean) .md-typeset a:hover,
 body:has(.osminok-ocean) .md-nav__link:hover {
   color: #78E6C8;
 }
 
-/* Scrollbar — matches rocker button tones */
 body:has(.osminok-ocean) ::-webkit-scrollbar {
   width: 8px;
 }
@@ -259,18 +248,12 @@ body:has(.osminok-ocean) {
   scrollbar-color: #2a7ab5 rgba(18, 25, 38, 0.5);
 }
 
-/* Hero h1 overlaps the wave zone — position: relative keeps it
-   above waves (z-index: -1). Top padding clears the header bar. */
 body:has(.osminok-ocean) .md-typeset h1 {
   position: relative;
   padding-top: 2rem;
   margin-top: 0;
 }
 
-/* Surface Waves + Megastorm — SVG wave layers over a canvas cloud/lightning
-   system. Container extends 2rem into the header so clouds blend seamlessly
-   into the header bar. ::after overlay fades everything into the page
-   gradient (more reliable than mask-image with GPU-promoted canvas). */
 .ocean-surface {
   position: absolute;
   top: -2rem;
@@ -283,8 +266,7 @@ body:has(.osminok-ocean) .md-typeset h1 {
   overflow: hidden;
 }
 
-/* Gradient overlay replaces mask-image — canvas GPU layers break
-   cross-boundary masking, but a painted overlay is always reliable */
+/* Not mask-image: GPU-promoted canvas layers break out of the mask */
 .ocean-surface::after {
   content: '';
   position: absolute;
@@ -324,7 +306,6 @@ body:has(.osminok-ocean) .md-typeset h1 {
   background-repeat: repeat-x;
 }
 
-/* Deep background swell — broad, lazy peak shifted left to x=720 */
 .wave-1 {
   height: 210px;
   bottom: -75px;
@@ -333,7 +314,6 @@ body:has(.osminok-ocean) .md-typeset h1 {
   animation: wave-scroll-1 4.8s linear infinite;
 }
 
-/* Main swell — original prototype curve, peak at x=811 */
 .wave-2 {
   height: 180px;
   bottom: -55px;
@@ -342,7 +322,6 @@ body:has(.osminok-ocean) .md-typeset h1 {
   animation: wave-scroll-2 3.2s linear infinite;
 }
 
-/* Cross-chop — tighter peak shifted right to x=880 */
 .wave-3 {
   height: 140px;
   bottom: -25px;
@@ -351,7 +330,6 @@ body:has(.osminok-ocean) .md-typeset h1 {
   animation: wave-scroll-3 2.2s linear infinite;
 }
 
-/* Surface chop — asymmetric, quick rise to x=620, long descent */
 .wave-4 {
   height: 100px;
   bottom: 0;
@@ -360,8 +338,7 @@ body:has(.osminok-ocean) .md-typeset h1 {
   animation: wave-scroll-4 1.4s linear infinite;
 }
 
-/* Each scrolls one tile width with vertical heave for cross-chop.
-   Alternating left/right so overlapping crests interfere. */
+/* Each travels exactly its wave's background-size, so the loop has no seam */
 @keyframes wave-scroll-1 {
   0%   { transform: translateX(0)       translateY(0); }
   25%  { transform: translateX(400px)   translateY(10px); }
@@ -394,8 +371,6 @@ body:has(.osminok-ocean) .md-typeset h1 {
   100% { transform: translateX(-1000px) translateY(0); }
 }
 
-/* Bioluminescence layers — three depth zones appended by osminok.js.
-   Each has independent opacity, parallax, and creature morphology. */
 .osminok-bio {
   position: fixed;
   top: 0;
@@ -409,10 +384,9 @@ body:has(.osminok-ocean) .md-typeset h1 {
   contain: layout paint style;
 }
 
-/* Abyss sits above the bio layers (z-index: 1); its SVG waves crest upward into the content */
 .ocean-abyss {
   position: relative;
-  z-index: 2;
+  z-index: 2; /* above the bio layers */
   width: 100%;
   height: 200px;
   pointer-events: none;
@@ -445,12 +419,8 @@ body:has(.osminok-ocean) .md-typeset h1 {
   100% { transform: translate3d(85px, 0, 0); }
 }
 
-/* Dive Page
-   Full-depth ocean column at 10px per meter (~121,000px).
-   h4s are invisible spacers, h3s are ghostly depth watermarks.
-   All non-essential chrome hidden for full immersion. */
+/* Dive page */
 
-/* Kill all scrollbars — root (html for Firefox), body, and TOC sidebar */
 html:has(.osminok-dive) {
   scrollbar-width: none;
 }
@@ -468,8 +438,7 @@ body:has(.osminok-dive) .md-sidebar__scrollwrap::-webkit-scrollbar {
   display: none;
 }
 
-/* Keep header bar visible as the cloud ceiling — min-height prevents
-   flex collapse when all children are hidden */
+/* min-height stops the header collapsing once its children are hidden */
 body:has(.osminok-dive) .md-header {
   min-height: 2.4rem;
 }
@@ -478,7 +447,6 @@ body:has(.osminok-dive) .md-header__inner {
   min-height: 2.4rem;
 }
 
-/* Break controls out of md-grid's max-width so they pin to viewport edge */
 body:has(.osminok-dive) .submarine-toggle {
   position: absolute;
   right: 3.2rem;
@@ -494,7 +462,6 @@ body:has(.osminok-dive) .dive-volume-header {
   transform: translateY(-50%);
 }
 
-/* Strip header contents down to bare cloud ceiling */
 body:has(.osminok-dive) .md-header__button.md-logo,
 body:has(.osminok-dive) .md-header__button[for="__drawer"],
 body:has(.osminok-dive) .md-header__title,
@@ -519,9 +486,7 @@ body:has(.osminok-next) .md-header {
   box-shadow: none;
 }
 
-/* No left nav on dive — zero the reserved margin.
-   overflow: visible lets ocean-surface extend to full viewport width.
-   TOC sidebar becomes a fixed overlay so it doesn't steal flex width. */
+/* overflow: visible lets .ocean-surface span the viewport */
 body:has(.osminok-dive) .md-content {
   margin-left: 0;
   max-width: 100%;
@@ -542,7 +507,7 @@ body:has(.osminok-dive) .md-sidebar--secondary {
   z-index: 3;
 }
 
-/* Heading spacing — 1000px per 100m interval (10px per meter, ~121,000px total) */
+/* One heading per 100 m, at 10px per meter: h3s mark each 1,000 m, h4s the rest */
 body:has(.osminok-dive) .md-typeset h3,
 body:has(.osminok-dive) .md-typeset h4 {
   height: 1000px;
@@ -554,12 +519,10 @@ body:has(.osminok-dive) .md-typeset h4 {
   contain-intrinsic-size: auto 1000px;
 }
 
-/* h4s (100m markers) — invisible spacers preserving scroll distance */
 body:has(.osminok-dive) .md-typeset h4 {
   visibility: hidden;
 }
 
-/* h3s (1,000m markers) — ghostly centered depth watermarks */
 body:has(.osminok-dive) .md-typeset h3 {
   display: flex;
   align-items: center;
@@ -572,7 +535,7 @@ body:has(.osminok-dive) .md-typeset h3 {
   text-shadow: 0 0 20px rgba(192, 216, 240, 0.06);
 }
 
-/* "??????" heading — ominous glow at the threshold of the unknown */
+/* The "??????" heading */
 body:has(.osminok-dive) .md-typeset h3#_1 {
   color: rgba(110, 30, 160, 0.2);
   font-size: 3.5em;
@@ -587,20 +550,18 @@ body:has(.osminok-next) .md-typeset h1 {
   animation: none;
 }
 
-/* dive-next's four altitude headings span its data-home of −100 m */
+/* Four headings span the page's data-home of −100 m */
 body:has(.osminok-next) .md-typeset .osm-air {
   height: 250px;
   contain-intrinsic-size: auto 250px;
   border-bottom: none;
 }
 
-/* Hide permalink anchors on dive headings */
 body:has(.osminok-dive) .md-typeset h3 .headerlink,
 body:has(.osminok-dive) .md-typeset h4 .headerlink {
   display: none;
 }
 
-/* Phase 2: Submarine toggle — replaces palette on osminok pages */
 .submarine-toggle {
   display: inline-flex;
   align-items: center;
@@ -634,12 +595,11 @@ body:has(.osminok-dive) .md-typeset h4 .headerlink {
   background-color: currentColor;
 }
 
-/* Phase 3: Expanded surface + alt-lightning canvas */
+/* Mirrored as vh * 0.66 in osminok.js */
 body:has(.osminok-dive) .ocean-surface {
   height: 66vh;
 }
 
-/* Must sit above storm-canvas (later in DOM but needs to be visible on top) */
 .storm-light-canvas {
   position: absolute;
   top: 0;
@@ -649,51 +609,44 @@ body:has(.osminok-dive) .ocean-surface {
   z-index: 1;
 }
 
-/* Rain canvas — above waves (z:2) but below ::after fade (z:10) */
 .rain-canvas {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
-  z-index: 5;
+  z-index: 5; /* above the waves, below .ocean-surface::after */
   pointer-events: none;
 }
 
-/* TOC styling — dive page depth markers */
-
-/* Hide the "Table of Contents" title label */
 body:has(.osminok-dive) .md-nav--secondary .md-nav__title {
   display: none;
 }
 
-/* h4 entries (100m ticks) — small, tight */
+/* The h4 entries */
 body:has(.osminok-dive) .md-nav--secondary .md-nav .md-nav__link {
   font-size: 0.65em;
   padding: 0 0.6em;
   line-height: 1.4;
 }
 
-/* h3 entries (1,000m markers) — bolder */
+/* The h3 entries */
 body:has(.osminok-dive) .md-nav--secondary > .md-nav__list > .md-nav__item > .md-nav__link {
   font-size: 0.85em;
   font-weight: 600;
 }
 
-/* TOC links — uniform dim opacity; --current class (below) highlights the active one */
 body:has(.osminok-dive) .md-nav--secondary .md-nav__link {
   opacity: 0.15;
   text-shadow: 0 0 4px currentColor;
   transition: opacity 0.3s, text-shadow 0.15s, transform 0.15s;
 }
 
-/* Current depth marker — bright glow + slight scale */
 body:has(.osminok-dive) .md-nav--secondary .md-nav__link--current {
   text-shadow: 0 0 12px currentColor, 0 0 4px currentColor !important;
   transform: scale(1.12);
 }
 
-/* "Surface" pill — all Osminok pages */
 body:has(.osminok-ocean) .md-top {
   background: rgba(18, 25, 38, 0.4) !important;
   backdrop-filter: blur(6px);
@@ -704,12 +657,10 @@ body:has(.osminok-ocean) .md-top {
   font-family: "Capriola", sans-serif;
 }
 
-/* 25% brightness boost on dive bio layers — GPU-composited, no per-particle changes */
 body:has(.osminok-dive) .osminok-bio {
   filter: brightness(1.25);
 }
 
-/* Phase 6: Marine snow — fixed overlay for falling particles */
 .marine-snow {
   position: fixed;
   top: 0;
@@ -720,7 +671,7 @@ body:has(.osminok-dive) .osminok-bio {
   z-index: 1;
 }
 
-/* Landing page — swirly stars background + CSS wave ring */
+/* Landing page */
 
 .swirly-stars {
   position: fixed;
@@ -731,7 +682,6 @@ body:has(.osminok-dive) .osminok-bio {
   z-index: 0;
 }
 
-/* Hide storm surface on landing — stars replace it */
 body:has(.osminok-landing) .ocean-surface {
   display: none;
 }
@@ -749,7 +699,7 @@ body:has(.osminok-landing) .ocean-surface {
   transition: box-shadow 0.4s ease-out;
 }
 
-/* Radar sweep — conic gradient masked to a hollow ring */
+/* --glow-angle and radar-sweep live in extra.css */
 .ring::after {
   content: "";
   position: absolute;
@@ -784,7 +734,7 @@ body:has(.osminok-landing) .ocean-surface {
   box-shadow: inset 0 0 60px 0 rgba(0, 0, 0, 0.6);
 }
 
-/* Third wave — deep background swell, darker and slower */
+/* This and the two pseudo-elements are the sky; their rotating rounded edges draw the waves */
 .ringswell {
   position: absolute;
   top: 0;
@@ -797,8 +747,6 @@ body:has(.osminok-landing) .ocean-surface {
   animation: ring-swell-spin 14s linear infinite;
 }
 
-/* Pseudo-elements are the rotating "sky" — dark, with rounded edges
-   creating the wave boundary against the ocean background */
 .ringwave::before,
 .ringwave::after {
   content: '';
@@ -832,7 +780,6 @@ body:has(.osminok-landing) .ocean-surface {
   to { transform: translate(-50%, -75%) rotate(360deg); }
 }
 
-/* Content floats above the wave surface */
 .ring-content {
   position: absolute;
   top: 0;
@@ -879,7 +826,6 @@ body:has(.osminok-landing) .ocean-surface {
   text-shadow: 0 0 12px rgba(100, 210, 230, 0.5);
 }
 
-/* Dive Overlay — intro screen with volume + Dive button */
 .dive-overlay {
   position: fixed;
   inset: 0;
@@ -1027,12 +973,10 @@ body:has(.osminok-landing) .ocean-surface {
   color: transparent;
 }
 
-/* Lock scroll while overlay is visible */
 body:has(.dive-overlay:not(.dive-overlay--hidden)) {
   overflow: hidden !important;
 }
 
-/* Header volume slider — ghostly, compact, next to submarine button */
 .dive-volume-header {
   display: inline-flex;
   align-items: center;
@@ -1073,7 +1017,7 @@ body:has(.dive-overlay:not(.dive-overlay--hidden)) {
   cursor: pointer;
 }
 
-/* dive-next overlay: black until the engine's first frame, then its canvas draws the stars and aurora behind the card */
+/* Black until the engine's canvas can show behind the card */
 body:has(.osminok-next) .dive-overlay {
   background: #000;
   backdrop-filter: none;
@@ -1085,7 +1029,6 @@ body.osm-next-live:has(.osminok-next) .dive-overlay {
   background: transparent;
 }
 
-/* The page waits for Dive! */
 body:has(.osminok-next) :is(.md-header, .md-container) {
   transition: opacity 0.6s ease-out;
 }
@@ -1094,7 +1037,6 @@ body:has(.osminok-next):has(.dive-overlay:not(.dive-overlay--hidden)) :is(.md-he
   opacity: 0;
 }
 
-/* One shape at every size; the type rides the card's width */
 body:has(.osminok-next) .dive-overlay__card {
   --card: min(92vw, max(64dvh, 18rem));
   container-type: inline-size;
@@ -1109,7 +1051,6 @@ body:has(.osminok-next) .dive-overlay__card {
   gap: calc(var(--card) * 0.035);
 }
 
-/* Auto margins share the card's spare height evenly, on top of the gap */
 body:has(.osminok-next) .dive-overlay__card :is(.dive-overlay__hint, .dive-overlay__volume) {
   margin-block-start: auto !important;
 }
@@ -1155,7 +1096,7 @@ body:has(.osminok-next) .dive-overlay__volume .osm-volume {
   font-size: max(0.75rem, 3.6cqi);
 }
 
-/* Not an abbr: the site's abbr tooltips key on .md-typeset, which the overlay leaves when the engine moves it to body */
+/* Not an abbr: those tooltips key on .md-typeset, which the overlay leaves when the engine moves it to body */
 body:has(.osminok-next) .osm-fathom {
   position: relative;
   text-decoration: underline dotted rgba(100, 210, 230, 0.6);
@@ -1185,7 +1126,7 @@ body:has(.osminok-next) .osm-fathom:is(:hover, :focus-visible)::after {
   opacity: 1;
 }
 
-/* Fixed size; osminok.js shrinks the label to fit */
+/* fitBtnLabel in osminok.js shrinks the label to fit */
 body:has(.osminok-next) .dive-overlay__btn {
   display: grid;
   place-items: center;
@@ -1206,7 +1147,6 @@ body:has(.osminok-next) .dive-overlay__btn-text {
   text-wrap: balance;
 }
 
-/* dive-next's volume slider, the same component in the card and the header */
 body:has(.osminok-next) .osm-volume {
   --fill: 0.5;
   --thumb: 2.1em;
@@ -1263,7 +1203,7 @@ body:has(.osminok-next) .osm-volume input[type="range"] {
   background: none;
 }
 
-/* The unseen native thumb matches the drawn one, so a click lands where it looks */
+/* The invisible native thumb matches the drawn one, so clicks land where they look */
 body:has(.osminok-next) .osm-volume input[type="range"]::-webkit-slider-thumb {
   width: var(--thumb);
   height: var(--thumb);
@@ -1299,7 +1239,6 @@ body:has(.osminok-next) .osm-volume:has(input:focus-visible) {
   }
 }
 
-/* Submarine and volume share one group, so they can never overlap */
 body:has(.osminok-next) .osm-header-controls {
   position: absolute;
   inset-inline-end: 0.8rem;
@@ -1326,7 +1265,7 @@ body:has(.osminok-next) .dive-volume-header .osm-volume {
   font-size: 0.62rem;
 }
 
-/* Past 9 km the depth meter dims from the top down; osminok.js writes the --osm-toc-* values */
+/* onScroll in osminok.js writes the --osm-toc-* values */
 body:has(.osminok-next) .md-sidebar--secondary {
   opacity: var(--osm-toc-alpha, 1);
 }
@@ -1335,7 +1274,7 @@ body:has(.osminok-next) .md-sidebar--secondary .md-sidebar__scrollwrap {
   mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--osm-toc-top, 1)), #000 var(--osm-toc-reach, 0%));
 }
 
-/* Light Eaters: each glyph goes once --osm-eat passes its roll --r, and the lines go in strips */
+/* Each glyph fades out as --osm-eat nears its roll, --r */
 body:has(.osminok-next) .osm-bit {
   opacity: clamp(0, calc((var(--r) - var(--osm-eat, 0)) * 14), 1);
 }
@@ -1358,7 +1297,7 @@ body:has(.osminok-next) .md-typeset :is(h3#_1, .osm-air)::after {
   content: none;
 }
 
-/* Reduced motion — dive page excluded (the page IS the motion) */
+/* The dive page is exempt, as in osminok.js */
 @media (prefers-reduced-motion: reduce) {
   body:has(.osminok-ocean):not(:has(.osminok-dive)) .md-typeset h1,
   body:has(.osminok-ocean):not(:has(.osminok-dive)) .md-typeset h2 {

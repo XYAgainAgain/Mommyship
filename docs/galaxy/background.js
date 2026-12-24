@@ -32,7 +32,7 @@ for (const entry of STAR_PALETTE) {
   cumulativeWeights.push(running / totalWeight);
 }
 
-/* WebGPU has no variable-size point sprites — use instanced billboard quads instead */
+/* Billboard quads, because WebGPU draws every point at 1 px */
 function buildTwinkleGeometry() {
   const rng = createRng(STAR_SEED);
 
@@ -97,8 +97,7 @@ function hslToRgb(h, s, l) {
   return [f(0), f(8), f(4)];
 }
 
-/* Distant firmament galaxies: spiral particle quads on the far sphere, packed vec4
-   attributes (gA0 center+spinRate, gA1 rest offset+size, gA2 axis+brightness). */
+/* gA0 = center + spinRate, gA1 = rest offset + size, gA2 = axis + brightness */
 function buildGalaxyGeometry() {
   const rng = createRng(FIRMAMENT_GAL_SEED * 7 + 3);
   const TAU = Math.PI * 2;
@@ -167,7 +166,7 @@ function buildGalaxyGeometry() {
   return geo;
 }
 
-export async function createBackground(scene) {
+export async function createBackground(scene, backdrop) {
   const skyboxGeo = new THREE.SphereGeometry(SKYBOX_RADIUS, 64, 32);
   const skyboxMat = new MeshBasicNodeMaterial();
   skyboxMat.positionNode = skyboxVert();
@@ -176,9 +175,8 @@ export async function createBackground(scene) {
   skyboxMat.depthWrite = false;
 
   const skybox = new THREE.Mesh(skyboxGeo, skyboxMat);
-  scene.add(skybox);
+  backdrop.add(skybox);
 
-  /* Instanced billboard quads — replaces THREE.Points which are 1px on WebGPU */
   const twinkleMat = new MeshBasicNodeMaterial();
   twinkleMat.positionNode = starfieldVert();
   twinkleMat.fragmentNode = starfieldFrag();
@@ -186,13 +184,13 @@ export async function createBackground(scene) {
   twinkleMat.depthWrite = false;
   twinkleMat.transparent = true;
   twinkleMat.side = THREE.DoubleSide;
+  twinkleMat.forceSinglePass = true;
 
   const twinkleGeo = buildTwinkleGeometry();
   const twinkle = new THREE.Mesh(twinkleGeo, twinkleMat);
   twinkle.frustumCulled = false;
   scene.add(twinkle);
 
-  /* depthTest ON — foreground must occlude the firmament */
   const galaxyMat = new MeshBasicNodeMaterial();
   galaxyMat.positionNode = galaxyVert();
   galaxyMat.fragmentNode = galaxyFrag();
@@ -200,13 +198,13 @@ export async function createBackground(scene) {
   galaxyMat.depthWrite = false;
   galaxyMat.transparent = true;
   galaxyMat.side = THREE.DoubleSide;
+  galaxyMat.forceSinglePass = true;
 
   const galaxies = new THREE.Mesh(buildGalaxyGeometry(), galaxyMat);
   galaxies.frustumCulled = false;
   scene.add(galaxies);
 
-  /* Galaxies take rotationTime so the pause button freezes their spin;
-     skybox/twinkle stay on wall clock — ambient sparkle, not motion */
+  /* galaxyTime stops while paused; time never does */
   function update(time, galaxyTime, cameraPos) {
     skyboxUTime.value = time;
     starfieldUTime.value = time;

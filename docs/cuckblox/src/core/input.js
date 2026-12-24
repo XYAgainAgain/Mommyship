@@ -1,7 +1,4 @@
-// CUCKBLOX input adapters. Each physical control carries two meanings: what it does in play, and what it
-// does in menus. The shell decides which one applies; adapters only report presses and releases.
-
-/** Keyboard: event.code → { game, menu }. */
+/** Each control has an in-play and a menu meaning; the shell picks one. */
 export const KEYS = {
   ArrowLeft: { game: 'left', menu: 'left' },
   ArrowRight: { game: 'right', menu: 'right' },
@@ -20,12 +17,12 @@ export const KEYS = {
   NumpadEnter: { game: null, menu: 'confirm' },
 };
 
-/** Standard-mapping gamepad: control id → { game, menu, test(pad, wasDown) }. */
+// Button and axis indexes are the W3C standard gamepad mapping
 const STICK = 0.5;
 const TRIGGER_PULL = 0.4;
 const TRIGGER_LET_GO = 0.2;
 const btn = (i) => (p) => !!p.buttons[i]?.pressed;
-// Triggers are analog and every press spins, so they let go lower than they press: a half-pull can't chatter
+// Analog, so a lower release point keeps a half-pull from chattering
 const trigger = (i) => (p, was) => (p.buttons[i]?.value ?? 0) > (was ? TRIGGER_LET_GO : TRIGGER_PULL);
 export const PAD = {
   left: { game: 'left', menu: 'left', test: (p) => btn(14)(p) || p.axes[0] < -STICK },
@@ -45,7 +42,6 @@ export const PAD = {
 };
 
 export class KeyboardInput {
-  /** @param {HTMLElement} target focusable game surface; @param {(c: {game, menu, down}) => void} onControl */
   constructor(target, onControl) {
     this.target = target;
     this.onControl = onControl;
@@ -53,7 +49,6 @@ export class KeyboardInput {
     this.onKeyDown = (e) => {
       const c = KEYS[e.code];
       if (!c) return;
-      // Claimed keys never scroll the page or reach the site's own shortcuts
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat || this.held.has(e.code)) return;
@@ -72,7 +67,7 @@ export class KeyboardInput {
     target.addEventListener('keyup', this.onKeyUp);
   }
 
-  /** Lets go of everything without reporting releases (the shell resets its own state). */
+  /** Reports no releases. */
   clear() {
     this.held.clear();
   }
@@ -90,7 +85,6 @@ export class GamepadInput {
     this.lastIndex = null;
   }
 
-  /** Call once per frame; reports edges for every connected standard-mapping pad. */
   poll() {
     if (!navigator.getGamepads) return;
     const seen = new Set();
@@ -107,7 +101,7 @@ export class GamepadInput {
         this.onControl({ game: c.game, menu: c.menu, down: now });
       }
     }
-    // A pad that vanishes mid-press must let go of everything it was holding
+    // A pad that vanishes mid-press lets go of everything
     for (const [key, down] of this.state) {
       const [index, id] = key.split(':');
       if (seen.has(index)) continue;
@@ -120,22 +114,20 @@ export class GamepadInput {
     for (const k of this.state.keys()) this.state.set(k, true);
   }
 
-  /** Rumbles the pad pressed last, `strength` 0–1. Chromium browsers have `playEffect`; Firefox has none, so it
-   *  stays still there. */
+  /** `strength` is 0–1. Firefox has no `playEffect`. */
   rumble(ms, strength) {
     try {
       const pad = [...(navigator.getGamepads?.() ?? [])].find((p) => p?.index === this.lastIndex);
       pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: Math.min(1, strength + 0.2) })?.catch?.(() => {});
     } catch {
-      // Rumble is optional; a pad that refuses it just stays still
+      // Rumble is optional
     }
   }
 }
 
 export const HELD_ACTIONS = new Set(['left', 'right', 'softDrop', 'hardDrop']);
 
-/** Feeds game actions to the engine. Held actions count overlapping sources (two keys, a key plus a pad) so the
- *  engine sees one press and one release; rotate and hold pass every press through, as in Lightblocks. */
+/** Overlapping sources of a held action reach the engine as one press; rotate and hold pass through, as in Lightblocks. */
 export class GameControls {
   constructor() {
     this.game = null;

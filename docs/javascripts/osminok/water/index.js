@@ -11,15 +11,15 @@ import { createTrench, TRENCH, TRENCH_KNOBS } from './trench.js';
 
 export { SHAFTS, GLOWFOG, SNOW, MURK, STRATA, BUBBLES, AFTER_MURK, TRENCH };
 
-/* Written into the kit's CURRENT once at import, so a rebuild keeps panel tuning */
+/* Written into CURRENT once at import, so a rebuild keeps panel tuning */
 export const WATER_CURRENT = { churn: 3, churnDepth: 150, undertow: 0.1, churnSize: 10, churnRate: 0.3, surge: 3.5, drift: 0.69 };
 for (const [k, v] of Object.entries(WATER_CURRENT)) CURRENT[k].value = v;
 
-export const GLOW = { tumble: uniform(0.25) }; // m of orbit at the surface; stirAt fades it with depth
+export const GLOW = { tumble: uniform(0.25) }; // m of orbit at the surface
 
 export const WATER_LIMITS = { murkSlabs: MURK_SLABS.length };
 
-/* Panel rows as [bag, key, label, min, max, step], shared by the water lab and the dive's dev panel */
+/* items: [bag, key, label, min, max, step] */
 export const WATER_KNOBS = [
   {
     title: 'Churn',
@@ -123,7 +123,6 @@ const palette = (h) => mix(
   smoothstep(0.5, 1, h),
 );
 
-/* Dev glows that prove the water reads the light buffer */
 function testGlows() {
   // aA = (seed x, seed y, dist m, phase), aB = (size m, hue, pulse hz, swim m/s)
   const geo = instancedQuads(GLOW_COUNT, ['aA', 'aB'], (rng, row) => {
@@ -133,7 +132,6 @@ function testGlows() {
   const a = slot('aA'), b = slot('aB');
   const opts = { padX: 1.15, padY: 1.2, margin: 4 };
   const base = wrapWindow({ seed: a.xy, dist: a.z, swim: b.w, ...opts });
-  // Two orbits at unrelated rates, so a glow near the surface tumbles on no fixed circle
   const spin = (hz, ph) => vec2(wave(hz, ph), wave(hz, ph.add(0.25)));
   const tumble = spin(b.z.mul(1.7).add(0.12), a.w).add(spin(b.z.mul(3.9).add(0.3), a.w.mul(2.3)).mul(0.45))
     .mul(GLOW.tumble.mul(stirAt(base.y.negate())));
@@ -147,12 +145,10 @@ function testGlows() {
   return { seen, glow };
 }
 
-/* MURK_ON is module state, so only the newest water writes it; a stale one disposed late leaves it alone */
+/* MURK_ON is module state, so only the newest water writes it */
 let activeWater = null;
 
-/* The open-water column. Add `group` to the scene and `lightGroup` to the light buffer's scene, and set
-   `background` as the scene's backgroundNode, or hand `backdropAt` (depth node → vec4) to a sky that paints
-   its own. The light buffer stays the caller's. */
+/* background goes on scene.backgroundNode, or backdropAt (depth node → vec4) to a sky. The caller owns the light buffer. */
 export function createWater({ lightBuffer, glows = false }) {
   const background = columnBackdrop(lightBuffer);
   const snow = SNOW_LAYERS.map((L) => snowLayer(L, lightBuffer));
@@ -173,9 +169,8 @@ export function createWater({ lightBuffer, glows = false }) {
     density: { snow: 1, bubbles: 1, murk: MURK_SLABS.length },
     counts: () => ({ snow: snow.reduce((n, m) => n + m.geometry.instanceCount, 0), ...bubbles.counts }),
     get glowsOn() { return dev.seen.visible; },
-    /* lightGroup hides with the glows, so an empty light scene tells the caller it can skip the buffer */
+    /* An empty light scene tells the caller it can skip the buffer */
     setGlows(on) { dev.seen.visible = lightGroup.visible = on; },
-    /* Per-layer switches, on top of the density */
     setShown(next) { Object.assign(show, next); water.setDensity({}); },
     setDensity({ snow: s = water.density.snow, bubbles: bb = water.density.bubbles, murk: mk = water.density.murk }) {
       const unit = (f) => Math.min(Math.max(f, 0), 1) || 0;
@@ -194,7 +189,7 @@ export function createWater({ lightBuffer, glows = false }) {
         if (activeWater === water) MURK_ON[i].value = m.visible ? 1 : 0;
       });
     },
-    /* `dt` in s and `depth` (the view center's, m) drive the trench's bubble streams */
+    /* dt in s; depth of the view's center, m */
     update(camera, dt = 0, depth = -camera.position.y) {
       placeMurk(murk, camera);
       trench.update(dt, depth);

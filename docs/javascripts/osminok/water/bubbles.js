@@ -14,33 +14,32 @@ export const BUBBLES = {
   bright: uniform(0.7),
   lit: uniform(1.5),
   size: uniform(1),
-  rise: uniform(1), // multiplies each bubble's rise speed
-  reach: uniform(1), // multiplies each bubble's deepest depth
-  wobble: uniform(1), // multiplies each bubble's zigzag, which grows with its size
-  flatten: uniform(1), // how far big bubbles squash into wobbling caps
+  rise: uniform(1),
+  reach: uniform(1), // × each bubble's deepest depth
+  wobble: uniform(1),
+  flatten: uniform(1),
   glint: uniform(0.15),
-  // All bubbles stay until a sky thins them: it sets these while it lives and puts them back
-  top: uniform(1), // share kept in the top band, where the surface's waves kick them up
-  deep: uniform(1), // share of drifting bubbles kept below it; vents and bursts keep all theirs
+  // A sky sets these while it lives and puts them back
+  top: uniform(1), // share kept in the top band
+  deep: uniform(1), // share of floaters kept below it
   band: uniform(100), // m
-  kick: uniform(0), // 0–1: how much the passing swell gathers the top band's bubbles under its crests
+  kick: uniform(0), // 0–1; gathers the top band under the swell's crests
 };
 
-/* High-tier counts; tiers keep a prefix, so streams and bursts drop whole emitters */
+/* High tier; the others keep a prefix, so streams and bursts drop whole emitters */
 export const BUBBLE_COUNTS = { floaters: 2600, streams: 30, perStream: 26, bursts: 18, perBurst: 26 };
 
 const GLINT = vec3(0.6, 0.66, 0.78);
-const PUSH = 2.2; // 1/s decay of a burst's outward push
-const MIN_PX = 6; // CSS px across the smallest bubble; any smaller and the rim and clear center merge
+const PUSH = 2.2; // 1/s
+const MIN_PX = 6; // CSS px across; any smaller and the rim and clear center merge
 
-/* m/s for a bubble of radius r m: small ones stream slowly, big ones race up */
+/* m/s for radius r m */
 const riseOf = (r) => 0.22 + 2.6 * Math.sqrt(r);
-/* Diameter (m) for radius r at dist d: grown with distance, and never under MIN_PX on screen */
+/* Diameter (m) for radius r at d m */
 const seenSize = (r, d) => max(r.mul(2).mul(max(d.div(18), 1)), d.mul(MIN_PX / PX_PER_M).div(uTextDist));
 const win = { padX: 1.15, padY: 1.2, margin: 0.6 };
 
-/* 0 where a wrapWindow origin moved by `offset` (vec2, m) leaves its window, so rewrap would bring it back across the
-   screen; the window edges sit off screen. Pads and margin are `win`'s. */
+/* 0 where origin plus offset (vec2, m) leaves `win`'s window, since rewrap brings it back across the screen */
 function edgeFade(origin, offset, dist) {
   const halfH = dist.mul(uTanHalf);
   const span = vec2(halfH.mul(uAspect).mul(2 * win.padX).add(2 * win.margin), halfH.mul(2 * win.padY).add(2 * win.margin));
@@ -49,7 +48,7 @@ function edgeFade(origin, offset, dist) {
   return inside(at.x).mul(inside(at.y));
 }
 
-/* One bubble's look. `r` is the radius node (m), `fade` a 0–1 node built from vertex-stage values. */
+/* r in m; fade is a 0–1 node built from vertex-stage values */
 function bubbleMesh(geo, light, { center, dist, r, diameter, jiggle, fade, eddyX }) {
   const flat = smoothstep(0.05, 0.16, r).mul(BUBBLES.flatten);
   const stretch = vec2(flat.mul(jiggle.mul(0.05).add(0.1)).add(1), flat.mul(jiggle.mul(0.05).add(0.12)).oneMinus());
@@ -70,21 +69,19 @@ function bubbleMesh(geo, light, { center, dist, r, diameter, jiggle, fade, eddyX
     .add(GLINT.mul(BUBBLES.glint));
   const color = lit.mul(shape).mul(haze(dist)).mul(fadeV);
   const position = center.add(vec3(positionLocal.xy.mul(size), 0));
-  // After the murk and veiled by the slabs in front, since bubbles span the slab distances
   const mesh = instancedMesh(geo, veil(spriteMaterial(position, vec4(color, 1))));
   mesh.renderOrder = AFTER_MURK;
   return mesh;
 }
 
-/* 0–1 keep for a bubble with random `r` (0–1) at `center`: a sparse share in the top band, gathered under the
-   swell's crests, and `below` (a share, or 1 for all) under it. Soft, so a bubble fades as its share moves past it. */
+/* 0–1 keep for a bubble with random r (0–1); below is the share kept under the top band, null for all */
 function thinned(center, r, below = null) {
   const depth = center.y.negate();
   const crest = cos(center.x.div(CURRENT.surgeLen).sub(cycles(CURRENT.surgeHz)).mul(TAU)).mul(0.5).add(0.5);
   const kicked = crest.mul(1.6).mul(exp(depth.div(BUBBLES.band.max(1)).mul(-0.7)).mul(0.5).add(0.5));
   const top = BUBBLES.top.mul(mix(float(1), kicked, BUBBLES.kick));
   const share = mix(top, below ?? float(1), smoothstep(BUBBLES.band.mul(0.8), BUBBLES.band, depth));
-  // A whole share keeps every bubble at full light, which the soft edge alone would dim above 0.96
+  // The soft edge alone dims a whole share where r is above 0.96
   return max(smoothstep(r.sub(0.04), r.add(0.04), clamp(share, 0, 1)), step(0.9999, share));
 }
 
@@ -111,7 +108,6 @@ function floaters(light, count) {
   });
 }
 
-/* Each bubble speeds up and grows as it rises, so the spacing widens upward; a vent sputters in runs and gaps */
 function streams(light, n, per) {
   // aA = (seed x, seed y, dist m, vent id), aB = (radius m, slot in cycle, zigzag hz, zigzag phase),
   // aC = (cycles/s, start speed m/s, acceleration m/s², deepest m)
@@ -133,7 +129,7 @@ function streams(light, n, per) {
   const total = uCycle.mul(turns).add(b.y);
   const phase = fract(total);
   const t = phase.mul(PERIOD).div(turns); // s since this bubble left the vent
-  // Emission count in release order: a higher slot leaves earlier in each cycle. mod turns runs it on across the clock wrap.
+  // In release order, since a higher slot leaves earlier; mod turns carries the count across the clock wrap
   const emitted = mod(floor(total), turns).mul(per).add(per - 1).sub(floor(b.y.mul(per)));
   const on = step(0.3, hash21(vec2(floor(emitted.div(3)), a.w))).mul(step(0.25, hash21(vec2(floor(emitted.div(11)), a.w.add(57)))));
   const lift = c.y.add(c.z.mul(t).mul(0.5)).mul(t).mul(BUBBLES.rise);
@@ -144,7 +140,6 @@ function streams(light, n, per) {
   const off = vec2(zig, lift);
   const eddy = swayAt(origin.x, origin.y.add(lift.mul(0.4)), a.z);
   const center = rewrap(origin, off.add(eddy), a.z, win);
-  // Fades a vent in as it enters from below
   const spanY = a.z.mul(uTanHalf).mul(2 * win.padY).add(2 * win.margin);
   const ventRow = origin.y.sub(cameraPosition.y).div(spanY).add(0.5);
   const inView = edgeFade(origin, off.add(eddy), a.z).mul(smoothstep(0, 0.12, ventRow));
@@ -155,7 +150,6 @@ function streams(light, n, per) {
   });
 }
 
-/* Each emitter moves on after its cycle */
 function bursts(light, n, per) {
   // aA = (emitter id, dist m, cycle phase, hz), aB = (radius m, delay s, push x m/s, push y m/s), aC = (rise m/s, zigzag hz, phase)
   let burst = null;
@@ -170,7 +164,6 @@ function bursts(light, n, per) {
   const a = slot('aA'), b = slot('aB'), c = slot('aC');
   const turns = round(a.w.mul(PERIOD));
   const total = uCycle.mul(turns).add(a.z);
-  // Whole turns per period, so the cycle count mod turns runs on across the clock wrap
   const epoch = mod(floor(total), turns);
   const phase = fract(total);
   const age = phase.mul(PERIOD).div(turns).sub(b.y);
@@ -190,7 +183,6 @@ function bursts(light, n, per) {
   });
 }
 
-/* Floaters, streams, and bursts; setDensity(f) keeps that share of each, whole emitters at a time */
 export function bubbleField(light, counts = BUBBLE_COUNTS) {
   const meshes = {
     floaters: floaters(light, counts.floaters),

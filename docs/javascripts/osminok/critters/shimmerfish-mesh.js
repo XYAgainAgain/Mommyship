@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 
-/* Tail tip at x = −0.5, nose at +0.5, back up +y; 40 flat-shaded triangles. Hexagonal rings keep a
-   vertical flank facet, so only a rolled fish glints. */
+/* Hexagonal rings keep a vertical flank facet, so only a rolled fish glints */
 const RINGS = [
   { x: 0.3, top: 0.12, bot: 0.11, w: 0.055 },
   { x: 0.02, top: 0.17, bot: 0.15, w: 0.065 },
@@ -17,7 +16,7 @@ const ringPoints = ({ x, top, bot, w }) => [
 export function fishGeometry() {
   const out = [];
   const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  /* Winds each triangle so its normal points away from `inside` */
+  /* Winds the triangle to face away from `inside` */
   const tri = (p, q, r, inside) => {
     a.fromArray(p); b.fromArray(q); c.fromArray(r);
     const n = v.copy(c).sub(a).cross(b.clone().sub(a)).negate();

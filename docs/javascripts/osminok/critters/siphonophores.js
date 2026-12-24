@@ -6,17 +6,16 @@ import { haze, slot, wave, TAU, spriteMaterial, instancedMesh, currentVelocity, 
 import { PALETTES, rngKit, packInstances, densityOf, quadUV, disc, near, noise1, AVOID_MAX, glowMesh } from './common.js';
 
 const BAND = [3500, 11500];
-const LENGTH = [180, 320]; // m, past any real one, so a body never fits on screen
-const YAW = 0.2; // rad either way; more turns the body end-on and pushes it back, so it shrinks on screen
-const MIN_DIST = 10; // m from the camera to the nearest point of a body
+const LENGTH = [180, 320]; // m; a body never fits on screen
+const YAW = 0.2; // rad either way; more turns the body end-on
+const MIN_DIST = 10; // m
 const SAMPLES = 24;
-const DENSE = AVOID_MAX / 2; // shared.avoid points per animal, packed over the part in view
+const DENSE = AVOID_MAX / 2;
 const KIND = { stem: 0, bell: 1, gastro: 2, bract: 3, tentacle: 4, palpon: 5 };
 const NAMES = ['rx', 'ry', 'rz', 'shape', 'wave', 'bend', 'spiral', 'pulse', 'pulseI', 'colA', 'colB', 'catchP'];
-/* A catch: the pulse runs out both ways at PULSE_V m/s; the coil follows inward from each end, FRONT m of s per m of pulse */
-const CATCH = { PULSE_V: 45, FRONT: 0.5, RAMP: 0.8, WIDTH: 5, LIGHT: 1.8 }; // RAMP: share of the body the coil front spans
+/* PULSE_V m/s; FRONT m coiled in from each end per m of pulse; RAMP share of the body the coil front spans; WIDTH m */
+const CATCH = { PULSE_V: 45, FRONT: 0.5, RAMP: 0.8, WIDTH: 5, LIGHT: 1.8 };
 
-/* Every seeded roll for a dive, before any geometry; the coil rolls once per dive */
 export function plan(seed) {
   const { rng, range, int, pick, sign } = rngKit(seed);
   const n = rng() < 0.5 ? 1 : 2;
@@ -25,7 +24,7 @@ export function plan(seed) {
   const animals = [];
   for (let i = 0; i < n; i++) {
     const colA = pick(pal);
-    // Near pairs (blue and violet, orange and amber) hide the second color of every third group
+    // Near pairs, such as blue and violet, hide the second color
     const colB = pick(pal.filter((c) => Math.hypot(c[0] - colA[0], c[1] - colA[1], c[2] - colA[2]) > 0.45));
     const len = range(...LENGTH), grow = Math.sqrt(len / 80);
     animals.push({
@@ -39,7 +38,7 @@ export function plan(seed) {
   return animals;
 }
 
-/* Stem, bells, and zooid groups for one animal, each with a detail rank; tiers keep ranks below their density */
+/* Each row has a detail rank; tiers keep ranks below their density */
 function rowsFor(a, idx, seed) {
   const { rng, range } = rngKit(seed);
   const out = [];
@@ -61,8 +60,8 @@ function rowsFor(a, idx, seed) {
   return out;
 }
 
-/* The dangling parts, one tentacle per zooid group. A new tentacle replaces DANGLE, dangleRows, dangleNodes, and dangleTip together. */
-const DANGLE = { root: -0.8, len: 7 }; // m: root below the stem, mean length
+/* Change DANGLE, dangleRows, dangleNodes, and dangleTip together */
+const DANGLE = { root: -0.8, len: 7 }; // m below the stem; mean m
 const GRAB_RANK = 0.6; // detail rank of the tentacles that catch prey
 
 function dangleRows(add, s, sel, j, range) {
@@ -79,14 +78,14 @@ function dangleNodes(top, sB, sC, grow) {
   return { pos, shape: exp(tx.mul(tx).mul(-5)).mul(tv.oneMinus()).mul(beads) };
 }
 
-/* CPU twin of an average tentacle below stem point `p`, without its sway; g mirrors growAt */
+/* CPU twin of a mean-length dangleNodes tentacle, without its sway; g mirrors growAt */
 function dangleTip(p, s, len, root, tip) {
   const g = Math.sin(Math.min(Math.max(s / len, 0), 1) * Math.PI) * 0.45 + 0.55;
   root.set(p.x, p.y + DANGLE.root * g, p.z);
   tip.set(p.x, root.y - DANGLE.len * g, p.z);
 }
 
-/* Share coiled at s: all at once, or after a catch, from each end inward over any partial coil. Mirrors coilNode. */
+/* Share coiled at s. Mirrors coilNode. */
 function coilAt(a, s) {
   if (!a.mode) return a.coil;
   return Math.max(a.coilBase, rampAt(a, s));
@@ -110,7 +109,7 @@ const coilNode = (s, U) => {
   return mix(U.shape.y, U.catchP.y.sub(arr).div(L.sub(s0).mul(CATCH.RAMP * CATCH.FRONT)).clamp(0, 1).max(U.shape.y), U.spiral.w);
 };
 
-/* +x is forward, the head sits at the origin, and s (m) runs back from it. Mirrors curveNode. */
+/* +x is forward; s (m) runs back from the head at the origin. Mirrors curveNode. */
 function localAt(a, s, out) {
   const L = a.len, env = Math.min(Math.max(s / L, 0), 1) * 0.7 + 0.3;
   const sy = Math.sin(s * a.k1 - a.ph1) * a.A1 * env;
@@ -122,7 +121,7 @@ function localAt(a, s, out) {
   return out.set(-s + (cx + s) * c, sy + (cy - sy) * c, sz + (cz - sz) * c);
 }
 
-/* Mirrors localAt, then turns the body into the world by its rotation columns */
+/* Mirrors localAt, then moves to world space */
 function curveNode(s, U) {
   const L = U.shape.x, coil = coilNode(s, U);
   const env = s.div(L).clamp(0, 1).mul(0.7).add(0.3);
@@ -145,7 +144,6 @@ const pulseAt = (s, U) => {
   return exp(d1.mul(d1).negate()).mul(U.pulseI.x).add(exp(d2.mul(d2).negate()).mul(U.pulseI.y)).add(exp(dc.mul(dc).negate()).mul(U.catchP.z));
 };
 
-/* Zooids are largest mid-body */
 const growAt = (s, L) => sin(s.div(L).clamp(0, 1).mul(Math.PI)).mul(0.45).add(0.55);
 
 function pickAll(A, idx) {
@@ -162,7 +160,7 @@ function bodyMaterial(A, G, lightBuffer) {
   const P = curveNode(s, U);
   const grow = growAt(s, L);
 
-  // Stem strips run along the 3D tangent and widen across its screen direction, which is zero end-on
+  // The stem widens across the tangent's screen direction, which is zero end-on
   const P2 = curveNode(s.add(sC.x), U);
   const T = P2.sub(P), X = P.sub(cameraPosition), D = X.z.negate();
   const st = vec2(T.x.mul(D).add(X.x.mul(T.z)), T.y.mul(D).add(X.y.mul(T.z)));
@@ -208,7 +206,7 @@ function bodyMaterial(A, G, lightBuffer) {
 
   const on = step(0.001, alpha);
   const material = spriteMaterial(mix(P, pos, on), vec4(color, 1));
-  // The coil turns stem strips through a full circle, mirroring half of them
+  // The coil mirrors half the stem strips
   material.side = THREE.DoubleSide;
   material.forceSinglePass = true;
   return { material, on };
@@ -240,7 +238,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   group.name = 'critters-siphonophores';
   const uniforms = {
     gain: uniform(2), lightGain: uniform(0.6), lightSpread: uniform(3), bodyLight: uniform(1.2),
-    // Read on the CPU; uniforms only so the lab's sliders can bind them
+    // Read on the CPU only
     speed: uniform(1), sway: uniform(2.75), pulseRate: uniform(1), coilEvery: uniform(60), coilHold: uniform(20),
   };
   const A = [0, 1].map(() => Object.fromEntries(NAMES.map((k) => [k, uniform(new THREE.Vector4())])));
@@ -253,7 +251,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   const rollWait = (a) => uniforms.coilEvery.value * a.rng.range(0.5, 1.5);
   const coilUp = (a, hold) => { a.coilT = 1; a.hold = Math.max(a.hold, hold); };
   const caught = (a, s) => {
-    // Mid-coil, a second catch only lengthens the hold: restarting the pulse would unroll the ends
+    // Restarting the pulse mid-coil unrolls the ends, so a second catch only lengthens the hold
     if (!a.mode) { a.catchS = s; a.catchR = 0; a.catchI = CATCH.LIGHT; }
     a.digest = true;
     if (!a.mode && a.coil < 0.98) { a.mode = 1; a.coilBase = a.coil; }
@@ -294,7 +292,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
     const M = a.M;
     return v.set(M[0][0] * v.x + M[1][0] * v.y + M[2][0] * v.z, M[0][1] * v.x + M[1][1] * v.y + M[2][1] * v.z, M[0][2] * v.x + M[1][2] * v.y + M[2][2] * v.z);
   };
-  /* Relative to the head, from a few samples along the body */
+  /* Fills lo and hi, relative to the head */
   const bounds = (a) => {
     lo.set(Infinity, Infinity, Infinity); hi.set(-Infinity, -Infinity, -Infinity);
     const s0 = -a.bells * 0.55;
@@ -329,7 +327,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
 
   const step1 = (a, dt, camera, frame) => {
     const R = uniforms.pulseRate.value;
-    // Timers run only in view, so a coil never starts and ends unseen
+    // Timed only in view, so a coil never starts and ends unseen
     if (a.visible && a.hold > 0 && !a.mode) {
       a.hold -= dt;
       if (a.hold <= 0) { a.hold = 0; a.coilT = 0; a.digest = false; a.coilWait = rollWait(a); }
@@ -339,7 +337,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
       const far = Math.max(a.catchS + a.bells * 0.55, a.len - a.catchS);
       a.catchI = CATCH.LIGHT * Math.min(Math.max((far + 30 - a.catchR) / 30, 0), 1);
     }
-    // Curling keeps the body's middle in place, not the head
     const curling = (a.mode || Math.abs(a.coilT - a.coil) > 1e-4) && dt > 0;
     let cx = 0, cy = 0;
     if (curling) { bounds(a); cx = (lo.x + hi.x) / 2; cy = (lo.y + hi.y) / 2; }
@@ -372,7 +369,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
     a.hz = cam.z - dMid - (lo.z + hi.z) / 2;
     const halfW = (dMid + (hi.z - lo.z) / 2) * tanHalf * camera.aspect;
     const minX = a.hx + lo.x, maxX = a.hx + hi.x;
-    // Wraps only while fully off screen, to just past the other edge (inside the 30 m trigger) so it drifts back in
+    // Wraps only off screen, and lands inside the other edge's 30 m trigger
     if (minX > cam.x + halfW + 30) a.hx += cam.x - halfW - 25 - maxX;
     else if (maxX < cam.x - halfW - 30) a.hx += cam.x + halfW + 25 - minX;
     const pad = 14;
@@ -408,13 +405,12 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
         at: (s, out) => worldAt(a, s, out),
         // Even groups only: their tentacles outlast the medium tier's cut
         snap: (s) => 0.8 + 2 * Math.min(Math.max(0, Math.round((s - 0.8) / (2 * a.groupGap))), Math.floor((a.len - 0.8) / (2 * a.groupGap))) * a.groupGap,
-        // With the tentacles cut by the tier, the zooid takes prey at the root
         dangle: (s, root, tip) => { dangleTip(worldAt(a, s, stem), s, a.len, root, tip); if (!tentacles) tip.copy(root); },
       };
       shared.hunters.push(a.hunter);
     });
   }
-  /* Packs DENSE points over the part of the body in view, so the glows' avoidance never has gaps wider than a few m */
+  /* Packed over the part in view, so the glows' avoidance has no wide gaps */
   const fillAvoid = (a, camera) => {
     if (!a.visible || a.alpha < 0.3) return;
     const cam = camera.position, tanHalf = Math.tan((camera.fov * Math.PI) / 360);
@@ -450,9 +446,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
 
   const api = {
     group, lightGroup, uniforms,
-    /* Seeded placements, for tests: depth (m), length (m), coiled */
     animals: animals.map((a) => ({ depth: a.depth, len: a.len, coil: a.coil > 0 })),
-    /* Live coil state, for tests */
     coils: () => animals.map((a) => {
       const s0 = -a.bells * 0.55, p = new THREE.Vector3(), q = new THREE.Vector3();
       let step = 0;
@@ -467,7 +461,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
       tentacles = GRAB_RANK < keep;
     },
     summon() { want = { coil: false }; },
-    /* Curls or uncurls the first one in view, or brings in a coiled one */
     coil() { want = { coil: true }; },
     update(dt, camera, frame) {
       time += dt;
@@ -476,7 +469,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
       lastAll = all;
       if (want) {
         const shown = want.coil ? animals.find((a) => a.visible) : null;
-        // A coil from the button holds until the button uncurls it
         if (shown) {
           if (shown.coilT > 0.5 && !shown.mode) { shown.coilT = 0; shown.hold = 0; shown.digest = false; shown.coilWait = rollWait(shown); } else coilUp(shown, Infinity);
           if (dt === 0) shown.coil = shown.coilT;
@@ -495,7 +487,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
         shared.catches.length = 0;
       }
       for (const a of animals) step1(a, dt, camera, frame);
-      // A tier with no body left keeps no light, avoidance, or prey
       const drawn = geo.instanceCount > 0;
       if (shared && drawn) for (const a of animals) fillAvoid(a, camera);
       let any = false;

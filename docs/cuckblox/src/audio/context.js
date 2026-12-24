@@ -1,7 +1,6 @@
-// The one audio context every CUCKBLOX sound shares (effects, ambience, the Osminok beds, and the Elementary music
-// player), plus the param ramps. Nodes come only from its create* methods, so the lab tests' fake context can stand in.
+// Every sound shares one context, and builds nodes only from its create* methods so a test's fake context can stand in
 
-/** A new native context, or null where Web Audio is missing. It may start suspended until a gesture resumes it. */
+/** null where Web Audio is missing; may start suspended until a gesture resumes it. */
 export function createContext() {
   try {
     return globalThis.AudioContext ? new globalThis.AudioContext({ latencyHint: 'balanced' }) : null;
@@ -13,7 +12,7 @@ export function createContext() {
 export const dbToGain = (db) => 10 ** (db / 20);
 
 const MIN_RAMP = 0.005;
-// Firefox has no cancelAndHoldAtTime and can't report a param mid-ramp, so each ramp is remembered to start the next
+// Firefox can't report a param mid-ramp, so each ramp is remembered to start the next
 const ramps = new WeakMap();
 
 function valueAt(param, t) {
@@ -24,7 +23,7 @@ function valueAt(param, t) {
   return r.exp ? r.from * (r.to / r.from) ** p : r.from + (r.to - r.from) * p;
 }
 
-/** Glides from wherever the param is now: exponential for cutoffs, linear for levels (as Tone's rampTo chose). */
+/** Exponential for cutoffs, linear for levels, as Tone's rampTo does. */
 export function rampParam(context, param, value, seconds, exponential = false) {
   const now = context.currentTime;
   const from = valueAt(param, now);
@@ -37,7 +36,6 @@ export function rampParam(context, param, value, seconds, exponential = false) {
   ramps.set(param, { from, to: value, start: now, end, exp });
 }
 
-/** Jumps straight to a value, dropping any ramp in flight. */
 export function setParam(context, param, value) {
   const now = context.currentTime;
   param.cancelScheduledValues(now);

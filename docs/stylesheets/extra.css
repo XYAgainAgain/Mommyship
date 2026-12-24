@@ -1,4 +1,3 @@
-/* Header site title: Bungee Outline with neon pulse */
 .md-header__topic .md-ellipsis {
   font-family: "Bungee Outline", "League Spartan", sans-serif;
   font-weight: 400;
@@ -8,19 +7,18 @@
   animation: neon-pulse 3s ease-in-out infinite;
 }
 
-/* No stray overflow may open a sideways scroll (phones pan to it); clip, unlike hidden, keeps the sticky header */
+/* Phones pan to any stray overflow; clip, unlike hidden, keeps the header sticky */
 body {
   overflow-x: clip;
 }
 
-/* Desktop rubber-band overscroll bared the page background under the footer; touch keeps pull-to-refresh */
+/* Desktop rubber-banding shows the page background under the footer; touch keeps pull-to-refresh */
 @media (pointer: fine) {
   html {
     overscroll-behavior-y: none;
   }
 }
 
-/* Footer: header height as a floor, so wrapped content grows the bar instead of spilling out */
 .md-footer-meta {
   padding: 0;
   background: rgba(0, 0, 0, 0.06);
@@ -30,13 +28,13 @@ body {
   background: rgba(13, 13, 26, 0.7);
 }
 
-/* Circuitry behind the footer text: isolate keeps the z-index -1 layer above the footer's own fill */
+/* isolate keeps the z-index: -1 greebles above the footer's fill */
 .md-footer-meta {
   position: relative;
   isolation: isolate;
 }
 
-/* Holding the footer opens CUCKBLOX; text selection and the iOS callout would steal the hold */
+/* Text selection and the iOS callout steal the touch-hold that opens CUCKBLOX */
 @media (pointer: coarse) {
   .md-footer-meta {
     -webkit-user-select: none;
@@ -51,19 +49,17 @@ body {
   inset: 0;
   z-index: -1;
   background: 0 0 / 64rem 2.4rem repeat;
-  /* footer-greebles.js sets a fresh per-load strip. No inline fallback: it would flash first */
+  /* No fallback here: it flashes before footer-greebles.js sets the strip */
   background-image: var(--footer-greebles);
   opacity: 0.075;
   mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
   pointer-events: none;
 }
 
-/* Baked strip for no-JS, or if the generator throws */
 :is(.no-js, [data-greebles="static"]) .md-footer-meta::before {
   background-image: url("../assets/images/footer-greebles.svg");
 }
 
-/* The SVG is drawn white; flip it dark for the light theme */
 [data-md-color-scheme="default"] .md-footer-meta::before {
   filter: invert(1);
 }
@@ -103,7 +99,6 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   color: var(--md-accent-fg-color);
 }
 
-/* Two halves that break apart cleanly; the pipe floats in the gap so hiding it can't re-flow the line */
 .footer-credits {
   display: flex;
   flex-wrap: wrap;
@@ -115,6 +110,7 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   position: relative;
 }
 
+/* Out of flow, so hiding the pipe can't rewrap the line */
 .footer-credits__part + .footer-credits__part::before {
   content: "|";
   position: absolute;
@@ -126,7 +122,6 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   display: none;
 }
 
-/* Lives inside the Zensical credit so it can never wrap onto a line of its own, and its pipe always shows */
 .footer-credits__version {
   position: relative;
   padding-inline-start: 1.6em;
@@ -154,7 +149,6 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   vertical-align: baseline;
 }
 
-/* Phones have no keyboard to use these with; tablets often do */
 @media screen and (max-width: 44.984375em) {
   .shortcut-legend {
     display: none;
@@ -165,7 +159,7 @@ body:has(.osminok-ocean) .md-footer-meta::before {
     text-align: center;
   }
 
-  /* Phones drop "Mommyship" from the version stamp and shrink a touch so the credits fit two lines at 360px */
+  /* Fits the credits on two lines at 360px */
   .footer-credits__long {
     display: none;
   }
@@ -198,7 +192,6 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   font-display: swap;
 }
 
-/* Color overrides: turquoise/cerulean light, purple/pink dark */
 :root {
   --board-approved-violet: #8332ac;
   --md-primary-fg-color: #41ead4;
@@ -217,7 +210,7 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   --md-default-fg-color--lightest: rgba(0, 0, 0, 0.12);
 }
 
-/* Doubled attribute selector: palette CSS loads first today, but this still wins if that order ever flips */
+/* Doubled so it wins whichever order the palette CSS loads in */
 [data-md-color-scheme="slate"][data-md-color-scheme="slate"] {
   --md-hue: 280;
   --md-default-bg-color: #0d0d1a;
@@ -256,12 +249,10 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   color: #0075a2;
 }
 
-/* TOC: highlight current section (set by JS) */
 .md-nav__link--current {
   color: var(--md-accent-fg-color) !important;
 }
 
-/* TOC: dim passed sections (the one being read is also --passed, so skip it) */
 .md-nav__link--passed:not(.md-nav__link--current) {
   color: rgba(0, 0, 0, 0.4) !important;
 }
@@ -278,18 +269,17 @@ body:has(.osminok-ocean) .md-footer-meta::before {
   background-color: #41ead4;
 }
 
-/* Theme-swap fade. Zensical zeroes every descendant transition while it swaps schemes
-   (body itself is exempt), so the header, footer, and starfield opt back in */
 body,
 .md-footer-meta {
   transition: background-color 125ms, color 125ms;
 }
 
-/* transform kept from stock's header-hide slide */
+/* transform is the theme's header-hide slide */
 .md-header {
   transition: background-color 125ms, color 125ms, transform 0.25s cubic-bezier(0.1, 0.7, 0.1, 1);
 }
 
+/* Zensical zeroes every transition under body while it swaps schemes */
 [data-md-color-switching] :is(.md-header, .md-footer-meta, #warp-bg) {
   transition-duration: 125ms !important;
 }
@@ -335,7 +325,6 @@ body,
   background: rgba(255, 255, 255, 0.35);
 }
 
-/* Accent fill on the -/+ buttons for visibility */
 .text-size-rocker__btn[data-text-size="decrease"],
 .text-size-rocker__btn[data-text-size="increase"] {
   background: #0075a2;
@@ -378,7 +367,7 @@ body,
   }
 }
 
-/* Inline copy is hidden; extra.js moves the rocker into the header tray */
+/* Hidden until extra.js moves it into the header tray */
 .md-header__inner > .text-size-rocker {
   display: none;
 }
@@ -387,7 +376,6 @@ body,
   color: rgba(255, 250, 255, 0.5);
 }
 
-/* League Spartan EVERYWHERE!!! */
 :root {
   --md-text-font: "League Spartan", sans-serif;
   --md-code-font: "League Spartan", monospace;
@@ -406,7 +394,7 @@ textarea {
   line-height: 1.7;
 }
 
-/* Base font-size bump (static, not affected by text-size rocker) */
+/* Not scaled by --md-text-scale: the header's rem sizes follow this and can't be exempted */
 html {
   font-size: 137.5%;
 }
@@ -423,7 +411,6 @@ html {
   }
 }
 
-/* Text-size rocker scaling targets only content font-sizes, not header */
 .md-typeset {
   font-size: calc(0.8rem * var(--md-text-scale, 1));
 }
@@ -432,31 +419,29 @@ html {
   font-size: calc(0.64rem * var(--md-text-scale, 1));
 }
 
-/* Tighter cell padding — half of Material's default (.9375em 1.25em) */
+/* Half of Material's default */
 .md-typeset table:not([class]) th,
 .md-typeset table:not([class]) td {
   padding: .47em .625em;
 }
 
-/* Material sets min-width: 5rem on all th; kills 9-column tables */
+/* Material's 5rem min-width breaks 9-column tables */
 .md-typeset table:not([class]) th {
   min-width: 0;
 }
 
-/* Full-width title/sub-header cells merged by extra.js (spanTableBands); tag selectors
-   outrank the theme's th text-align: left */
+/* Set by spanTableBands in extra.js; the tag selectors outrank the theme's left-aligned th */
 .md-typeset table:not([class]) th.table-band,
 .md-typeset table:not([class]) td.table-band {
   text-align: center;
   font-weight: 700;
 }
 
-/* Material's bleed pattern adds padding: 0 .8rem here, creating dead scroll space */
+/* Material's .8rem padding and matching negative margin leave dead scroll space */
 .md-typeset__table {
   padding: 0;
 }
 
-/* Remove compensating negative margin — scrollwrap now aligns with content */
 .md-typeset__scrollwrap {
   margin-left: 0;
   margin-right: 0;
@@ -466,8 +451,7 @@ html {
   font-size: calc(0.7rem * var(--md-text-scale, 1));
 }
 
-/* Zensical wraps nav labels in .md-typeset spans that hijack content font/color
-   rules; force inheritance so links style their text like Material did */
+/* Zensical wraps nav labels in .md-typeset spans, which pick up the content font and color */
 .md-nav .md-nav__link .md-typeset {
   font: inherit;
   color: inherit;
@@ -478,17 +462,14 @@ html {
   font-size: calc(0.8rem * var(--md-text-scale, 1));
 }
 
-/* Bold top-level nav links to match section labels */
 .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link {
   font-weight: 700;
 }
 
-/* Widen content area for tables */
 .md-grid {
   max-width: 85rem;
 }
 
-/* Center all tables */
 .md-typeset__scrollwrap {
   display: flex;
   justify-content: center;
@@ -507,7 +488,6 @@ html {
   -webkit-text-stroke: 1px #ffffff;
 }
 
-/* Hide permalink anchors on h1 so they don't throw off centering */
 .md-typeset h1 .headerlink {
   display: none;
 }
@@ -560,7 +540,6 @@ html {
   container-type: inline-size;
 }
 
-/* At least one viewport tall: the card centers when it fits, and the page scrolls instead of clipping when it doesn't */
 body:has(.homepage-hero) {
   min-block-size: 100dvh;
   display: flex;
@@ -577,7 +556,7 @@ body:has(.homepage-hero) .md-container {
   flex-direction: column;
 }
 
-/* safe: an oversized card aligns to the top instead of spilling past it where scrolling can't reach */
+/* safe: a plain center spills an oversized card past the top, where scrolling can't reach */
 body:has(.homepage-hero) .md-main {
   flex: 1;
   display: grid;
@@ -586,7 +565,6 @@ body:has(.homepage-hero) .md-main {
   padding: 0 0 1rem;
 }
 
-/* Collapse intermediate wrappers so the hero is a direct grid child */
 body:has(.homepage-hero) .md-main__inner,
 body:has(.homepage-hero) .md-content,
 body:has(.homepage-hero) .md-content__inner {
@@ -598,13 +576,12 @@ body:has(.homepage-hero) .md-content__button {
   display: none;
 }
 
-/* Short desktop windows (1080p, 720p): tighten the vertical rhythm so the card fits one screen more often */
 @media (width >= 76.25em) and (height < 72em) {
   .homepage-hero {
     padding-block: 0.25rem;
   }
 
-  /* Doubled up to outrank the base h1 and .md-typeset list rules further down */
+  /* .md-typeset outranks the base h1 and list rules further down */
   .md-typeset .homepage-hero h1 {
     font-size: calc(clamp(2rem, 8cqi, 3.5rem) * var(--md-text-scale, 1));
   }
@@ -623,7 +600,7 @@ body:has(.homepage-hero) .md-content__button {
   }
 }
 
-/* Below the desktop breakpoint the 4:3 card can't hold its copy; let it grow as a normal block */
+/* At this width a 4:3 card can't hold its copy */
 @media (width < 76.25em) {
   body:has(.homepage-hero) {
     display: block;
@@ -642,13 +619,12 @@ body:has(.homepage-hero) .md-content__button {
   }
 }
 
-/* Lock section landing pages to exactly one viewport */
 body:has(.section-landing) {
   height: 100dvh;
   overflow: hidden;
 }
 
-/* Below the desktop breakpoint the landing content outgrows the viewport; the lock made it unscrollable */
+/* At this width the landing content outgrows the viewport */
 @media (width < 76.25em) {
   body:has(.section-landing) {
     height: auto;
@@ -656,7 +632,6 @@ body:has(.section-landing) {
   }
 }
 
-/* Radar-sweep glow tracing the card edge */
 .homepage-hero::after {
   content: "";
   position: absolute;
@@ -692,7 +667,6 @@ body:has(.section-landing) {
   to { --glow-angle: 360deg; }
 }
 
-/* Force light text on homepage so it reads over the dark background art */
 .homepage-hero,
 .homepage-hero .md-typeset,
 .homepage-hero strong,
@@ -752,7 +726,6 @@ body:has(.section-landing) {
   text-wrap: balance;
 }
 
-/* Splash banner images under section h1 headings */
 .md-typeset .splash-banner {
   width: 100%;
   height: auto;
@@ -765,13 +738,11 @@ body:has(.section-landing) {
   mix-blend-mode: screen;
 }
 
-/* Remove default <p> margin around the banner image */
 .md-typeset p:has(> .splash-banner) {
   margin: 0;
   line-height: 0;
 }
 
-/* Theme-matched images — show light/dark variants based on active scheme */
 .theme-img-light,
 .theme-img-dark {
   width: 100%;
@@ -789,7 +760,6 @@ body:has(.section-landing) {
   mix-blend-mode: screen;
 }
 
-/* Character sheet images — same sizing as splash banners, no dimming */
 .md-typeset .character-sheet {
   width: 100%;
   height: auto;
@@ -798,7 +768,6 @@ body:has(.section-landing) {
   margin: 1.5rem auto 0.5rem;
 }
 
-/* Side-by-side sheet pair */
 .sheet-pair {
   display: flex;
   gap: 1.5rem;
@@ -825,7 +794,6 @@ body:has(.section-landing) {
   line-height: 0;
 }
 
-/* Download button beneath each character sheet */
 .sheet-download-wrap {
   text-align: center;
   margin-bottom: 2rem;
@@ -856,12 +824,10 @@ body:has(.section-landing) {
   color: #fff;
 }
 
-/* Bump definition list terms for visual weight without using headers */
 .md-typeset dt {
   font-size: 1.2em;
 }
 
-/* Styled tooltips for bracket notation ([+] / [-]) injected by JS */
 .md-typeset abbr[data-title] {
   position: relative;
   text-decoration: underline dotted;
@@ -886,7 +852,7 @@ body:has(.section-landing) {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   border: 1px solid var(--md-default-fg-color--lightest);
   border-radius: 2px;
-  /* display:none, not just opacity 0: an invisible tooltip near the right edge still widens the page */
+  /* At opacity 0 alone, a tooltip near the right edge widens the page */
   display: none;
   opacity: 0;
   pointer-events: none;
@@ -903,14 +869,13 @@ body:has(.section-landing) {
   }
 }
 
-/* Back-to-top: stock stretches the flex row, so the icon sits at the top of League Spartan's taller line */
+/* The theme stretches this row, which puts the icon above League Spartan's taller line */
 .md-top {
   align-items: center;
   line-height: 1;
 }
 
-/* Warp background (WebGPU canvas)! Visible in dark mode only (except homepage) */
-/* lvh = the viewport with the mobile URL bar retracted, so the bar sliding never resizes it */
+/* lvh, so a sliding mobile URL bar never resizes the canvas and reprojects the stars */
 #warp-bg {
   display: block;
   position: fixed;
@@ -925,7 +890,7 @@ body:has(.section-landing) {
   transition: opacity 125ms, visibility 125ms;
 }
 
-/* --warp-opacity is the Galacticity slider, set inline by warp-bg.js */
+/* warp-bg.js sets --warp-opacity inline */
 [data-md-color-scheme="slate"] #warp-bg {
   opacity: var(--warp-opacity, 1);
   visibility: visible;
@@ -946,7 +911,6 @@ body:has(.homepage-hero) #warp-bg {
   }
 }
 
-/* Galacticity slider only visible in dark mode */
 .galacticity-control {
   display: none;
   align-items: center;
@@ -970,7 +934,6 @@ body:has(.homepage-hero) .galacticity-control {
   cursor: default;
 }
 
-/* Range input: neon track and thumb */
 .galacticity-control__slider {
   -webkit-appearance: none;
   appearance: none;
@@ -1012,7 +975,6 @@ body:has(.homepage-hero) .galacticity-control {
   box-shadow: 0 0 8px rgba(246, 121, 229, 0.6);
 }
 
-/* JUMP button: both labels share one grid cell so JUMP? and JUMP! are the same size */
 .galacticity-control__jump {
   display: grid;
   background: transparent;
@@ -1051,7 +1013,6 @@ body:has(.homepage-hero) .galacticity-control {
   visibility: hidden;
 }
 
-/* Greyed JUMP? sits at the far end of the slider as the hint to drag all the way */
 .galacticity-control__jump:disabled {
   color: rgb(255 255 255 / 0.35);
   -webkit-text-stroke-color: rgb(255 255 255 / 0.35);
@@ -1071,15 +1032,13 @@ body:has(.homepage-hero) .galacticity-control {
   50% { box-shadow: 0 0 8px rgba(246, 121, 229, 0.35); }
 }
 
-/* Inline copy is hidden; extra.js moves the group into the header tray */
 .md-header__inner > .galacticity-control {
   display: none !important;
 }
 
-/* Header tray: popover that extra.js moves the control groups into */
 .header-tray {
   --tray-glow: #0075a2;
-  /* left/top are set per open by extra.js (positionHeaderTray) */
+  /* positionHeaderTray in extra.js sets left and top */
   inset: auto;
   margin: 0;
   padding: 0.7rem 0.8rem;
@@ -1090,7 +1049,7 @@ body:has(.homepage-hero) .galacticity-control {
   min-inline-size: 13rem;
   max-inline-size: calc(100vw - 0.8rem);
   color: var(--md-default-fg-color);
-  /* No backdrop blur: re-blurring the animated canvas every frame made the slider drag stutter */
+  /* No backdrop blur: re-blurring the animated canvas makes the slider drag stutter */
   background: color-mix(in oklab, var(--md-default-bg-color) 94%, var(--tray-glow));
   border: 1px solid color-mix(in oklab, var(--tray-glow) 60%, transparent);
   border-radius: 0.4rem;
@@ -1115,7 +1074,6 @@ body:has(.homepage-hero) .galacticity-control {
   --tray-glow: #F679E5;
 }
 
-/* Inside the tray the groups stack full-width and drop their inline-header margins */
 .header-tray .galacticity-control,
 .header-tray .text-size-rocker {
   margin: 0;
@@ -1149,7 +1107,6 @@ body:has(.homepage-hero) .galacticity-control {
   border-color: color-mix(in oklab, var(--tray-glow) 50%, transparent);
 }
 
-/* Start-page picker: shows only inside the installed app, and only once it's in the tray */
 .open-page-control {
   display: none;
 }
@@ -1172,7 +1129,6 @@ html.pwa-standalone .header-tray .open-page-control {
   padding: 0.2rem 0.4rem;
 }
 
-/* Homepage buttons (install + rules download), sized like the hero copy so the square card doesn't overflow */
 .home-buttons {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1182,7 +1138,6 @@ html.pwa-standalone .header-tray .open-page-control {
   font-size: calc(clamp(0.55rem, 2.2cqi, 0.85rem) * var(--md-text-scale, 1));
 }
 
-/* Both pills share row 1 so they match in height; the install extras stack under the left one */
 .home-buttons > * {
   grid-column: 1;
 }
@@ -1192,7 +1147,7 @@ html.pwa-standalone .header-tray .open-page-control {
   grid-row: 1;
 }
 
-/* pwa.js toggles hidden on elements whose display rules would otherwise win */
+/* pwa.js toggles hidden on elements whose display rules outrank it */
 .home-buttons [hidden],
 .home-pop [hidden] {
   display: none !important;
@@ -1205,14 +1160,13 @@ html.pwa-standalone .header-tray .open-page-control {
   padding: 0.25em 1.1em;
   border-radius: 999px;
   cursor: pointer;
-  /* Page text color, not the theme's white-on-primary: light mode is black on turquoise */
+  /* Not --md-primary-bg-color: white on turquoise is illegible */
   color: var(--md-default-fg-color);
   background: var(--md-primary-fg-color);
   border: 1px solid color-mix(in srgb, var(--md-accent-fg-color) 60%, transparent);
   box-shadow: 0 0 0.6rem color-mix(in srgb, var(--md-accent-fg-color) 40%, transparent);
 }
 
-/* Page background on the accent keeps hover legible: white on cerulean, navy on pink */
 .install-cta__btn:hover {
   color: var(--md-default-bg-color);
   background: var(--md-accent-fg-color);
@@ -1235,7 +1189,7 @@ html.pwa-standalone .header-tray .open-page-control {
   text-decoration: none;
 }
 
-/* Outrank the hero's link colors for the download pill */
+/* Outranks the hero's link colors */
 .homepage-hero .home-buttons a.home-btn {
   color: var(--md-default-fg-color);
 }
@@ -1244,7 +1198,7 @@ html.pwa-standalone .header-tray .open-page-control {
   color: var(--md-default-bg-color);
 }
 
-/* Fixed slot so the logo pwa.js fills in doesn't shift the label */
+/* Fixed size, so the logo pwa.js fills in doesn't shift the label */
 .home-btn__logo {
   flex: none;
   display: grid;
@@ -1253,7 +1207,7 @@ html.pwa-standalone .header-tray .open-page-control {
   height: 1.6em;
 }
 
-/* The brand marks run edge to edge of their 24-unit box, so SVG's default clip shaves their rims */
+/* The brand marks fill their viewBox, so SVG's default clip shaves the rims */
 .home-btn__logo svg,
 .home-picker__logo svg,
 .home-variant__wall svg {
@@ -1265,17 +1219,16 @@ html.pwa-standalone .header-tray .open-page-control {
   fill: currentColor;
 }
 
-/* Material's ring has a 2-unit margin in its box (r = 10 of 12); scale it up to the logos' full-bleed size */
+/* Material's icon spans r = 10 of 12, and the logos fill theirs */
 .home-btn--download .home-btn__logo svg {
   scale: 1.2;
 }
 
-/* The M fills its whole box, so it reads heavier than the round marks at the same size */
+/* The square M reads heavier than the round marks */
 .home-btn--landed .home-btn__logo svg {
   scale: 0.9;
 }
 
-/* Installed, it's a status badge that opens the wallpapers; it keeps full color even when inert */
 .home-btn--landed,
 .home-btn--landed:hover,
 .home-btn--landed:disabled {
@@ -1292,7 +1245,6 @@ html.pwa-standalone .header-tray .open-page-control {
   cursor: default;
 }
 
-/* "Not your browser?" and "WTF is PWA?" share a line under the install pill, wrapping on phones */
 .home-buttons__links {
   display: flex;
   flex-wrap: wrap;
@@ -1326,7 +1278,6 @@ html.pwa-standalone .header-tray .open-page-control {
   outline-offset: 1px;
 }
 
-/* Icon section at the top of the install panel, ruled off from the steps below it */
 .home-variants {
   display: flex;
   flex-direction: column;
@@ -1389,7 +1340,6 @@ button.home-variant:hover,
   border-color: var(--md-accent-fg-color);
 }
 
-/* Outranks the hero's scheme link colors; reads like the "Not your browser?" link */
 .homepage-hero .home-variants a.home-variant__wall {
   display: inline-flex;
   align-items: center;
@@ -1436,8 +1386,7 @@ button.home-variant:hover,
   cursor: progress;
 }
 
-/* How-to panel and browser picker: popovers that pwa.js places under their buttons (centered
-   until it does, or with JS off). Dark in both schemes, like the hero card they hang off. */
+/* Centered until positionPop in pwa.js places it under its button */
 .home-pop {
   position: absolute;
   inset: 0;
@@ -1562,7 +1511,7 @@ button.home-variant:hover,
   margin-top: 0.2rem;
 }
 
-/* No popover support (Firefox before 125, Safari before 17): the panels open inline instead */
+/* Firefox before 125 and Safari before 17 */
 @supports not selector(:popover-open) {
   .home-pop {
     display: none;

@@ -11,9 +11,7 @@ import * as siphonophores from './siphonophores.js';
 
 export { TIERS, densityOf } from './common.js';
 
-/* Each create({ seed, quality, lightBuffer, renderer, shared }) returns { group, lightGroup, uniforms, update(dt, camera, frame),
-   setDensity(f), stats(), dispose() }. `knobs` are lab sliders over the uniforms, `actions` lab buttons; `band` is in m.
-   A knob's optional sixth entry, { group, vary }, is for the studio: its panel section, and whether it varies per individual. */
+/* band in m; knobs: [uniform, label, min, max, step, { group, vary }], with vary for a knob that can differ per individual; actions: [method, label] */
 const LOOK = { group: 'Look' }, LIGHT = { group: 'Light' }, MOTION = { group: 'Motion' }, BEHAVIOR = { group: 'Behavior' }, POPULATION = { group: 'Population' };
 const each = (meta) => ({ ...meta, vary: true });
 export const SPECIES = [
@@ -112,8 +110,7 @@ export const SPECIES = [
 const HUNTERS_FIRST = ['siphonophores'];
 const STIRRED_LAST = ['blooms'];
 
-/* frame: { depth (m at the screen's center), viewM (m the view spans top to bottom), viewW, viewH (CSS px),
-   pointer: { x, y (CSS px), active } }. Add cast.lightGroup to the light buffer's scene. */
+/* update's frame: { depth (m at the screen's center), viewM (m, top to bottom), viewW, viewH, pointer: { x, y, active } }, the rest in CSS px */
 export function createCast({ seed = 1, quality = 'high', lightBuffer = null, renderer = null, only = null } = {}) {
   const group = new THREE.Group(), lightGroup = new THREE.Group();
   group.name = 'osminok-critters';
@@ -126,7 +123,7 @@ export function createCast({ seed = 1, quality = 'high', lightBuffer = null, ren
     group.add(m.group);
     lightGroup.add(m.lightGroup);
   }
-  // Hunters fill shared.avoid before the glows read it, and blooms read shared.stirrers after all others wrote it
+  // Hunters fill shared.avoid before the glows read it; blooms read shared.stirrers after all others write it
   const rank = (id) => (HUNTERS_FIRST.includes(id) ? 0 : STIRRED_LAST.includes(id) ? 2 : 1);
   const order = Object.keys(members).sort((a, b) => rank(a) - rank(b));
   return {
@@ -142,7 +139,6 @@ export function createCast({ seed = 1, quality = 'high', lightBuffer = null, ren
       resetShared(shared);
       for (const id of order) if (!off.has(id)) members[id].update(dt, camera, frame);
     },
-    /* Builds every compute pipeline the cast dispatches; no critter state changes */
     async compile(renderer) { await Promise.all(Object.values(members).map((m) => m.compile?.(renderer))); },
     stats() { return Object.fromEntries(Object.entries(members).map(([k, m]) => [k, m.stats()])); },
     dispose() {

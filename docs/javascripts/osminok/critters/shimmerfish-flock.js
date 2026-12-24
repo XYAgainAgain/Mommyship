@@ -8,8 +8,7 @@ import { compileCompute } from './common.js';
 export const HIST = 16, HIST_STEP = 0.05; // pointer samples, s apart; entry 0 is now
 const LAG = 0.15, RIPPLE = 600; // s before the nearest fish notice the pointer; CSS px/s the news spreads outward
 
-/* The pointer as a fish at world Pw sees it, shared by the flock and the formula path. Each fish reads the pointer
-   as it was LAG plus its distance over RIPPLE ago; U.mood scales the scatter (y) and its reach (z). */
+/* Each fish reads the pointer as it was LAG plus its distance over RIPPLE ago; U.mood scales the scatter (y) and its reach (z) */
 export function pointerPush(U, Pw, partScale, trait) {
   const D = U.cam.z.sub(Pw.z).max(0.5);
   const ndc = vec2(Pw.x.sub(U.cam.x).div(D.mul(uTanHalf).mul(uAspect)), Pw.y.sub(U.cam.y).div(D.mul(uTanHalf)));
@@ -23,7 +22,6 @@ export function pointerPush(U, Pw, partScale, trait) {
   const k = clamp(d.div(reach).oneMinus(), 0, 1);
   const away = dpx.div(d.max(1e-3)), c = cos(trait.z), s = sin(trait.z);
   const bold = trait.y.mul(U.mood.x).mul(seen.z);
-  // A bold fish closes on the pointer and stops short of it
   const nose = bold.mul(smoothstep(250, 450, d).oneMinus()).mul(smoothstep(25, 60, d));
   const mPerPx = D.mul(uTanHalf).mul(2).div(U.view.y);
   return {
@@ -33,16 +31,14 @@ export function pointerPush(U, Pw, partScale, trait) {
   };
 }
 
-/* School-frame axes: x along the heading, z across it, both level; heading is (cos, sin) of yaw in world x–z */
+/* x along the heading, z across it; h is (cos, sin) of the yaw in world x–z */
 export const toFrame = (p, h) => vec3(p.x.mul(h.x).add(p.z.mul(h.y)), p.y, p.z.mul(h.x).sub(p.x.mul(h.y)));
 
-/* Cell ids wrap at 16 per axis, so each school owns a fixed 4096-cell block; fish 16 cells apart share a cell
-   and the distance test drops them */
+/* Cell ids wrap at 16 per axis; the distance test drops the fish that wrap into a shared cell */
 const K = 8; // fish kept per cell
 const CELL = 1.9; // body lengths; cell edge and neighbor radius
 
-/* Boids in school-local space (world = school center + local); each fish reads the 3 × 3 × 3 cells
-   around its own, which hold every fish within CELL, so a step costs O(fish · 27 · K) */
+/* Boids in school-local space: world = school center + local */
 export function createFlock({ count, schools, initPos, initVel, meta, traits, U }) {
   const TABLE = schools * 4096;
   const pos = instancedArray(initPos.slice(), 'vec4'); // local xyz m, w = tail-beat phase 0–1
@@ -116,13 +112,12 @@ export function createFlock({ count, schools, initPos, initVel, meta, traits, U 
     acc.addAssign(select(has, aliSum.div(nn).sub(v.xyz).mul(1.6), vec3(0)));
     acc.addAssign(select(has, cohSum.div(nn).mul(loose.mul(-0.25).add(0.35)).mul(M.w.mul(-0.6).add(1)), vec3(0)));
     const push = pointerPush(U, C.xyz.add(p), A.w, T);
-    // Soft wall in the school's shape and heading, around this fish's half of a split; stragglers and bold fish roam past it
     const pr = p.sub(U.split.element(si).xyz.mul(sign(T.x)));
     const f = toFrame(pr, heading);
     const out = length(f.div(H.xyz.mul(R).mul(vec3(1, 0.55, 0.83)))).sub(loose.mul(0.9).add(1)).max(0);
     acc.subAssign(pr.mul(out.mul(2.5).add(loose.mul(-0.02).add(0.03))).mul(push.nose.oneMinus()));
     acc.subAssign(v.xyz.mul(0.35));
-    // Fish at the back keep their old course longer, so a turn ripples from the head of the school to its tail
+    // Fish at the back turn later, so a turn ripples from head to tail
     const back = clamp(f.x.div(H.x.mul(R)).mul(-0.5).add(0.5), 0, 1);
     acc.subAssign(A.xyz.mul(back.mul(0.8).add(0.4)));
     acc.addAssign(push.toward.mul(push.nose.mul(2)));
@@ -141,7 +136,7 @@ export function createFlock({ count, schools, initPos, initVel, meta, traits, U 
     const sp = length(nv);
     const top = u.mul(mix(5, 26, U.flee.min(1))).max(length(Vs.xyz).add(u.mul(3)));
     nv.assign(nv.div(sp.max(1e-4)).mul(clamp(sp, u.mul(0.8), top)));
-    // Steepness is limited against the school, so a school that rises or sinks fast keeps its fish
+    // Steepness is limited relative to the school, so a fast rise or sink keeps its fish
     const loc = nv.sub(Vs.xyz).toVar();
     const lift = loc.length().mul(0.55);
     loc.assign(vec3(loc.x, clamp(loc.y, lift.negate(), lift), loc.z));
@@ -178,10 +173,9 @@ export function createFlock({ count, schools, initPos, initVel, meta, traits, U 
   const buffers = [pos, vel, next, home, homeVel, cellCount, cellSlots, info, trait];
   return {
     pos, vel,
-    /* Only the first `live` fish move; the rank sort keeps every school's share inside that slice. A reset
-       sends every fish home, so a later tier raise finds none stranded. */
+    /* Only the first `live` fish move. A reset covers them all, so a later tier raise finds none stranded. */
     step(renderer, live, reset = false) {
-      // r184 bounds-checks each kernel against its `count` uniform and derives the dispatch from it
+      // Three.js r188 derives the dispatch and the bounds check from each kernel's count
       if (reset) {
         integrate.count = count;
         renderer.compute(integrate);
@@ -192,7 +186,7 @@ export function createFlock({ count, schools, initPos, initVel, meta, traits, U 
       renderer.compute(moving);
     },
     compile: (renderer) => compileCompute(renderer, passes),
-    /* r184 has no public call that frees a storage buffer */
+    /* Three.js r188 has no public call that frees a storage buffer */
     dispose(renderer) {
       for (const p of passes) p.dispose();
       for (const b of buffers) renderer?._attributes?.delete(b.value);

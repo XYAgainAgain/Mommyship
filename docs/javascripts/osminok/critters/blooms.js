@@ -13,11 +13,11 @@ const TIERS = [
 ];
 const SLOTS = ['aA', 'aB', 'aC', 'aD', 'aE'];
 const LIGHT_K = 2.5; // disc() falloff of the light quads
-const PULSE_R2 = 1 + 0.35 ** 2 / 2; // mean of (1 + 0.35·sin)², the lobe radius pulse squared
-const STIR = 64; // trail points kept for the flares
-const GATE = 25; // m in depth over which a stir fades, so a far critter never flares a near bloom
-const FIL_N = 18; // filament cells around a bloom
-const SWIRL = { size: 8, tile: 32 }; // m across a swirl cell; cells per tile, rolled whole per clock period
+const PULSE_R2 = 1 + 0.35 ** 2 / 2; // mean of the lobe radius pulse squared, (1 + 0.35·sin)²
+const STIR = 64;
+const GATE = 25; // m of depth over which a stir fades
+const FIL_N = 18;
+const SWIRL = { size: 8, tile: 32 }; // m per cell; cells per tile
 
 /* aA seed xy, dist, lobe phase · aB offset xy m, radius m, drift Hz · aC rgb, alpha
    aD speed m/s, bloom size m, band min, band max · aE drift phases xy, radius phase, grain seed */
@@ -47,7 +47,7 @@ function build(seed) {
   return { rows, ends, lights };
 }
 
-/* One light quad per bloom, a Gaussian with the lobes' combined light and spread (weights are alpha × radius²)
+/* One Gaussian per bloom with the lobes' combined light and spread, weighted by alpha × radius²
    aA seed xy, dist · aB centroid xy m, mean radius² m², offset variance m² · aC rgb, light · aD as the lobes' */
 function groupLight(g) {
   let W = 0, cx = 0, cy = 0, r2 = 0;
@@ -59,11 +59,9 @@ function groupLight(g) {
   return [[a[0], a[1], a[2], 0], [cx, cy, r2 * PULSE_R2, v / W], [c[0], c[1], c[2], W * PULSE_R2], d];
 }
 
-/* Lane, band fade, and tint shared by the lobes and their group light */
 const bloomResident = (A, D, U, salt) => residentCell(A.xy, residentPitch(A.z, D.y.mul(1.9 * 1.3)), salt, U);
 
 function placed(A, C, D, offset, uniforms, shared, grow, resident) {
-  // Covers the farthest lobe's reach (offset plus drift), which grows with wander and the filaments' larger quad
   const margin = D.y.mul(uniforms.wander.mul(0.5).add(1.4)).mul(grow);
   const at = lane({ seed: A.xy, dist: A.z, speed: D.x.mul(uniforms.speed), marginX: margin, marginY: margin, resident });
   const center = vec3(at.x.add(offset.x), at.y.add(offset.y), at.z);
@@ -77,17 +75,17 @@ function placed(A, C, D, offset, uniforms, shared, grow, resident) {
   return { center, anchor: vec2(at.x, at.y), on, tint, dim: fade.mul(depthFrac.mul(-0.3).add(0.6)) };
 }
 
-/* Mirrors safeAtan in darkmaws.js */
+/* Mirrors safeAtan in impostor.js */
 const safeAtan = (y, x) => atan(y, x.add(step(0, x).mul(2e-5).sub(1e-5)));
 
-/* Sum of the trail's Gaussians at world xy `p` seen from `dist` m; pad (screen-angle units) widens each one for the vertex test */
+/* Stir at world xy p, dist m away; with pad (screen-angle units), the count of trail points in reach instead */
 function stirAt(p, dist, stir, U, pad = null) {
   return Fn(() => {
     const sum = float(0).toVar();
     Loop({ start: 0, end: stir.count, type: 'int', condition: '<', name: 'st' }, ({ st }) => {
       const s = stir.pts.element(st);
       const D = s.z.abs().max(1);
-      // A negative distance marks a screen-space stir (the pointer): it reaches every bloom under it
+      // A negative distance marks the pointer, which reaches blooms at every depth
       const g = s.z.sub(dist).div(GATE);
       const gate = s.z.lessThan(0).select(1, exp(g.mul(g).negate()));
       const q = p.sub(cameraPosition.xy).div(dist).sub(s.xy.sub(cameraPosition.xy).div(D));
@@ -109,37 +107,35 @@ function nodes(uniforms, shared, stir, salt) {
   const resident = bloomResident(A, D, U, salt);
   const drift = vec2(wave(B.w, E.x.add(resident.roll(4))).mul(0.5), wave(B.w.mul(0.8), E.y.add(resident.roll(5))).mul(0.4)).mul(size).mul(U.wander);
   const offset = rot2(B.xy.add(drift), resident.roll(6).mul(TAU));
-  // Filaments reach past the lobe disc, so the quad grows while they are on
+  // Filaments reach past the lobe disc
   const grow = step(0.001, U.filaments).mul(0.3).add(1);
   const { center, anchor, on, tint, dim } = placed(A, C, D, offset, U, shared, grow, resident);
   const radius = B.z.mul(wave(0.05, E.z.add(resident.roll(7))).mul(0.35).add(1));
   const corner = positionLocal.xy.mul(radius.mul(2).mul(grow));
-  // Anchor-relative m stay small numbers at any depth, so the grain never loses bits
+  // Anchor-relative m, so the grain keeps its precision at any depth
   const rel = varying(offset.add(corner));
   const vLobe = varying(offset);
-  // Scalars share vec4 varyings: WebGL2 guarantees only 15 inter-stage vectors
+  // Packed, since WebGL2 guarantees only 15 inter-stage vectors
   const vA = varying(vec4(size, grow, A.z, A.z.div(uTextDist).mul(U.grainSize.div(PX_PER_M))));
   const vB = varying(vec4(C.w.mul(dim), floor(resident.roll(11).mul(65536)).add(0.5), stir ? stirAt(center.xy, A.z, stir, U, radius.mul(grow).div(A.z)) : 0, 0));
-  // A 16-bit seed centered in its integer, so interpolation drift can't change hash33's truncation
+  // vSeed sits mid-integer, so interpolation drift can't change hash33's truncation
   const vSize = vA.x, vGrow = vA.y, vDist = vA.z, vCell = vA.w, alpha = vB.x, vSeed = vB.y, vStirred = vB.z;
-  // One sample at the anchor moves every lobe of a bloom together; the churn varies over tens of m
   const vChurn = varying(churnAt(anchor));
 
   const pq = quadUV().length(), rl = pq.mul(vGrow);
   const lobe = mix(mix(0.7, 0.3, smoothstep(0, 0.35, rl)), 0, smoothstep(0.35, 1, rl));
 
-  // Particles ride a rolling swirl, so the grain drifts and never re-rolls. Swirl ≫ its cell size ÷ 2π stretches the grain into streaks.
+  // A swirl far above its cell size ÷ 2π stretches the grain into streaks
   const roll = (k) => laps(U.swirlRate.mul(k), SWIRL.tile).mul(SWIRL.tile);
   const turn = tileNoise(rel.div(SWIRL.size).add(vec2(roll(1), roll(-0.7))), vec2(SWIRL.tile, SWIRL.tile)).mul(TAU);
   const q = rel.add(vChurn).add(vec2(cos(turn), sin(turn)).mul(U.swirl)).div(vCell);
-  // Value noise with a separate hash per channel: a blend of four uniform rolls is close to Gaussian, with no lattice of dots
   const i = floor(q), f = fract(q), w = f.mul(f).mul(f.mul(-2).add(3));
   const roll3 = (x, y) => hash33(vec3(i.x.add(8192 + x), i.y.add(8192 + y), vSeed));
   const n = mix(mix(roll3(0, 0), roll3(1, 0), w.x), mix(roll3(0, 1), roll3(1, 1), w.x), w.y).sub(0.5);
   const luma = n.x.add(n.y).add(n.z).div(3);
   const grain = vec3(luma, luma, luma).add(n.sub(luma).mul(0.5)).mul(U.grain.mul(3)).add(1).max(0);
 
-  // Lobes cannot see each other, so a bloom's rim is each lobe's side facing away from the anchor
+  // Lobes can't see each other, so the bloom's rim is each lobe's side facing away from the anchor
   const rad = length(rel).div(vSize);
   const away = rel.sub(vLobe);
   const outward = dot(away, rel).div(length(away).mul(length(rel)).max(1e-6));
@@ -155,7 +151,6 @@ function nodes(uniforms, shared, stir, salt) {
   if (stir) {
     const flare = Fn(() => {
       const fl = float(0).toVar();
-      // Stirred is set per lobe in the vertex stage, so the loop runs only on lobes a trail touches
       If(vStirred.greaterThan(0.5), () => { fl.assign(stirAt(positionWorld.xy, vDist, stir, U)); });
       return fl;
     })();
@@ -172,7 +167,7 @@ function lightNodes(uniforms, shared, salt) {
   const grow = step(0.001, uniforms.filaments).mul(0.3).add(1);
   const offset = rot2(B.xy, resident.roll(6).mul(TAU));
   const { center, on, tint, dim } = placed(A, C, D, offset, uniforms, shared, grow, resident);
-  // Lobe drift spreads the light by its mean square: (0.5² + 0.4²) / 2 of size² × wander²
+  // Mean square of the lobe drift: (0.5² + 0.4²) / 2
   const drift2 = D.y.mul(D.y).mul(uniforms.wander.mul(uniforms.wander)).mul(0.205);
   const s2 = uniforms.lightSpread.mul(uniforms.lightSpread);
   const h2 = s2.mul(B.z).add(B.w.add(drift2).mul(2 * LIGHT_K));
@@ -180,21 +175,19 @@ function lightNodes(uniforms, shared, salt) {
   return spriteMaterial(center.add(vec3(positionLocal.xy.mul(sqrt(h2).mul(2)).mul(on), 0)), vec4(tint.mul(disc(LIGHT_K)).mul(alpha).mul(uniforms.lightGain), 1));
 }
 
-/* Stirs from shared.stirrers and the pointer: a live point on each stirrer, plus points dropped behind it that fade over stirFade s.
-   A stir is as strong as its stirrer is fast, so a still critter leaves the cells dark. */
 function createTrail(shared, U) {
   const pts = uniformArray(Array.from({ length: STIR }, () => new THREE.Vector4()), 'vec4');
   const strength = uniformArray(new Array(STIR).fill(0), 'float');
   const count = uniform(0, 'int');
   const trail = [], keys = new Map();
   let live = [];
-  // v (m/s) stands in for motion that is not swimming, as the darkmaw's depth steering is; gain scales a stirrer that has many points
+  // v (m/s) overrides the measured speed; gain scales a stirrer that has many points
   const add = (key, x, y, D, r, v, gain, dt, seen) => {
     seen.add(key);
     let k = keys.get(key);
     if (!k) keys.set(key, (k = { x, y, travel: 0, speed: 0, since: 0 }));
     const step = Math.hypot(x - k.x, y - k.y);
-    // A jump past the stirrer's reach in one frame is a wrap or a respawn, not a swim
+    // A jump past the stirrer's reach is a wrap or a respawn
     if (step > Math.max(r * 2, 3)) k.speed = 0;
     else if (dt > 0) k.speed += ((v ?? step / dt) - k.speed) * Math.min(dt * 4, 1);
     k.x = x; k.y = y;
@@ -202,7 +195,7 @@ function createTrail(shared, U) {
     k.since += dt;
     const s = Math.min(1, Math.sqrt((k.speed * 0.5) / Math.max(r, 0.1))) * (gain ?? 1);
     live.push({ x, y, D, r, s });
-    // At most one dropped point per stirrer every 0.15 s, so a fast sweep cannot fill the whole trail
+    // The 0.15 s floor keeps one fast sweep from filling the trail
     if (k.travel < Math.max(r * 1.2, 0.3) || k.since < 0.15) return;
     k.travel = 0; k.since = 0;
     trail.push({ x, y, D, r, s, age: 0 });
@@ -237,10 +230,10 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
     ...residencyUniforms(),
     gain: uniform(2), lightGain: uniform(0.6), lightSpread: uniform(2.5), speed: uniform(1), wander: uniform(1),
     grain: uniform(0.35), grainSize: uniform(2), swirl: uniform(0.35), swirlRate: uniform(0.12), edge: uniform(1), filaments: uniform(1), flare: uniform(4), stirReach: uniform(1.3),
-    // Read on the CPU; a uniform only so the lab's slider can bind it
+    // s; read on the CPU only
     stirFade: uniform(3),
   };
-  // A lobe spans one to two murk cells, so it samples the veil on a grid, not just at its corners
+  // Subdivided for the murk veil, since a lobe spans one to two murk cells
   const base = new THREE.PlaneGeometry(1, 1, 4, 4), lightBase = new THREE.PlaneGeometry(1, 1);
   const { rows, ends, lights } = build(seed);
   const trail = shared ? createTrail(shared, uniforms) : null;
@@ -260,7 +253,6 @@ export function create({ seed = 1, quality = 'high', shared = null } = {}) {
       trail?.update(dt, camera, frame);
       mesh.visible = lightMesh.visible = (shared?.showAll.value > 0 || inView(frame.depth, frame.viewM * 2, band)) && geo.instanceCount > 0;
     },
-    /* Live trail points, for tests */
     stirs: () => trail?.size() ?? 0,
     stats: () => geo.instanceCount,
     dispose() { geo.dispose(); lightGeo.dispose(); base.dispose(); lightBase.dispose(); mesh.material.dispose(); lightMesh.material.dispose(); },

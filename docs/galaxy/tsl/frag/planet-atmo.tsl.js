@@ -1,18 +1,9 @@
-// Three.js Transpiler r183
-
 import { acos, add, cameraPosition, clamp, Continue, cos, dot, exp, float, floor, Fn, fract, frontFacing, If, length, Loop, max, min, mix, mul, normalize, positionWorld, pow, select, sin, smoothstep, step, sub, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
 
-/* vSphereNormal: un-rotated outward direction for lighting (matches uLightDir
-   world-space frame — the planet group is never rotated in JS, only its surface
-   pattern rotates inside the shader via uRotation on the detail mesh).
-   vLocalPos: cloud-rotated sphere direction, used only to sample cloud noise. */
 const vSphereNormal = varyingProperty( 'vec3', 'vSphereNormal' );
 const vLocalPos = varyingProperty( 'vec3', 'vLocalPos' );
 
-/* Shared across all detail instances */
 export const uTime = uniform( float( 0 ) );
-
-/* Per-instance uniforms accepted as parameters */
 
 import {
 	uvToSphere, hash33, gnoised, fbmd, fbm, ridgedFbm, gerstnerWave, blackbodyRGB,
@@ -29,17 +20,12 @@ export const cloudLayer = /*@__PURE__*/ Fn( ( [ sp, s, cover, storminess, planet
 	const t = time.mul( add( 0.04, storminess.mul( 0.08 ) ) );
 	const isGas = planetMode.equal( 2 );
 
-	/* Gas giants: stretched horizontally for latitude-band streaks.
-	     Rocky: isotropic scale for puffy pockets. */
-
 	const cloudScale = select( isGas, vec3( 2.0, 5.0, 2.0 ), vec3( 2.8 ) );
 	const p = sp.mul( cloudScale ).add( vec3( s.mul( 0.41 ), s.mul( 0.17 ), s.mul( 0.73 ) ) );
 	const warpAmt = add( 0.15, storminess.mul( 0.9 ) );
 	const wx = fbm( p.mul( 0.7 ).add( vec3( t.mul( 0.6 ), 0.0, t.mul( 0.3 ) ) ), 0.3 );
 	const wy = fbm( p.mul( 0.7 ).add( vec3( 0.0, t.mul( 0.5 ), t.mul( - 0.4 ) ) ), 0.3 );
 	const wz = fbm( p.mul( 0.7 ).add( vec3( t.mul( - 0.2 ), t.mul( 0.4 ), 0.0 ) ), 0.3 );
-
-	/* Gas giants: suppress Y warp to keep streaks horizontal */
 
 	const yDamp = select( isGas, 0.2, 1.0 );
 	const warpedP = p.add( vec3( wx, wy.mul( yDamp ), wz ).mul( warpAmt ) ).add( vec3( t.mul( 0.5 ), 0.0, t.mul( 0.3 ) ) );
@@ -68,8 +54,7 @@ export const flashTint = /*@__PURE__*/ Fn( ( [ h, atmoTint ] ) => {
 
 }, { h: 'float', atmoTint: 'vec3', return: 'vec3' } );
 
-/* Returns vec4(flashIntensity, flashColorR, flashColorG, flashColorB) —
-   TSL Fn() can only return a single node, no out-params */
+/* vec4( intensity, color ) */
 export const lightningFlash = /*@__PURE__*/ Fn( ( [ sp, s, storminess, atmoTint, time ] ) => {
 
 	const result = vec4( 0 ).toVar();
@@ -136,7 +121,7 @@ export const main = /*@__PURE__*/ Fn( ( [ uAtmoTint, uAtmoIntensity, uLightDir, 
 
 	If( frontFacing.not(), () => {
 
-		/* BACK FACE — atmosphere Fresnel glow (alpha=0 → pure additive via blend factors) */
+		/* Premultiplied blending: alpha 0 makes the glow additive */
 		const atmo = pow( edge, 48.0 ).mul( 1.2 ).add( pow( edge, 12.0 ).mul( 0.7 ) ).add( pow( edge, 4.0 ).mul( 0.4 ) ).add( pow( edge, 1.8 ).mul( 0.1 ) );
 		const sunMask = smoothstep( - 0.1, 0.4, NdotL );
 		const terminator = smoothstep( 0.0, 0.3, NdotL ).mul( sub( 1.0, smoothstep( 0.3, 0.7, NdotL ) ) );
@@ -148,7 +133,6 @@ export const main = /*@__PURE__*/ Fn( ( [ uAtmoTint, uAtmoIntensity, uLightDir, 
 
 	} ).Else( () => {
 
-		/* FRONT FACE — cloud layer (premultiplied alpha → occluding via blend factors) */
 		const s = fract( uSeed.mul( 0.00000013 ) ).mul( 100.0 );
 		const sp = vLocalPos;
 		const cloudAlpha = cloudLayer( sp, s, uCloudCover, uStorminess, uPlanetMode, uTime ).toVar();
@@ -165,7 +149,7 @@ export const main = /*@__PURE__*/ Fn( ( [ uAtmoTint, uAtmoIntensity, uLightDir, 
 		const litCloud = uCloudColor.mul( cloudLit ).toVar();
 		litCloud.addAssign( uCloudColor.mul( pow( NdotV, 4.0 ) ).mul( 0.15 ) );
 
-		/* Lightning flashes — skip for fungal (spore haze, not storms) */
+		/* Mode 7's haze is spores, not storms */
 		If( uStorminess.greaterThan( 0.05 ).and( cloudAlpha.greaterThan( 0.1 ) ).and( uPlanetMode.notEqual( 7 ) ), () => {
 
 			const flashResult = lightningFlash( sp, s, uStorminess, uAtmoTint, uTime );

@@ -1,5 +1,3 @@
-/* Azimuth-matched asteroid impostor quad vertex shader (5 vertex buffers). */
-
 import {
   abs, add, atan, attribute, cameraPosition, clamp, cos, cross, div, dot, exp, float, floor,
   Fn, fract, max, mix, mod, mul, normalize, positionLocal, select, sin, smoothstep, sqrt, sub,
@@ -50,7 +48,7 @@ export const main = /*@__PURE__*/ Fn(([columns, rows, totalFrames, fps, lightmap
 
   const toCamRaw = cameraPosition.sub(worldPos);
   const toCamera = normalize(toCamRaw);
-  // Guard length before dividing so normalize(0) never executes at the poles.
+  // Seen from straight above, this is 0, which normalize() can't take
   const rawRight = cross(vec3(0, 1, 0), toCamera);
   const rawLenSq = dot(rawRight, rawRight);
   const unitRight = rawRight.div(sqrt(max(rawLenSq, float(1e-8))));
@@ -61,7 +59,7 @@ export const main = /*@__PURE__*/ Fn(([columns, rows, totalFrames, fps, lightmap
     .add(safeUp.mul(positionLocal.y).mul(scale));
 
   const speed = add(float(0.7), mul(float(0.6), fract(tint.mul(float(7.919)))));
-  // Matches Ry(S - G - α) in asteroid-rock.tsl.js for seamless impostor handoff.
+  // Matches Ry(spin − orbit − camera azimuth) in asteroid-rock.tsl.js, so the impostor takes over in the same pose
   const xzAbs = abs(toCamRaw.x).add(abs(toCamRaw.z));
   const camAzim = select(xzAbs.greaterThan(float(1e-4)), atan(toCamRaw.x, toCamRaw.z), float(0.0));
   const framesPerRad = totalFrames.div(float(6.2831853));

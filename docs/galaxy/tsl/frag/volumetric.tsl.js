@@ -1,14 +1,12 @@
-// Three.js Transpiler r183
-
 import { abs, add, Break, cos, Discard, div, dot, exp, float, Fn, If, int, length, Loop, max, mix, mul, sin, smoothstep, sqrt, sub, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
+import { dither } from '../glsl/dither.tsl.js';
 
 const vRayOrigin = varyingProperty( 'vec3', 'vRayOrigin' );
 const vRayDir = varyingProperty( 'vec3', 'vRayDir' );
 
-/* Shared across all volumetric instances */
 export const uTime = uniform( float( 0 ) );
 
-/* Ray-sphere intersection for unit sphere centered at origin (radius 0.5) */
+/* Radius 0.5, centered on the origin */
 
 export const intersectSphere = /*@__PURE__*/ Fn( ( [ origin, dir ] ) => {
 
@@ -16,7 +14,7 @@ export const intersectSphere = /*@__PURE__*/ Fn( ( [ origin, dir ] ) => {
 	const c = dot( origin, origin ).sub( 0.25 );
 	const disc = b.mul( b ).sub( c );
 
-	/* Miss sentinel — result-var pattern avoids Return() in single-If (WGSL-invalid) */
+	/* (1, −1) means a miss; no early Return(), which is invalid WGSL inside a lone If */
 	const result = vec2( 1.0, - 1.0 ).toVar();
 
 	If( disc.greaterThanEqual( 0.0 ), () => {
@@ -55,17 +53,15 @@ const makeMarch = (crescent) => Fn( ( [ volTex, seedVal, color1, color2, density
 
 	} );
 
-	/* 16–48 steps based on camera distance */
-
-	const steps = int( mix( 16.0, 48.0, smoothstep( 800.0, 400.0, cameraDist ) ) );
+	const steps = int( mix( 8.0, 24.0, smoothstep( 800.0, 400.0, cameraDist ) ) );
 	const rayLength = tHit.y.sub( tHit.x );
 	const stepSize = rayLength.div( float( steps ) );
-	const pos = vRayOrigin.add( vRayDir.mul( tHit.x ) ).toVar();
+	const pos = vRayOrigin.add( vRayDir.mul( tHit.x.add( stepSize.mul( dither() ) ) ) ).toVar();
 	const accumDensity = float( 0.0 ).toVar();
 	const accumColor = vec3( 0.0 ).toVar();
 	const t = uTime.add( seedVal.mul( 100.0 ) );
 
-	Loop( { start: 0, end: 48 }, ( { i } ) => {
+	Loop( { start: 0, end: 24 }, ( { i } ) => {
 
 		If( i.greaterThanEqual( steps ), () => {
 
@@ -80,7 +76,6 @@ const makeMarch = (crescent) => Fn( ( [ volTex, seedVal, color1, color2, density
 		if (shell) {
 			density = shell.x.toVar();
 		} else {
-			/* Reduced Y warp keeps the billows in the disk plane. */
 			const warp = vec3(
 				sin( samplePos.y.mul( 2.0 ).add( t.mul( 0.15 ) ) ).mul( cos( samplePos.z.mul( 1.7 ).add( t.mul( 0.11 ) ) ) ).mul( 0.08 )
 					.add( sin( samplePos.z.mul( 5.1 ).add( t.mul( 0.23 ) ) ).mul( 0.03 ) ),
@@ -91,8 +86,6 @@ const makeMarch = (crescent) => Fn( ( [ volTex, seedVal, color1, color2, density
 			);
 			density = smoothstep(0.35, 0.75, volTex.sample(samplePos.add(warp).add(noiseOffset)).r).toVar();
 		}
-
-		/* Radial + Y edge fade: softens sphere boundary, keeps volumes flat in disk plane */
 
 		const radialDist = length( pos.mul( 2.0 ) );
 		const radialFade = sub( 1.0, smoothstep( 0.5, 1.0, radialDist ) );
@@ -119,13 +112,16 @@ const makeMarch = (crescent) => Fn( ( [ volTex, seedVal, color1, color2, density
 
 	const alpha = sub( 1.0, exp( accumDensity.negate() ) );
 
-	/* Dark nebulae output a multiply tint; emission outputs additive color */
+	/* Dark nebulae blend by multiplying, emission by adding */
 
 	const finalColor = vec4( 0.0 ).toVar();
 
 	If( absorptionVal.greaterThan( 0.5 ), () => {
 
-		finalColor.assign( vec4( mix( vec3( 1.0 ), color1, alpha.mul( opacityVal ) ), 1.0 ) );
+		/* An empty ray must not lend its distance to a cloud behind it */
+		const strength = alpha.mul( opacityVal ).toVar();
+		If( strength.lessThan( 0.005 ), () => { Discard(); } );
+		finalColor.assign( vec4( mix( vec3( 1.0 ), color1, strength ), 1.0 ) );
 
 	} ).Else( () => {
 

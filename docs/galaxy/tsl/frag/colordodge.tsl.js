@@ -1,13 +1,12 @@
 import { Break, clamp, float, Fn, If, Loop, mix, mx_noise_float, pow, sin, vec3 } from 'three/tsl';
 
-/* Colordodge nebula core! Every param is a tunable node: skybox, auroras, gas bands, etc. */
+/* From ProceduralPlanet, by colordodge (WTFPL), with a four-corner color ramp for its nebulaeMap texture */
 
 export const cloudCD = /*@__PURE__*/ Fn(([p, seed]) => {
   return sin(mx_noise_float(p.add(seed)).mul(7.0)).mul(0.5).add(0.5);
 }, { p: 'vec3', seed: 'float', return: 'float' });
 
-/* Fixed 8-iteration stack; fractional `octaves` fades the tail. Constant loop bounds
-   on purpose — dynamic uniform bounds risk Firefox/Naga rejection. */
+/* Fractional octaves fade the last one; the loop bound is constant because Firefox's Naga can reject a uniform one */
 export const cloudNoiseCD = /*@__PURE__*/ Fn(([pos, frq, seed, octaves]) => {
   const n = float(0).toVar();
   const gain = float(1).toVar();
@@ -20,10 +19,6 @@ export const cloudNoiseCD = /*@__PURE__*/ Fn(([pos, frq, seed, octaves]) => {
   return n;
 }, { pos: 'vec3', frq: 'float', seed: 'float', octaves: 'float', return: 'float' });
 
-/* Full generator: c1 domain-warps c2, then c3/c1 index a bilinear 4-corner color ramp
-   (replaces the original's nebulaeMap texture). `u` is an object of nodes:
-   { res1, res2, resMix, warp, octaves, contrast, intensity, seed, colA, colB, colC, colD }.
-   Returns an Fn taking a direction/position vec3 and yielding a vec3 color. */
 export function colordodgeNebula(u) {
   return Fn(([dir]) => {
     const c1 = cloudNoiseCD(dir, u.res1, u.seed, u.octaves);

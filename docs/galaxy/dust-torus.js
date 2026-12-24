@@ -15,7 +15,7 @@ const TORUS_DEFS = [
     ySquash: 0.15,
     boxHalfXZ: 360, boxHalfY: 21,
     speedFraction: 0.95,
-    /* 1.0 = lightmap perfectly tracks galaxy rotation; lower = drift (outer tori are too diffuse to need exact tracking) */
+    /* 1 tracks the galaxy's rotation, lower drifts */
     lightmapLag: 1.0,
     baseColor: new THREE.Color(0.45, 0.40, 0.30),
     densityScale: 0.7,
@@ -23,7 +23,7 @@ const TORUS_DEFS = [
     warpScale: 0.5,
     seed: 0.123,
     renderOrder: -3.0,
-    minSteps: 16, maxSteps: 32,
+    minSteps: 8, maxSteps: 16,
   },
   {
     name: 'gasket',
@@ -38,7 +38,7 @@ const TORUS_DEFS = [
     warpScale: 1.0,
     seed: 0.456,
     renderOrder: -3.5,
-    minSteps: 16, maxSteps: 32,
+    minSteps: 8, maxSteps: 16,
   },
   {
     name: 'fluffy',
@@ -53,14 +53,13 @@ const TORUS_DEFS = [
     warpScale: 1.8,
     seed: 0.789,
     renderOrder: -4.0,
-    minSteps: 12, maxSteps: 24,
+    minSteps: 6, maxSteps: 12,
   },
 ];
 
 export async function createDustTorus(scene, renderer, lightmap) {
   const volumeTex = await bakeVolumeTexture({ seed: 55555, frequency: 5.0, octaves: 5, tileable: true });
 
-  /* Shared uniforms — set .value once, affects all 3 tori */
   uVolume.value = volumeTex;
   uLightmap.value = lightmap;
   uOpacity.value = 1.0;
@@ -71,7 +70,6 @@ export async function createDustTorus(scene, renderer, lightmap) {
   for (const def of TORUS_DEFS) {
     const geo = new THREE.BoxGeometry(1, 1, 1);
 
-    /* Per-torus uniform nodes — each torus gets its own set */
     const pBoxScale = uniform(vec3(def.boxHalfXZ, def.boxHalfY, def.boxHalfXZ));
     const pMajorR = uniform(float(def.majorR));
     const pMinorR = uniform(float(def.minorR));
@@ -119,10 +117,8 @@ export async function createDustTorus(scene, renderer, lightmap) {
     for (const { mesh, def, pLightmapAngle, pLocalCam } of tori) {
       const torusAngle = -rotationTime * BASE_SPEED * def.speedFraction;
       mesh.rotation.y = torusAngle;
-      /* Three's RotY(t) is a 2D rotation by -t in XZ, so undoing the torus spin into the
-         galaxy frame needs galaxy - torus, not the reverse. */
+      /* Three.js's RotY(t) is a 2D rotation by −t in XZ, so this is galaxy − torus, not the reverse */
       pLightmapAngle.value = (galaxyAngle - torusAngle) * def.lightmapLag;
-      /* Each torus has its own rotation; can't share one local-cam. */
       mesh.updateMatrixWorld();
       _tmpCamLocal.copy(camera.position);
       mesh.worldToLocal(_tmpCamLocal);

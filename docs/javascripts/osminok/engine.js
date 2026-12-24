@@ -10,41 +10,41 @@ import { createCast, SPECIES, densityOf } from './critters/index.js';
 import { TIERS, createGovernor } from './quality.js';
 import { createPanel } from './panel.js';
 
-const SURFACE_ROW = 0.66; // share of innerHeight at the gauge depth, home + scrollY / 10 (osminok.js reads the same)
+const SURFACE_ROW = 0.66; // share of innerHeight at the gauge depth; mirrored in osminok.js
 const WARM_AFTER = 3; // frames: the first builds the sea's FFT chop, the second bakes the glowspiral impostors
 const GLIDE_MS = 2500;
 const LOSS_WINDOW_MS = 60000;
 const LOSS_LIMIT = 3;
-const WET_MARGIN = 0.5; // m past the line before the view counts as crossing it, so a crest's edge can't flicker the state
+const WET_MARGIN = 0.5; // m past the line, so a crest's edge can't flicker the state
 const DESTROY_WAIT_MS = 10000;
 
-/* The canvas sits under the lifted page so Dark Reader's body background can't bury it */
+/* The page is lifted over the canvas so Dark Reader's body background can't bury it */
 const STYLE = `
 #osm-next-canvas { position: fixed; inset: 0 auto auto 0; inline-size: 100vw; block-size: 100lvh; z-index: 0; pointer-events: none; display: block; }
 #osm-next-canvas[hidden] { display: none; }
 body:has(.osminok-next) .md-container { position: relative; z-index: 1; }
 `;
 
-/* Manual quality picks live in `overrides` and critter tuning in `cast*`, so a rebuild after context loss keeps them */
+/* Survives engine rebuilds after a context loss, so panel tuning lives here */
 const S = (window.__osmNext ||= {
   inits: 0, disposes: 0, losses: 0, reattaches: 0, pages: 0, lossTimes: [],
   gen: 0, engine: null, building: false, failed: '', error: '', home: 0, glide: null,
   tier: 0, settled: false, pinned: false, overrides: {}, lightGain: 1, glows: false, hold: false, frames: [], depth: 0, copied: '',
   castOff: [], castKnobs: {}, castAll: false, skyKnobs: {}, warm: '', ready: false, retry: 0,
-  phase: null, // the dive's air-sea phase, carried across sky and renderer rebuilds
+  phase: null, // 'air' or 'sea'
 });
-/* Behind the Dive! overlay only the stars, then the aurora, fade in, dimmed and slowed; s unless noted */
+/* s, except `dim` and `auroraSpeed` (0–1 shares) */
 const PRELUDE_DEFAULTS = { dim: 0.8, auroraSpeed: 0.25, starsWait: 0.8, starsIn: 2.5, auroraDelay: 1.5, auroraIn: 3, reveal: 1.2, ease: 4 };
 S.preludeKnobs ??= { ...PRELUDE_DEFAULTS };
 
-/* CSS px; the canvas ignores input, so the window listens. A hovering mouse counts, and a finger while down. */
+/* CSS px */
 const pointer = { x: 0, y: 0, active: false };
 const onPointerMove = (e) => {
   if (e.pointerType === 'touch') return;
   pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true;
 };
 const onPointerOut = (e) => { if (e.pointerType !== 'touch' && !e.relatedTarget) pointer.active = false; };
-// Touch events keep coming while the page scrolls under the finger; pointer events cancel when scrolling starts
+// Touch events, because pointer events cancel when scrolling starts
 const onTouch = (e) => {
   const t = e.touches[0];
   pointer.active = !!t;
@@ -72,7 +72,7 @@ function homeNow(now) {
   return g.from + (g.to - g.from) * t * t * (3 - 2 * t);
 }
 
-/* Assigning a canvas's width or height clears its drawing buffer even when unchanged, and phone URL bars fire resize */
+/* Assigning a canvas's size clears it even when unchanged, and phone URL bars fire resize */
 function resize() {
   const E = S.engine;
   if (!E || E.canvas.hidden || !E.canvas.isConnected) return;
@@ -90,15 +90,14 @@ function resize() {
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const ease = (x) => x * x * (3 - 2 * x);
 
-/* The prelude's black lifts on Dive! and comes back with the overlay; `mix` runs 0 (prelude look) to 1 (full) */
+/* `mix` runs from 0 (prelude look) to 1 (full scene) */
 function prelude(E, dt) {
   const P = S.preludeKnobs, st = E.pre, u = E.sky.uniforms, up = overlayUp();
-  // A page that opens with no overlay up skips the prelude
   if (st.cover === null) Object.assign(st, up ? { cover: 1, mix: 0, t: 0 } : { cover: 0, mix: 1, t: Infinity });
-  // The fade waits out the warm-up's blocking part; WebGL2 without parallel compile blocks for all of it
+  // WebGL2 without parallel compile blocks for the whole warm-up
   const hold = up && (E.warmIn > 0 || (!E.parallel && !(S.warm && E.warming === 0)));
   if (!hold) st.t += dt;
-  // A held prelude stands still, twinkle included, so a blocking compile shows no hitch
+  // Even the twinkle stops, so a blocking compile shows no hitch
   E.clock.scale = hold ? 0 : 1;
   E.held = hold;
   st.cover = clamp01(st.cover + (up ? dt : -dt) / Math.max(P.reveal, 0.01));
@@ -112,8 +111,7 @@ function prelude(E, dt) {
 
 const castDensity = () => S.overrides.cast ?? densityOf(TIERS[S.tier].name);
 
-/* Applied at the start of the next frame without a warm-up running: a mid-frame swap would draw a sky whose
-   offscreen passes never ran, and a swap mid-warm-up disposes meshes compileAsync is still building */
+/* Deferred: a mid-frame swap draws a sky whose offscreen passes never ran, and one mid-warm-up disposes compiling meshes */
 function requestTier(i) {
   S.tier = i;
   if (S.engine) S.engine.pendingTier = i;
@@ -131,11 +129,9 @@ function applyTier(i) {
   resize();
 }
 
-/* r184's Animation.start() runs one frame synchronously with no timestamp */
 function frame(now = performance.now()) {
   const E = S.engine;
   if (!E) return;
-  // A page swap that skipped document$ leaves the loop running on the wrong page
   if (!marker()) { queueMicrotask(sync); return; }
   if (!E.canvas.isConnected) { document.body.prepend(E.canvas); S.reattaches++; }
   if (E.pendingTier !== null && E.warming === 0) {
@@ -157,13 +153,12 @@ function frame(now = performance.now()) {
   const crossing = waterline(E);
   E.water.update(E.camera, dt, f.depth);
   E.cast.update(dt, E.camera, f);
-  // Until the warm-up has built every pipeline, only the prelude draws: a first draw of anything else compiles
-  // in-frame, which WebGL2 does on the main thread
+  // Only the prelude draws until every pipeline is built: WebGL2 compiles a first draw on the main thread
   const alone = overlayUp() && !(S.warm && E.warming === 0 && E.warmIn === 0 && E.pendingTier === null);
   const preludeParent = alone ? E.preludeScene : E.scene;
   if (E.sky.preludeGroup.parent !== preludeParent) preludeParent.add(E.sky.preludeGroup);
   if (!alone) E.sky.render(E.renderer);
-  // Skipped while warming or drawing the prelude alone: neither frame time says anything about the hardware
+  // Warm-up and prelude-only frame times say nothing about the hardware
   if (E.warming === 0 && !alone) E.governor.push(dtMs, overlayUp(), gaugeDepth);
   S.settled = E.governor.settled;
   if (dtMs > 0 && dtMs < 1000) { S.frames.push(dtMs); if (S.frames.length > 240) S.frames.shift(); }
@@ -171,13 +166,12 @@ function frame(now = performance.now()) {
   E.renderer.render(alone ? E.preludeScene : E.scene, E.camera);
   S.depth = gaugeDepth;
   if (!E.live) { E.live = true; setLive(true); }
-  // After setLive, which osminok.js checks before it takes the event
+  // After setLive, whose body class osminok.js checks first
   if (crossing) dispatchEvent(new CustomEvent('osminok:waterline', { detail: crossing }));
   if (E.warmIn > 0 && --E.warmIn === 0) warm(E);
   S.ready = !!S.warm && E.warming === 0 && E.warmIn === 0 && E.pendingTier === null && E.governor.verdict;
 }
 
-/* Only the latest scheduled warm-up may publish S.warm */
 function scheduleWarm(E) {
   E.warmIn = WARM_AFTER;
   E.warmGen++;
@@ -186,8 +180,7 @@ function scheduleWarm(E) {
 
 const attempt = (fn) => { try { return fn(); } catch (e) { return Promise.reject(e); } };
 
-/* Builds every render and compute pipeline behind the Dive! overlay, hidden meshes included, so the descent never meets a new shader.
-   Follows ice.compile(): visibility is forced and restored around compileAsync's synchronous part. */
+/* Compiles hidden meshes too: visibility is forced only around compileAsync's synchronous part, as in ice/index.js */
 async function warm(E) {
   const gen = E.warmGen, t0 = performance.now(), r = E.renderer;
   E.warming++;
@@ -202,7 +195,7 @@ async function warm(E) {
     const target = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
     const { depth, stencil } = r;
     const jobs = [];
-    // The prelude draws alone while this runs; compiling it inside the scene too spares the handover frame
+    // Compiled inside the scene too, to spare the frame that hands it over
     const pg = E.sky.preludeGroup, pgParent = pg.parent;
     try {
       E.scene.add(pg);
@@ -213,7 +206,7 @@ async function warm(E) {
       E.light.scene.updateMatrixWorld(true);
       E.light.causticScene.updateMatrixWorld(true);
       jobs.push(r.compileAsync(E.scene, E.camera));
-      // r184's compileAsync takes depth and stencil from the renderer, render() from the target (as compileQuad in sky/common.js)
+      // Depth and stencil set as in compileQuad (sky/common.js)
       for (const [scene, rt] of [[E.light.scene, E.light.target], [E.light.causticScene, E.light.causticTarget]]) {
         r.depth = rt.depthBuffer;
         r.stencil = rt.stencilBuffer;
@@ -230,7 +223,6 @@ async function warm(E) {
         o.frustumCulled = culled;
       }
     }
-    // The sky's offscreen passes (cut line, clouds, FFT chop) sit outside both scenes
     jobs.push(attempt(() => E.cast.compile(r)), attempt(() => E.sky.compile?.(r)));
     const bad = (await Promise.allSettled(jobs)).find((j) => j.status === 'rejected');
     if (bad) failed = bad.reason ?? 'rejected';
@@ -246,11 +238,9 @@ async function warm(E) {
   E.governor.reset();
 }
 
-/* Sets body class `osm-next-under` and returns the `osminok:waterline` detail, or null. Wet or dry follows the line;
-   kind is plunge or surface exactly when the sky's air-sea phase changes, and every change has one. */
+/* Returns the `osminok:waterline` detail or null; kind is plunge or surface exactly when the sky's phase changes */
 function waterline(E) {
   const st = E.sky.state;
-  // A fresh page or resume adopts the sky's phase silently
   const turned = E.phase !== null && st.phase !== E.phase;
   E.phase = S.phase = st.phase;
   const depth = -E.camera.position.y, line = -E.sky.heightAt(0, -uTextDist.value);
@@ -259,7 +249,7 @@ function waterline(E) {
     : E.under === null ? depth >= line : depth > line + (E.under ? -WET_MARGIN : WET_MARGIN);
   let kind = null;
   if (turned) kind = st.phase === 'sea' ? 'plunge' : 'surface';
-  // At sea a trough bares the view only briefly, so re-entry muffles; in the air a crest's wash ducks
+  // osminok.js muffles the storm on 'sink' and ducks it briefly on 'wash'
   else if (under !== E.under) kind = !under ? 'emerge' : E.under !== null && st.phase === 'air' ? 'wash' : 'sink';
   if (under !== E.under) {
     E.under = under;
@@ -268,14 +258,14 @@ function waterline(E) {
   return kind && { under, kind };
 }
 
-/* The light buffer renders only while a mesh in either of its scenes shows; emptying them clears it once */
+/* One more render after the last mesh hides clears the buffer */
 function renderLight(E) {
   const on = E.light.hasVisible();
   if (on || E.lightOn) E.light.render(E.renderer, E.camera);
   E.lightOn = on;
 }
 
-/* Takes a published engine or a half-built one; every part is optional */
+/* Also takes a half-built engine, so every part but the canvas is optional */
 function destroy(r) {
   try { r.renderer?.setAnimationLoop(null); } catch { /* lost */ }
   try { r.sky?.dispose(); } catch { /* lost */ }
@@ -302,7 +292,7 @@ function teardown() {
     S.disposes++;
   };
   if (E.warming === 0) { finish(); return; }
-  // compileAsync keeps using the renderer between its awaits, so the rest waits for the warm-up to settle
+  // compileAsync keeps using the renderer between its awaits
   try { E.renderer.setAnimationLoop(null); } catch { /* lost */ }
   E.canvas.remove();
   E.onIdle = finish;
@@ -328,7 +318,7 @@ function lost(gen, info) {
   else S.retry = setTimeout(sync, 300);
 }
 
-/* The canvas stays off the page until show(), so an abandoned build leaves nothing behind */
+/* The canvas joins the page only in show(), so an abandoned build leaves nothing behind */
 async function build() {
   if (S.engine || S.building || S.failed) return;
   const gen = ++S.gen;
@@ -345,7 +335,7 @@ async function build() {
     return;
   }
   S.building = false;
-  // A page change during the await bumped gen: drop this build and let sync() decide afresh
+  // A page change during the await bumped gen
   if (gen !== S.gen) {
     destroy(r);
     sync();
@@ -356,7 +346,6 @@ async function build() {
     r.preludeScene = new THREE.Scene();
     r.preludeScene.background = new THREE.Color(0x000000);
     r.light = createLightBuffer({ div: 4 });
-    // Picks the targets' format before the first frame samples them
     r.light.prepare(r.renderer);
     r.light.gain.value = S.lightGain;
     r.scene = scene;
@@ -381,7 +370,7 @@ async function build() {
     S.engine = E;
     S.inits++;
     E.renderer.onDeviceLost = (info) => lost(gen, info);
-    // three ignores a 'destroyed' device, which is what the panel's force-loss produces
+    // Three.js r188 ignores a 'destroyed' device, which the panel's force-loss produces
     E.renderer.backend.device?.lost.then((info) => {
       if (info.reason === 'destroyed') lost(gen, { api: 'WebGPU', message: info.message, reason: info.reason });
     });
@@ -398,15 +387,14 @@ async function build() {
   sync();
 }
 
-/* The dive is exempt from the lore pages' flash limit; the background paints the water column under the line */
+/* The dive is exempt from the lore pages' flash limit */
 function mountSky(r, quality) {
   const sky = createSky({ quality, lightBuffer: r.light, flashes: true, flashLimit: false, underwater: r.water.backdropAt, prelude: true });
   r.skyDefaults ||= sky.knobValues();
   sky.setKnobs(S.skyKnobs);
   sky.state.hold = S.hold;
-  // A rebuilt sky starts in the dive's phase, so a crossing during the rebuild still turns it
   if (S.phase) sky.state.phase = S.phase;
-  // The plunge burst sits 14–90 m out, mostly inside the murk slabs that would veil it
+  // The plunge burst sits 14–90 m out, mostly inside the murk slabs
   sky.group.getObjectByName('osminok-sky-plunge').renderOrder = AFTER_MURK;
   r.sky = sky;
   r.scene.add(sky.group);
@@ -415,7 +403,6 @@ function mountSky(r, quality) {
   r.scene.backgroundNode = sky.background;
 }
 
-/* Sky tiers set pool and mesh sizes, so a tier change rebuilds it on the same clock */
 function swapSky(E, quality) {
   const old = E.sky, t = old.state.time, motion = old.motion;
   old.group.removeFromParent();
@@ -425,7 +412,7 @@ function swapSky(E, quality) {
   old.dispose();
   mountSky(E, quality);
   E.sky.setTime(t);
-  // setTime replays the clock in one step; the carried motion puts the waves, roil, and rain back where they were
+  // After setTime, whose one-step replay misplaces the waves, roil, and rain
   E.sky.motion = motion;
   scheduleWarm(E);
 }
@@ -466,16 +453,16 @@ function show() {
   if (!E.looping) { E.looping = true; E.renderer._animation.start(); }
 }
 
-/* Lore pages keep the renderer for the coming glide but draw nothing, so their text stays on top */
+/* Lore pages keep the renderer for the coming glide but draw nothing */
 function park() {
   setLive(false);
   detachInput();
-  // Abandons a build in flight, so it can't finish (or fail) on this page
+  // Abandons a build in flight
   if (S.building) S.gen++;
   const E = S.engine;
   if (!E) return;
   E.renderer.setAnimationLoop(null);
-  // r184's Animation keeps requesting frames with no callback set; no public API stops it
+  // Three.js r188's Animation keeps requesting frames with no callback set; no public API stops it
   if (E.looping) { E.looping = false; E.renderer._animation.stop(); }
   E.canvas.hidden = true;
   E.live = false;
@@ -497,7 +484,6 @@ function detachInput() {
   pointer.active = false;
 }
 
-/* Leaving Osminok keeps only the shared state and the document$ subscription */
 function releasePage() {
   document.getElementById('osm-next-style')?.remove();
   detachInput();
@@ -526,7 +512,7 @@ function sync() {
     S.home = home;
   }
   panel.mount();
-  // Inside the lifted .md-container the fixed overlay would sit under the header (osminok.js removes it by id)
+  // Inside the lifted .md-container the fixed overlay sits under the header
   const overlay = document.getElementById('dive-overlay');
   if (overlay && overlay.parentElement !== document.body) document.body.append(overlay);
   if (S.failed) return;
@@ -563,7 +549,7 @@ const preludeRow = (label, key, min, max, step) => ({
 });
 const knobRows = (g) => ({ title: g.title, open: false, rows: g.items.map(([bag, key, label, min, max, step]) => range(label, bag[key], min, max, step)) });
 
-/* Rows look the member up on every read, since a rebuild replaces the cast */
+/* Looked up on every read, since a rebuild replaces the cast */
 const member = (id) => S.engine?.cast.members[id];
 function castGroup(sp) {
   const knob = ([key, label, min, max, step]) => ({
@@ -592,13 +578,12 @@ function resetCast() {
   }
 }
 
-/* Sky knobs live in S.skyKnobs, since a rebuild or a tier change replaces the sky */
 function setSky(key, v) {
   S.skyKnobs[key] = v;
   const sky = S.engine?.sky;
   if (!sky) return;
   sky.knob(key).set(v);
-  // Setting a driver's end frees its pin, so a rebuild restores the pins in force as well as the values
+  // Setting a driver's end frees its pin, so a rebuild needs the pins too
   S.skyKnobs.pins = sky.knob('pins').get();
 }
 const skyRow = ([key, label, min, max, step]) => ({
@@ -748,10 +733,9 @@ function readout() {
 
 const panel = createPanel({ groups, actions, readout });
 
-/* Reconciles the route when instant navigation swaps the page without a document$ emission */
+/* Instant navigation can swap the page without a document$ emission */
 const observer = new MutationObserver(() => {
   if (!marker()) {
-    // A parked engine on a lore page stays parked; anywhere outside Osminok it must go
     if ((S.engine && (!S.engine.canvas.hidden || !onOsminok())) || S.building || panel.mounted) sync();
     return;
   }

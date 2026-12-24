@@ -9,12 +9,11 @@ import {
 import { AFTER_MURK, veil } from '../water/layers.js';
 export { AFTER_MURK, murkVeil, clearOfMurk } from '../water/layers.js';
 
-/* Density multiplies instance counts only; the frame rate is never touched */
 export const TIERS = { high: 1, medium: 0.7, low: 0.45, min: 0.3 };
 const ALIAS = { desktop: 'high', phone: 'medium' };
 export const densityOf = (quality) => (typeof quality === 'number' ? quality : TIERS[ALIAS[quality] ?? quality] ?? 1);
 
-/* World size (m) that shows `px` CSS px from `dist` m away */
+/* m that show as px CSS px from dist m away */
 export const pxAt = (px, dist) => (px / PX_PER_M) * (dist / uTextDist.value);
 export const pxAtNode = (px, dist) => dist.div(uTextDist).mul(px / PX_PER_M);
 
@@ -25,7 +24,7 @@ export const PALETTES = {
   abyss: rgb([[40, 40, 220], [180, 30, 60], [255, 120, 30], [200, 50, 180], [100, 20, 200], [255, 160, 50]]),
 };
 
-/* Smooth 1D value noise for CPU-driven motion, −1–1 */
+/* −1–1 */
 export function noise1(t, seed) {
   const i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f);
   const h = (n) => { let x = Math.imul((n + seed * 7919) | 0, 0x2C1B3C6D) ^ 0x297A2D39; x = Math.imul(x ^ (x >>> 15), 0x85EBCA6B); return ((x ^ (x >>> 13)) >>> 0) / 4294967295; };
@@ -44,7 +43,7 @@ const twice = (base, m) => (typeof m === 'number' ? (m ? base.add(2 * m) : base)
 
 const SEED_SCALE = 1 << 23;
 const ID_SCALE = 1 << 24;
-const PAD_Y = 1.2; // lane()'s default padY, so a cell spans the view plus the off-screen fade
+const PAD_Y = 1.2; // lane()'s default padY
 const DEFAULT_OCCUPANCY = 1;
 export const RESIDENCY_KNOBS = [
   ['cellOccupancy', 'Occupied depth cells', 0, 1, 0.01],
@@ -53,7 +52,7 @@ export const RESIDENCY_KNOBS = [
 export const residencyUniforms = () => ({ cellOccupancy: uniform(DEFAULT_OCCUPANCY), cellFade: uniform(0.08) });
 export const residentSalt = (seed) => hash21JS(seed & 0xffff, seed >>> 16) * ID_SCALE;
 
-// lane()'s wrap span: cells track the view, so a resize reshuffles residents but none fade on screen
+// Mirrors lane()'s spanY
 export const residentPitch = (dist, margin) => {
   if (typeof dist !== 'number') return twice(dist.mul(uTanHalf).mul(2 * PAD_Y), margin);
   const f = Math.fround;
@@ -90,7 +89,7 @@ export function residentCell(seed, pitch, salt, U, cameraY = cameraPosition.y) {
 
 const laneTurns = (speed, span) => floor(CURRENT.drift.add(speed).mul(PERIOD).div(span).add(0.5));
 
-// Match the shader's layout and its tie rule for a negative velocity.
+// Mirrors lane() in float32, with the shader's tie rule for a negative velocity
 export function lanePassJS({ seed, pitch, salt, dist, speed, marginX, cam }) {
   const at = residentCellJS(...seed, pitch, salt, cam.y);
   const f = Math.fround;
@@ -107,7 +106,7 @@ export function lanePassJS({ seed, pitch, salt, dist, speed, marginX, cam }) {
   return { ...at, lapX: lap - turns * Math.floor(lap / turns), p: speed * at.direction >= 0 ? progress : 1 - progress };
 }
 
-// Group members share their seed, spacing, speed, and margins so they cross together.
+// Group members cross together only when they share a seed, spacing, speed, and margins
 export function lane({ seed, dist, speed = 0, padX = 1.15, padY = 1.2, marginX = 0, marginY = 0,
   resident, cam = cameraPosition, follow = 1 }) {
   const d = typeof dist === 'number' ? float(dist) : dist;
@@ -128,10 +127,9 @@ export function lane({ seed, dist, speed = 0, padX = 1.15, padY = 1.2, marginX =
   };
 }
 
-/* Trapezoid over depth (m): x–y fades in, z–w fades out */
+/* depth in m; x–y fades in, z–w fades out */
 export const bandFade = (depth, band) => smoothstep(band.x, band.y, depth).mul(smoothstep(band.z, band.w, depth).oneMinus());
 
-/* Full between min and max, with 10% ramps inside each end */
 export const bandOf = (min, max) => [min, min + (max - min) * 0.1, max - (max - min) * 0.1, max];
 
 export const rot2 = (p, a) => {
@@ -147,7 +145,7 @@ export const paleWithDepth = (c, depth, pale, k) => {
   return mix(c, pale, f.mul(k));
 };
 
-/* Packs rows of vec4s onto a base mesh's position, uv, and index; WebGPU's 8 buffers allow 6 slots */
+/* WebGPU's 8 vertex buffers leave room for 6 slots beside position and uv */
 export function packInstances(base, rows, slots) {
   if (slots.length > 6) throw new Error(`critters: ${slots.length} vec4 slots, 6 at most`);
   const geo = new THREE.InstancedBufferGeometry();
@@ -165,7 +163,6 @@ export function packInstances(base, rows, slots) {
   return geo;
 }
 
-/* Keeps groups whole: a density cut always lands on a group boundary */
 export function setDensity(geo, groupEnds, f) {
   const want = Math.round(geo.userData.max * Math.min(Math.max(f, 0), 1));
   let n = 0;
@@ -177,8 +174,7 @@ export const inView = (depth, viewM, band) => depth + viewM > band[0] && depth -
 
 export const billboardAt = (center, size) => center.add(vec3(positionLocal.xy.mul(size), 0));
 
-/* A main-scene glow: drawn after the murk slabs and dimmed by those in front of it. Light-buffer copies skip this.
-   `gate` is 1 where the instance draws and 0 where it collapses, as murkVeil takes it. */
+/* For main-scene glows; light-buffer copies skip it. gate as in murkVeil. */
 export function glowMesh(geometry, material, gate = null) {
   const mesh = instancedMesh(geometry, veil(material, gate));
   mesh.renderOrder = AFTER_MURK;
@@ -187,8 +183,8 @@ export function glowMesh(geometry, material, gate = null) {
 
 export const AVOID_MAX = 48;
 
-/* showAll: a lab switch that ignores depth bands, so every shader compiles and draws at one depth.
-   avoid: points along big animals, vec4(x ÷ dist, y ÷ dist from the camera, 1 if it joins the next point, dist m). */
+/* showAll: 1 ignores depth bands. avoid: points along big animals, vec4(x ÷ dist, y ÷ dist, 1 if joined to the next, dist m).
+   stirrers: { key, x, y, z, r, v?, gain? } in world m and m/s, rewritten each frame. */
 export const createShared = () => ({
   showAll: uniform(0),
   avoid: uniformArray(Array.from({ length: AVOID_MAX + 1 }, () => new THREE.Vector4()), 'vec4'),
@@ -198,19 +194,16 @@ export const createShared = () => ({
   stirrers: [],
 });
 
-/* Clears what last frame's species wrote, so one that skips its update leaves nothing stale.
-   stirrers: { key, x, y, z, r, v?, gain? } in world m (v in m/s), things that stir the blooms this frame. */
 export function resetShared(shared) {
   shared.avoidCount.value = 0;
   shared.stirrers.length = 0;
   for (const h of shared.hunters) h.active = false;
 }
-/* A knob's per-individual range, vec3(lo, hi, on), made on first use and found by the studio as uniforms[`${key}Range`] */
+/* vec3(lo, hi, on); the studio finds it by the `${key}Range` name */
 export const rangeOf = (uniforms, key) => (uniforms[`${key}Range`] ??= uniform(new THREE.Vector3(uniforms[key].value, uniforms[key].value, 0)));
 const saltOf = (key) => hashString(key) & 0xFFFF;
 
-/* With the range on, each individual reads lo–hi, hashed from its id (a whole number fixed per individual) and the knob
-   name, never from draw order, so dragging a range never reshuffles the cast. varyJS is the CPU twin, bit-exact. */
+/* id is a whole number fixed per individual, never draw order, so dragging a range never reshuffles the cast. varyJS is the bit-exact twin. */
 export const vary = (uniforms, key, id) => {
   const r = rangeOf(uniforms, key);
   return mix(uniforms[key], mix(r.x, r.y, hash21(vec2(id, saltOf(key)))), r.z);
@@ -222,8 +215,4 @@ export const varyJS = (uniforms, key, id) => {
 
 export const faded = (fade, shared) => (shared ? mix(fade, float(1), shared.showAll) : fade);
 
-/* r184 has no compileComputeAsync: a zero-workgroup dispatch builds each pipeline and runs no invocation */
-export function compileCompute(renderer, nodes) {
-  renderer.compute(nodes, [0, 0, 0]);
-  return renderer.backend.device.queue.onSubmittedWorkDone();
-}
+export const compileCompute = (renderer, nodes) => renderer.compileComputeAsync(nodes);

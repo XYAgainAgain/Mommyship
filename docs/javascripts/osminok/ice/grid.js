@@ -1,5 +1,4 @@
-/* Height of a transformed PlaneGeometry exactly as drawn: the triangle under (x, z), read from the
-   finished position and index buffers, so placements sit on the mesh and not on the function it samples */
+/* Reads a PlaneGeometry's drawn triangles, so placements sit on the mesh and not on the function it samples */
 export function gridSampler(geo, segX, segZ) {
   const pos = geo.getAttribute('position').array;
   const x0 = pos[0];
@@ -9,7 +8,7 @@ export function gridSampler(geo, segX, segZ) {
   return cellSampler(geo, segX, (x) => Math.floor((x - x0) / dx), segZ, (z) => Math.floor((z - z0) / dz));
 }
 
-/* Barycentric height in the cell a pair of index functions picks; cells hold PlaneGeometry's two-triangle order */
+/* Cells must hold PlaneGeometry's two-triangle order */
 export function cellSampler(geo, segX, cellX, segZ, cellZ) {
   const pos = geo.getAttribute('position').array;
   const index = geo.index.array;

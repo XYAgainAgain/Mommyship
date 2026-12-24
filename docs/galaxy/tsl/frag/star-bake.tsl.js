@@ -1,5 +1,3 @@
-// Three.js Transpiler r183
-
 import { add, float, Fn, fract, mix, smoothstep, uniform, varyingProperty, vec3, vec4 } from 'three/tsl';
 
 const vUv = varyingProperty( 'vec2', 'vUv' );
@@ -15,7 +13,6 @@ export const uSlopeness = uniform( float( 0 ) );
 export const uEmissive = uniform( float( 0 ) );
 
 import { uvToSphere, fbm, fbmd, blackbodyRGB } from '../glsl/noise-common.tsl.js';
-/* Shared knobs so bake constants can never drift from detail (bake samples them at load) */
 import { uSupergranuleScale, uFilamentStrength, uLaneStrength, starSurfaceFactors } from './star-detail.tsl.js';
 
 export const main = /*@__PURE__*/ Fn( () => {
@@ -23,12 +20,9 @@ export const main = /*@__PURE__*/ Fn( () => {
 	const spherePos = uvToSphere( vUv );
 	const s = fract( uSeed.mul( 0.00000013 ) ).mul( 100.0 );
 
-	/* Two-scale split mirrored from star-detail: fixed-frequency stipple,
-	   supergranules scale with physical size */
+	/* From here to darken, mirrors star-detail.tsl.js at time 0 */
 	const pFine = spherePos.mul( uGranScale );
 	const pCell = spherePos.mul( uCellScale ).mul( uSupergranuleScale );
-
-	/* Domain warping for organic convection cells */
 
 	const qx = fbm( pFine.add( vec3( s, s.mul( 1.37 ), s.mul( 0.71 ) ) ), uSlopeness );
 	const qy = fbm( pFine.add( vec3( s.mul( 2.31 ), s.mul( 0.53 ), s.mul( 1.91 ) ) ), uSlopeness );
@@ -49,8 +43,6 @@ export const main = /*@__PURE__*/ Fn( () => {
 
 	const kelvin = mix( uLowTemp, uHighTemp, tempFactor );
 	const surfaceColor = blackbodyRGB( kelvin ).toVar();
-
-	/* HDR emissive boost — only the hottest 25% of cells clip to white */
 
 	const emissive = smoothstep( 0.75, 1.0, tempFactor ).mul( uEmissive );
 	surfaceColor.mulAssign( add( 1.0, emissive ) );

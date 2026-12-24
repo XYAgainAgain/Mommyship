@@ -1,4 +1,4 @@
-import { add, attribute, cameraPosition, clamp, cos, cross, div, exp, float, Fn, length, normalize, positionLocal, sin, varyingProperty, uniform, vec3 } from 'three/tsl';
+import { abs, add, attribute, cameraPosition, clamp, cos, cross, div, exp, float, Fn, length, mix, normalize, positionLocal, sin, smoothstep, varyingProperty, uniform, vec3 } from 'three/tsl';
 
 const aOffset     = attribute( 'aOffset',     'vec3' );
 const aColor      = attribute( 'color',       'vec3' );
@@ -6,7 +6,7 @@ const aSize       = attribute( 'aSize',       'float' );
 const aBrightness = attribute( 'aBrightness', 'float' );
 const aRadius     = attribute( 'aRadius',     'float' );
 
-/* vertexColor built-in returns zero with InstancedBufferGeometry, so we read the attribute explicitly */
+/* TSL's vertexColor reads as 0 with InstancedBufferGeometry */
 export const vColor      = varyingProperty( 'vec3',  'vColor' );
 export const vBrightness = varyingProperty( 'float', 'vBrightness' );
 
@@ -33,9 +33,11 @@ export const main = /*@__PURE__*/ Fn( () => {
 	const right = normalize( cross( vec3( 0, 1, 0 ), toCamera ) );
 	const up = cross( toCamera, right );
 
-	/* World scale ∝ distance keeps screen size constant (replaces gl_PointSize).
-	   Max clamp prevents white-wash blowout at overview distances. */
 	const distToCam = length( toCamVec );
+	/* Far stars dim edge-on, where thousands stack into a white bar */
+	const tilt = smoothstep( 0.02, 0.35, abs( toCamera.y ) );
+	vBrightness.mulAssign( mix( 1.0, mix( 0.33, 1.0, tilt ), smoothstep( 60.0, 250.0, distToCam ) ) );
+	/* Constant on screen; the 2.5 cap keeps the far view from washing out to white */
 	const screenScale = aSize.mul( distToCam ).mul( 0.004 );
 	const scale = clamp( screenScale, aSize.mul( 0.06 ), float( 2.5 ) );
 

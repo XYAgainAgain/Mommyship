@@ -23,7 +23,7 @@ const FAMILY_SURF = {
   'junker-lash-up': { panel: 1.5, seam: 1.1, rivet: 0.85, relief: 1.1, contrast: 0.95, sub: 0.4, flat: 0 },
 };
 
-// Raw /255 like the lab's hexToRgb: THREE.Color.set would linearize and darken every slot color.
+// Not THREE.Color.set, which linearizes and darkens every slot color
 function hexToRgb(hex, fallback) {
   const v = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
   const n = parseInt(v.slice(1), 16);
@@ -62,11 +62,11 @@ const U = {
   uSolarGlossRough: uniform(0.12),
 };
 
-/* Per-object uniforms let cached design geometry be shared across pool slots with zero material clones. */
+/* Per object, so pool slots share one geometry and one material */
 const uPoolSlot = uniform(0).onObjectUpdate(({ object }) => object.userData.stationSlot ?? 0);
 const uStationFade = uniform(1).onObjectUpdate(({ object }) => object.userData.stationFade ?? 1);
 
-/* Samplerless float32 DataTexture: float32 is unfilterable on WebGPU and fails Firefox validation with a sampler. */
+/* No sampler: float32 is unfilterable on WebGPU, and Firefox validation rejects it with one */
 const paramData = new Float32Array(PARAM_TEXELS * 4 * MAX_STATION_SLOTS);
 const paramTex = new THREE.DataTexture(paramData, PARAM_TEXELS, MAX_STATION_SLOTS, THREE.RGBAFormat, THREE.FloatType);
 paramTex.minFilter = THREE.NearestFilter;
@@ -98,7 +98,7 @@ const hullVert = Fn(() => {
 
 const hash2 = Fn(([p]) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453)));
 
-/* Per-axis bias prevents 45-degree faces from flipping triplanar plane picks on Firefox varying wobble. */
+/* The bias stops 45° faces flipping planes as Firefox's varyings wobble */
 const triW = Fn(([nrm]) => {
   const an = abs(nrm).mul(vec3(1.0, 0.995, 0.99));
   const wx = step(an.y, an.x).mul(step(an.z, an.x));
@@ -176,13 +176,12 @@ const slotContrast = pR5.x, slotSub = pR5.y, slotFlatHull = pR5.z, painted = pR5
 const sharedNrm = normalize(vLNrm);
 const sharedW = triW(sharedNrm);
 const sharedPuv = mix(triPick(vLPos, sharedW), uv(), painted);
-/* Quantize flat meta varying so interpolator wobble is not amplified by the sin hash into speckle. */
+/* Quantized, since the sin hash amplifies interpolator wobble into speckle */
 const sharedMeta = vMeta.mul(255.0).add(0.5).floor().div(255.0);
 
-// Painted habitats: style 3 is solid colored glass, 6 its bright trim, and any other style a lit window grid.
+// Painted habitats: style 3 is colored glass, 6 its bright trim, any other a lit window grid
 const paintedHabitat = painted.mul(partIs(1));
 const tintedGlass = paintedHabitat.mul(max(styleIs(3), styleIs(6)));
-// Painted hull in style 3 is an opening: matte black, so holes never mirror the sun.
 const paintedVoid = painted.mul(partIs(0)).mul(styleIs(3));
 const grazing = float(1).sub(clamp(dot(normalView, normalize(positionView.negate())), float(0), float(1)));
 
@@ -203,7 +202,7 @@ const effReliefSlot = slotReliefMul.mul(styleReliefMul);
 
 const antiTile = mx_noise_float(vLPos.mul(0.33).add(slotHueDrift.mul(9.7))).mul(0.5).add(0.5);
 const scaleDrift = mix(float(1).add(antiTile.sub(0.5).mul(0.25)), float(1), slotFlatHull);
-// Painted metric UVs are snapped to whole METRIC_PLATE plates per face, so that scale is fixed.
+// Painted UVs come snapped to whole METRIC_PLATE plates
 const sharedScale = mix(U.uPanelScale.mul(scaleDrift).mul(slotPanelMul).mul(styleScaleMul), float(1 / METRIC_PLATE), painted);
 const effSub = slotSub.mul(smoothstep(float(0.12), float(0.45), vPartSize)).mul(styleSubMul);
 const sharedPanel = panelInfo(sharedPuv, sharedMeta, sharedScale,
@@ -240,7 +239,7 @@ const hue2rgb = Fn(([h]) => {
   return clamp(vec3(r, g, b), vec3(0), vec3(1));
 });
 
-// Thin-line mask on p's unit lattice, AA'd by footprint w and faded to mean coverage once lines go sub-pixel.
+// w is the pixel footprint; sub-pixel lines fade to their mean coverage
 const gridLines = (p, w, width) => {
   const f = fract(p);
   const d = min(f, vec2(1).sub(f));
@@ -248,7 +247,7 @@ const gridLines = (p, w, width) => {
   return mix(max(m.x, m.y), float(width * 3.6), smoothstep(float(0.3), float(0.8), max(w.x, w.y)));
 };
 
-/* Cells run along the metric-UV v axis (petal length); returns (frame, busbar, fine-cell gap, cell hash). */
+/* Returns (frame, busbar, fine-cell gap, cell hash) */
 const solarGrid = Fn(([puv]) => {
   const g = puv.mul(vec2(U.uSolarScale, U.uSolarScale.mul(0.75)));
   const fw = fwidth(g);
@@ -261,7 +260,6 @@ const solarGrid = Fn(([puv]) => {
   return vec4(frame, bus.mul(float(1).sub(frame)), gaps.mul(float(1).sub(frame)), hash2(floor(g)));
 });
 const sharedSolar = solarGrid(sharedPuv);
-/* vEdge rims the part's bounding box, which on panels and the bell traces the outer frame. */
 const solarRim = smoothstep(float(0.55), float(0.95), vEdge);
 
 const hullHeight = Fn(([puv, p3, meta, scale, sw, hexPlate, rivetDen, subAmt]) => {
@@ -295,7 +293,6 @@ const hullHeight = Fn(([puv, p3, meta, scale, sw, hexPlate, rivetDen, subAmt]) =
   return seamH.add(subH).add(rivetH).add(micro);
 });
 
-/* Perturbed normal from three tangent neighbors; length floor prevents NaN on degenerate crosses. */
 const approximateNormal = Fn(([pos, posU, posV]) => {
   const c = cross(posU.sub(pos), posV.sub(pos));
   return transformNormalToView(c.div(length(c).max(float(1e-5))));
@@ -309,7 +306,7 @@ const hullNormal = Fn(() => {
   const eps = float(0.02);
   const amp = U.uNormalAmp.mul(effReliefSlot);
   const sw = float(0.06).mul(effSeamMul).max(float(0.004));
-  // Invert the screen-to-surface Jacobian so relief follows the same unwrap as the paint.
+  // Inverts the screen-to-surface Jacobian so relief follows the paint's unwrap
   const dx = dFdx(vLPos), dy = dFdy(vLPos);
   const dualX = cross(dy, N), dualY = cross(N, dx);
   const det = dot(dx, dualX);
@@ -322,7 +319,6 @@ const hullNormal = Fn(() => {
   const h0 = hullHeight(sharedPuv, vLPos, sharedMeta, sharedScale, sw, effHexPlate, effRivet, effSub);
   const hT = hullHeight(sharedPuv.add(dT), vLPos.add(T.mul(eps)), sharedMeta, sharedScale, sw, effHexPlate, effRivet, effSub);
   const hB = hullHeight(sharedPuv.add(dB), vLPos.add(B.mul(eps)), sharedMeta, sharedScale, sw, effHexPlate, effRivet, effSub);
-  // Solar foil ripples and each cell tilts a few degrees, so the key light's glint sweeps instead of flashing.
   const solarH = (q) => {
     const g = q.mul(vec2(U.uSolarScale, U.uSolarScale.mul(0.75)));
     const tilt = hash2(floor(g)).sub(0.5).mul(fract(g.x).sub(0.5)).div(U.uSolarScale).mul(0.12);
@@ -369,7 +365,7 @@ const hullColor = Fn(() => {
   const solar = mix(mix(mix(cells, vec3(0.82, 0.62, 0.32), sharedSolar.y), U.uSolarFrame, sharedSolar.x), U.uSolarFrame, solarRim);
   const orangeFoil = max(styleIs(2), step(vLNrm.y, float(-0.5)));
   const paintTint = mix(vec3(1.0, 1.1, 1.0), vec3(0.92, 0.62, 0.42), orangeFoil);
-  // Grazing-angle gold lifts the albedo, so the sheen only shows where the key light reaches.
+  // Sheen goes in the albedo, not emissive, so it shows only where the key light reaches
   const fres = grazing.pow(3.0);
   const foil = mix(solar, solar.mul(paintTint), painted).mul(mix(float(1.2), U.uSolarBright, painted))
     .add(U.uSolarFrame.mul(fres.mul(U.uSolarSheen)));
@@ -446,25 +442,23 @@ const hullEmissive = Fn(() => {
   const flick = float(1).add(mx_noise_float(vec3(U.uTime.mul(7.0), vMeta.mul(53.0), float(0))).mul(U.uEngFlicker));
   const engE = slotEngCol.mul(U.uEngBright).mul(flick).mul(partIs(2)).mul(float(1).sub(isHalf));
 
-  // Blinker meta in (-2, -1] chases around the station; -3 alternates A/B each pulse.
+  // Meta codes come from blinkerMeta in station-flatten.js
   const alternate = step(vMeta, float(-2.5));
   const chase = step(vMeta, float(-0.5)).sub(alternate);
   const turns = U.uTime.mul(U.uBlinkRate).mul(mix(float(1), float(0.25), chase));
   const cyc = sin(turns.mul(6.2831).add(vMeta.mul(6.2831))).mul(0.5).add(0.5);
-  // The narrower chase pulse keeps one tip of six lit at a time.
   const blink = smoothstep(mix(float(0.82), float(0.93), chase), mix(float(0.95), float(0.99), chase), cyc);
-  // Alternating lights swap color on whole turns, while the pulse is dark.
+  // Colors swap on whole turns, while the pulse is dark
   const pick = mix(mix(step(0.55, fract(sharedMeta.mul(9.173))), float(0), chase), step(0.5, fract(turns.mul(0.5))), alternate);
   const bcol = mix(U.uBlinkA, U.uBlinkB, pick);
   const blinkE = bcol.mul(U.uBlinkBright).mul(blink).mul(partIs(3));
 
-  // Two panes per metric plate, so a one-by-two-plate panel shows a 2×4 window grid.
   const pane = puv.mul(2 / METRIC_PLATE);
   const paneF = abs(fract(pane).sub(0.5));
   const paneGap = float(1).sub(smoothstep(float(0.4), float(0.5), max(paneF.x, paneF.y)));
   const windows = slotWinCol.mul(paneGap.mul(0.75).add(0.25)).mul(hash2(floor(pane).add(17.0)).mul(0.5).add(0.6));
   const cyan = slotWinCol.add(vec3(0.0, 0.35, 0.1));
-  // The edge channel runs 0 at a glass panel's center to 1 on its seams.
+  // vEdge runs from 0 at a glass panel's center to 1 on its seams
   const seamW = fwidth(vEdge).max(float(0.004));
   const seam = smoothstep(float(0.95).sub(seamW), float(0.95).add(seamW), vEdge);
   const glassBody = mix(slotWinCol.mul(0.34).add(vec3(0, 0.03, 0)), slotWinCol.mul(0.24), smoothstep(float(0.25), float(0.85), vEdge));
@@ -474,7 +468,7 @@ const hullEmissive = Fn(() => {
   return mix(winE.add(glassE), paintedE, painted).add(engE).add(halfE).add(blinkE);
 });
 
-/* IGN discard runs in outputNode after PBR derivatives so Firefox WGSL uniformity checks pass. */
+/* Discards in outputNode, after the PBR derivatives, to pass Firefox's WGSL uniformity checks */
 const hullOutput = Fn(() => {
   const ign = fract(float(52.9829189).mul(
     fract(float(0.06711056).mul(screenCoordinate.x)
@@ -488,7 +482,6 @@ const hullOutput = Fn(() => {
 
 let sharedMaterial = null;
 
-/* Single shared MeshPhysicalNodeMaterial across the galaxy; never cloned per station. */
 export function getStationMaterial(lightsNode = null) {
   if (!sharedMaterial) {
     const m = new MeshPhysicalNodeMaterial();
@@ -498,12 +491,11 @@ export function getStationMaterial(lightsNode = null) {
     m.metalnessNode = hullMetalness();
     m.emissiveNode = hullEmissive();
     m.normalNode = hullNormal();
-    // Clearcoat gives the solar foil a crisp second lobe; there is no env map, so the shine is all highlight.
     m.clearcoatNode = partIs(4).mul(U.uSolarGloss);
     m.clearcoatRoughnessNode = U.uSolarGlossRough;
     m.clearcoatNormalNode = m.normalNode;
     m.outputNode = hullOutput();
-    /* FrontSide prevents buried greeble backfaces from z-fighting outer hull plates. */
+    /* Buried greeble backfaces z-fight the outer hull plates */
     m.side = THREE.FrontSide;
     if (lightsNode) m.lightsNode = lightsNode;
     sharedMaterial = m;

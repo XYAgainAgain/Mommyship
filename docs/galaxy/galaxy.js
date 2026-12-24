@@ -6,23 +6,24 @@ import { createDisk } from './disk.js';
 import { createNebula } from './nebula.js';
 import { createBlackHole } from './blackhole.js';
 import { createCompositor } from './compositor.js';
+import { createBackdrop } from './backdrop.js';
 import { createAudio } from './audio.js';
 import { createVolumetric } from './volumetric.js';
-import { createCoreStorm } from './core-storm.js';
 import { createDustTorus } from './dust-torus.js';
+import { createStorm } from './storm.js';
 import { createMuseAudio, preloadMuse } from './muse-audio.js';
 import { createSystems } from './systems.js';
 import * as asteroids from './asteroids.js';
 import * as ships from './ships.js';
 import * as ui from './galaxy-ui.js';
+import { batchUploads } from './upload.js';
 import { createPerfMonitor } from './perf-monitor.js';
 import { parseBoothParams, createBooth } from './booth.js';
 
 const _bhScreen = new THREE.Vector3();
 const _bhScreen2 = new THREE.Vector2();
 
-/* Inside this band the far billboard reads as a screen-filling wash, so the watchdog's
-   forced-far override ramps out; a hard cut flips the disk and compositor on and off */
+/* Up close the far billboard fills the screen, so the watchdog's forced-far mode fades out over this band */
 const BH_NEAR_DIST = 55, BH_FAR_DIST = 75;
 
 function smoothstep(edge0, edge1, x) {
@@ -30,10 +31,17 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
-/* Storage-blocked browsers throw on every localStorage touch — never let that kill the boot */
 function safeGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function safeSet(key, value) { try { localStorage.setItem(key, value); } catch {} }
 function safeRemove(key) { try { localStorage.removeItem(key); } catch {} }
+
+/* By quality level: [share of the screen's pixel ratio, floor] */
+const RATIO_STEPS = [[1, 1], [0.75, 0.85], [0.5, 0.7], [0.4, 0.55], [0.4, 0.55]];
+
+function pixelRatioAt(level) {
+  const native = Math.min(window.devicePixelRatio, 2), [share, floor] = RATIO_STEPS[level];
+  return Math.max(native * share, Math.min(native, floor));
+}
 
 function computeLOD(camera) {
   const dist = camera.position.length();
@@ -43,7 +51,7 @@ function computeLOD(camera) {
 function projectToScreen(camera) {
   _bhScreen.set(0, 0, 0);
   _bhScreen.project(camera);
-  /* Y flipped to match compose shader's RT-corrected UV space */
+  /* Y is flipped to match the compose shader's UVs */
   _bhScreen2.set(_bhScreen.x * 0.5 + 0.5, -_bhScreen.y * 0.5 + 0.5);
   return _bhScreen2;
 }
@@ -111,7 +119,6 @@ function createLoadingTracker(totalSteps) {
   let target = 0;
   let rafId = 0;
 
-  /* Shuffled deck — refills when exhausted so steps never outnumber messages */
   let deck = [];
   function nextMessage() {
     if (deck.length === 0) {
@@ -142,83 +149,190 @@ function createLoadingTracker(totalSteps) {
   };
 }
 
+const TIERS = ['12k', '8k', '4k'];
+
+function setMapImages(tier) {
+  const lightmapImg = document.getElementById('lightmap-img');
+  if (lightmapImg) lightmapImg.dataset.src = 'galaxy/textures/galaxy-lightmap-' + tier + '.webp';
+  const asteroidsImg = document.getElementById('asteroids-img');
+  if (asteroidsImg) asteroidsImg.dataset.src = 'galaxy/textures/galaxy-asteroids-' + tier + '.webp';
+}
+
+/* Calls set(paused, rewind) */
+function bindClockButtons(isPaused, set) {
+  const pauseBtn = document.getElementById('btn-pause');
+  const show = (paused) => {
+    pauseBtn.classList.toggle('active', paused);
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+  };
+  pauseBtn.addEventListener('click', () => {
+    const paused = !isPaused();
+    set(paused, false);
+    show(paused);
+  });
+
+  const t0Btn = document.getElementById('btn-t0');
+  if (t0Btn) t0Btn.addEventListener('click', () => {
+    set(true, true);
+    show(true);
+    t0Btn.classList.add('active');
+    setTimeout(() => t0Btn.classList.remove('active'), 300);
+  });
+}
+
+function mapCoords() {
+  const c = ui.get2DCamera();
+  return c ? 'X: ' + c.cx.toFixed(1) + '  Z: ' + c.cz.toFixed(1) : '';
+}
+
+function liftLoadingScreen() {
+  if (window.gxBoot) window.gxBoot.done();
+  const loadingEl = document.getElementById('gx-loading');
+  if (loadingEl) {
+    loadingEl.classList.add('fade-out');
+    loadingEl.addEventListener('transitionend', () => loadingEl.remove());
+  }
+}
+
+/* For browsers without WebGPU */
+async function initMapOnly() {
+  document.body.classList.add('map-only');
+  if (window.gxBoot) window.gxBoot.stage('Unfolding the star map...');
+
+  /* The 8k pair decodes to about 700 MB, too much for a phone */
+  const tierParam = new URLSearchParams(location.search).get('lightmap');
+  setMapImages(TIERS.includes(tierParam) ? tierParam
+    : window.matchMedia('(pointer: coarse)').matches ? '4k' : '8k');
+
+  let paused = false, time = 0;
+  let last = performance.now();
+  let fps = 0, fpsFrames = 0, fpsTime = 0;
+  /* createMap2D calls wake() while it builds, before frame2d can run */
+  let running = false, started = false;
+
+  const readoutEl = document.getElementById('status-readout');
+  const showCoords = document.getElementById('show-coords');
+  const showFps = document.getElementById('show-fps');
+  const updateReadout = () => {
+    const text = [showFps.checked && 'FPS: ' + fps, showCoords.checked && mapCoords()]
+      .filter(Boolean).join('  \u00b7  ');
+    if (readoutEl.textContent !== text) readoutEl.textContent = text;
+  };
+
+  function mapFrame() {
+    const now = performance.now();
+    const delta = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    fpsFrames++;
+    fpsTime += delta;
+    if (fpsTime >= 0.5) {
+      fps = Math.round(fpsFrames / fpsTime);
+      fpsFrames = 0;
+      fpsTime = 0;
+      updateReadout();
+    }
+    if (!paused) time += delta;
+    running = ui.frame2d(delta, time, !paused, false) || !paused;
+    if (running) requestAnimationFrame(mapFrame);
+    else updateReadout();
+  }
+  function wake() {
+    if (running || !started) return;
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(mapFrame);
+  }
+
+  bindClockButtons(() => paused, (p, rewind) => {
+    paused = p;
+    if (rewind) time = 0;
+    wake();
+  });
+  showCoords.addEventListener('change', updateReadout);
+  showFps.addEventListener('change', updateReadout);
+
+  const systems = await createSystems(null, null, null);
+  ui.init(systems.getData(), { onWake2D: wake }, systems, { mapOnly: true });
+  started = true;
+  running = true;
+  last = performance.now();
+  mapFrame();
+  liftLoadingScreen();
+}
+
 async function init() {
   const container = document.querySelector('.experience');
   const progress = createLoadingTracker(13);
 
-  /* Reaching this line proves the engine modules arrived; a hang past it is the GPU */
+  /* The modules have arrived, so a hang past here is the GPU's */
   if (window.gxBoot) window.gxBoot.stage('Waking up the GPU...');
 
-  /* ?webgl=1 debug override: A/B the WebGL2 backend. Its compositor blackout is fixed, but
-     first load costs ~165 s of shader warm-up, so it stays opt-in. */
+  /* Opt-in, because WebGL2's first load spends ~165 s compiling shaders */
   const backendParams = new URLSearchParams(location.search);
   const forceWebGL = backendParams.get('webgl') === '1';
 
-  /* r184 keeps no adapter reference and requests empty limits, so device.limits would
-     report the 8192 spec floor on every GPU — probe the adapter with three's own options */
+  /* Three.js r188 requests no limits, so its device reports the 8192 floor on every GPU; probe the adapter with three's options */
   const adapter = navigator.gpu && !forceWebGL
     ? await navigator.gpu.requestAdapter({ featureLevel: 'compatibility' }).catch(() => null)
     : null;
+  if (!adapter && !forceWebGL) return initMapOnly();
   const adapterMaxTex = adapter?.limits.maxTextureDimension2D ?? 0;
-  /* Asking for exactly what this adapter reports can't be refused; asking for nothing on
-     8192 hardware keeps the default path untouched */
+  /* A request for exactly what the adapter reports can't be refused */
   const requiredLimits = adapterMaxTex > 8192
     ? { maxTextureDimension2D: adapterMaxTex, maxBufferSize: adapter.limits.maxBufferSize }
     : undefined;
 
-  const renderer = new WebGPURenderer({ antialias: true, requiredLimits, forceWebGL });
-  /* All galaxy shaders are custom fragmentNode — bypass sRGB gamma encode to match
-     WebGL's raw gl_FragColor output (colors were authored for direct framebuffer write) */
+  const renderer = new WebGPURenderer({ antialias: false, requiredLimits, forceWebGL });
+  /* Shader colors are authored for direct output, so skip the sRGB encode */
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(pixelRatioAt(0));
   renderer.setClearColor(0x000000);
   renderer.autoClear = false;
   container.appendChild(renderer.domElement);
   await renderer.init();
+  if (renderer.backend.device) batchUploads(renderer.backend.device);
 
   const scene = new THREE.Scene();
   const cam = createCamera(renderer);
+  const compositor = await createCompositor(renderer);
 
-  /* Single warm render, run once every subsystem exists — compileAsync and markerWarm do
-     the actual spreading; this only forces whatever they missed, under the overlay */
+  /* Forces whatever compileAsync missed, under the loading overlay */
   const warmStep = async () => {
+    backdrop.render(cam.camera);
+    renderer.setRenderTarget(compositor.target);
     renderer.render(scene, cam.camera);
+    renderer.setRenderTarget(null);
     await new Promise(r => setTimeout(r, 0));
   };
 
   const timer = new THREE.Timer();
   timer.connect(document);
 
-  /* 12k → 8k → 4k by GPU limits. The WebGL2 fallback backend has no
-     device at all, so it answers from the live GL context instead. */
+  /* The WebGL2 backend has no device */
   const gl = renderer.backend?.gl;
   const maxTex = gl
     ? gl.getParameter(gl.MAX_TEXTURE_SIZE)
     : renderer.backend?.device?.limits?.maxTextureDimension2D ?? 8192;
   /* Chrome on Linux uploads an image through one buffer, and an oversized one kills the device */
   const fits12k = gl || (renderer.backend?.device?.limits?.maxBufferSize ?? 0) >= 12288 * 12288 * 4;
-  /* ?lightmap=8k debug override — A/B the tier without a code edit */
   const tierParam = new URLSearchParams(location.search).get('lightmap');
-  const tier = ['12k', '8k', '4k'].includes(tierParam) ? tierParam
+  const tier = TIERS.includes(tierParam) ? tierParam
     : maxTex >= 16384 && fits12k ? '12k' : maxTex >= 8192 ? '8k' : '4k';
-  const lightmapUrl = 'galaxy/textures/galaxy-lightmap-' + tier + '.webp';
-  console.log('Galaxy renderer: ' + (gl ? 'WebGL2 fallback' : 'WebGPU') + ', maxTex ' + maxTex + ', lightmap ' + tier);
+  console.log('Galaxy renderer: ' + (gl ? 'WebGL2 fallback' : 'WebGPU') + ', maxTex ' + maxTex + ', map images ' + tier);
 
-  const lightmapImg = document.getElementById('lightmap-img');
-  if (lightmapImg) lightmapImg.src = lightmapUrl;
-  /* Asteroid-field map layer rides the same tier decision as the lightmap */
-  const asteroidsImg = document.getElementById('asteroids-img');
-  if (asteroidsImg) asteroidsImg.src = 'galaxy/textures/galaxy-asteroids-' + tier + '.webp';
+  setMapImages(tier);
 
   progress();
-  const lightmap = await new THREE.TextureLoader().loadAsync(lightmapUrl);
+  /* The dust is too soft to show more than 4k, and 12k takes over 500 MB of GPU memory */
+  const lightmap = await new THREE.TextureLoader().loadAsync('galaxy/textures/galaxy-lightmap-' + (TIERS.includes(tierParam) ? tierParam : '4k') + '.webp');
   lightmap.flipY = false;
   lightmap.wrapS = THREE.ClampToEdgeWrapping;
   lightmap.wrapT = THREE.ClampToEdgeWrapping;
 
   progress();
-  const bg = await createBackground(scene);
+  const backdrop = createBackdrop(renderer, scene);
+  const bg = await createBackground(scene, backdrop.layers);
   progress();
   const disk = await createDisk(scene);
   progress();
@@ -226,26 +340,34 @@ async function init() {
   progress();
   const bh = await createBlackHole(scene, renderer);
   progress();
-  const compositor = await createCompositor(renderer);
   progress();
   const audio = createAudio(cam.camera);
   progress();
-  const volumetric = await createVolumetric(scene, renderer);
+  const volumetric = await createVolumetric(backdrop);
+  const savedFancy = safeGet('mommyship-galaxy-volumetric');
+  let volumetricActive = savedFancy ? savedFancy === 'true' : !gl;
+  const volumesReady = volumetricActive ? volumetric.addToScene().catch((err) => {
+    console.warn('Fancy Nebulae failed to build, using sprites:', err);
+    volumetricActive = false;
+  }) : null;
   progress();
-  const coreStorm = await createCoreStorm(scene, renderer);
+  const dustTorus = await createDustTorus(backdrop.layers, renderer, lightmap);
   progress();
-  const dustTorus = await createDustTorus(scene, renderer, lightmap);
+  const storm = createStorm(backdrop.layers);
 
-  /* All visual-scene materials exist now — compile their pipelines on driver threads
-     WHILE the JS-heavy systems/bake steps run, so the final step has nothing left to stall on */
-  const scenePrecompile = renderer.compileAsync(scene, cam.camera);
+  /* Compiles on driver threads while the bakes below run */
+  const compileLayers = () => {
+    const back = backdrop.compile(cam.camera);
+    renderer.setRenderTarget(compositor.target);
+    const front = renderer.compileAsync(scene, cam.camera);
+    renderer.setRenderTarget(null);
+    return Promise.all([back, front]);
+  };
+  const scenePrecompile = compileLayers();
 
   progress();
   const systems = await createSystems(scene, cam.camera, renderer);
-  /* markerScene pipelines (incl. the big live-atlas module) compile on driver
-     threads while asteroids.init does its CPU-side setup */
-  const warmRT = compositor.makeWarmTarget();
-  const markerWarm = systems.warmUpShaders(renderer, cam.camera, warmRT);
+  const markerWarm = systems.warmUpShaders(renderer, cam.camera, compositor.target);
   progress();
   await asteroids.init(scene, systems.getData(), lightmap);
   if (window.gxBoot) window.gxBoot.ping();
@@ -253,12 +375,14 @@ async function init() {
   if (window.gxBoot) window.gxBoot.ping();
   await scenePrecompile;
   if (window.gxBoot) window.gxBoot.ping();
+  if (volumesReady) {
+    await volumesReady;
+    await compileLayers();
+  }
   await warmStep();
   await markerWarm;
-  warmRT.dispose();
   progress();
 
-  /* Volume — controls drone gain when Muse is off, Muse volume when on */
   let masterVolume = 0.5;
   const volumeSlider = document.getElementById('volume-slider');
 
@@ -267,7 +391,7 @@ async function init() {
       audio.setGain(0);
       museAudio.setVolume(masterVolume);
     } else {
-      audio.setGain(masterVolume);
+      audio.setGain(ui.getViewMode() === '2d' ? 0 : masterVolume);
     }
   }
 
@@ -277,7 +401,6 @@ async function init() {
     applyVolume();
   });
 
-  /* Click "Volume" label to toggle mute */
   const volumeLabel = document.getElementById('volume-label');
   let muted = false;
   let preMuteVolume = masterVolume;
@@ -295,17 +418,11 @@ async function init() {
     applyVolume();
   });
 
-  /* Fancy Nebulae toggle */
-  let volumetricActive = safeGet('mommyship-galaxy-volumetric') === 'true';
   const fancyCheckbox = document.getElementById('fancy-nebulae');
   fancyCheckbox.checked = volumetricActive;
 
-  if (volumetricActive) {
-    scene.remove(nebula.emissionMesh, nebula.flowerMesh, nebula.darkMesh);
-    await volumetric.addToScene();
-  }
+  if (volumetricActive) scene.remove(nebula.emissionMesh, nebula.flowerMesh, nebula.darkMesh);
 
-  /* Absolute Cinema */
   let cinemaMode = false;
   const cinemaCheckbox = document.getElementById('absolute-cinema');
 
@@ -319,39 +436,38 @@ async function init() {
     syncAsteroidTier();
   });
 
-  fancyCheckbox.addEventListener('change', () => {
-    volumetricActive = fancyCheckbox.checked;
-    safeSet('mommyship-galaxy-volumetric', String(volumetricActive));
-    if (!volumetricActive && cinemaMode) {
-      cinemaCheckbox.checked = false;
-      cinemaMode = false;
-      syncAsteroidTier();
-    }
-    if (volumetricActive) {
-      /* Billboards stay up until the volumes exist, so a first-enable bake leaves no gap */
+  function setFancy(on) {
+    volumetricActive = fancyCheckbox.checked = on;
+    if (on) {
+      /* The sprites stay until the volumes exist, since the first enable has to bake them */
       volumetric.addToScene().then(() => {
         if (volumetricActive) scene.remove(nebula.emissionMesh, nebula.flowerMesh, nebula.darkMesh);
+      }, (err) => {
+        console.warn('Fancy Nebulae failed to build, using sprites:', err);
+        setFancy(false);
       });
     } else {
       volumetric.removeFromScene();
       scene.add(nebula.emissionMesh, nebula.flowerMesh, nebula.darkMesh);
+      if (cinemaMode) {
+        cinemaCheckbox.checked = false;
+        cinemaMode = false;
+        perfMonitor.setBypass(museActive);
+        syncAsteroidTier();
+      }
     }
+  }
+
+  fancyCheckbox.addEventListener('change', () => {
+    setFancy(fancyCheckbox.checked);
+    safeSet('mommyship-galaxy-volumetric', String(volumetricActive));
   });
 
-  /* Degrades quality when frame times spike. */
   const ASTEROID_TIERS = ['q0', 'q1', 'q2', 'q3', 'q3'];
   let compositorForced = false;
   const perfMonitor = createPerfMonitor((level, direction, p95) => {
-    const dpr = level >= 2 ? 1.0 : level >= 1 ? 1.5 : Math.min(window.devicePixelRatio, 2);
-    renderer.setPixelRatio(dpr);
-    /* spaceRT only tracks the drawing buffer through this call, so without it the
-       compositor path keeps a stale-size RT the compose quad rescales. */
+    renderer.setPixelRatio(pixelRatioAt(level));
     compositor.resize();
-
-    if (level >= 3 && volumetricActive) {
-      fancyCheckbox.checked = false;
-      fancyCheckbox.dispatchEvent(new Event('change'));
-    }
 
     compositorForced = level >= 4;
     asteroids.setQualityTier(cinemaMode || museActive ? 'cinema' : (ASTEROID_TIERS[level] || 'q3'));
@@ -367,36 +483,14 @@ async function init() {
     asteroids.setQualityTier(tier);
   };
 
-  /* Re-enabling Fancy overrides the watchdog disable. */
-  fancyCheckbox.addEventListener('change', () => {
-    if (fancyCheckbox.checked && perfMonitor.getLevel() >= 3) perfMonitor.userOverride();
-  });
-
-  /* Pause — galactic rotation only */
   let rotationPaused = false;
   let rotationTime = 0;
-  const pauseBtn = document.getElementById('btn-pause');
-
-  pauseBtn.addEventListener('click', () => {
+  bindClockButtons(() => rotationPaused, (paused, rewind) => {
     wakeLoop();
-    rotationPaused = !rotationPaused;
-    pauseBtn.classList.toggle('active', rotationPaused);
-    pauseBtn.textContent = rotationPaused ? 'Resume' : 'Pause';
+    rotationPaused = paused;
+    if (rewind) rotationTime = 0;
   });
 
-  /* T=0 — reset galactic rotation to initial state and pause */
-  const t0Btn = document.getElementById('btn-t0');
-  if (t0Btn) t0Btn.addEventListener('click', () => {
-    wakeLoop();
-    rotationTime = 0;
-    rotationPaused = true;
-    pauseBtn.classList.add('active');
-    pauseBtn.textContent = 'Resume';
-    t0Btn.classList.add('active');
-    setTimeout(() => t0Btn.classList.remove('active'), 300);
-  });
-
-  /* FOV slider — horizontal FOV display, persisted to localStorage */
   const DEFAULT_HFOV = 90;
   const FOV_KEY = 'mommyship-galaxy-fov';
   const fovSlider = document.getElementById('fov-slider');
@@ -411,8 +505,6 @@ async function init() {
     if (fovSlider) fovSlider.value = hfov;
   }
 
-  /* Unsaved (and unparseable) means the 90° default, which still needs the hFov→vFov
-     conversion — without it the camera sits at Three's 60° vertical while the slider says 90 */
   function storedHFov() {
     const saved = parseFloat(safeGet(FOV_KEY));
     return Number.isFinite(saved) ? saved : DEFAULT_HFOV;
@@ -431,7 +523,6 @@ async function init() {
     safeRemove(FOV_KEY);
   });
 
-  /* Muse Mode */
   let museActive = false;
   const museAudio = createMuseAudio();
   const museBtn = document.getElementById('btn-muse');
@@ -465,7 +556,6 @@ async function init() {
     syncAsteroidTier();
   });
 
-  /* FPS + coordinates readout in the status bar, gated by the settings checkboxes */
   const readoutEl = document.getElementById('status-readout');
   const showCoordsCheckbox = document.getElementById('show-coords');
   const showFpsCheckbox = document.getElementById('show-fps');
@@ -473,19 +563,14 @@ async function init() {
 
   window.addEventListener('resize', () => {
     cam.resize();
-    /* Recalculate vFOV from the current hFOV since aspect changed */
     setHFov(storedHFov());
     renderer.setSize(window.innerWidth, window.innerHeight);
-    /* Respect watchdog's current pixel ratio cap */
-    const level = perfMonitor.getLevel();
-    const dpr = level >= 2 ? 1.0 : level >= 1 ? 1.5 : Math.min(window.devicePixelRatio, 2);
-    renderer.setPixelRatio(dpr);
+    renderer.setPixelRatio(pixelRatioAt(perfMonitor.getLevel()));
     compositor.resize();
     if (bh.resize) bh.resize();
     systems.resize();
   });
 
-  /* Scale bar */
   const NICE_CONSTANT = 69;
   const NICE_DISTANCES = [
     1, 2, 5, 10, 20, 50, 69, 100, 200, 500,
@@ -524,11 +609,9 @@ async function init() {
       : bestLy.toLocaleString() + ' ly';
   }
 
-  /* Camera dirty tracking — skip per-frame work when nothing has changed */
   const lastCamPos = new THREE.Vector3();
   const lastCamQuat = new THREE.Quaternion();
 
-  /* FPS tracking */
   let fpsFrames = 0, fpsTime = 0, fpsDisplay = 0;
   let hudDirty = true;
   showCoordsCheckbox.addEventListener('change', () => { hudDirty = true; });
@@ -536,15 +619,14 @@ async function init() {
 
   let lastFrameTime = performance.now();
 
-  /* Paused 2D with nothing pending stops the RAF loop outright (the renderer's internal loop
-     keeps ticking even with a null callback); 2D input, view switches, and Pause restart it. */
+  /* setAnimationLoop(null) isn't enough: Three.js keeps its internal loop ticking */
   const canPark = typeof renderer._animation?.stop === 'function';
   let loopParked = false;
   function wakeLoop() {
     if (!loopParked) return;
     loopParked = false;
     requestAnimationFrame(() => {
-      /* Idle gaps aren't frame times: the perf watchdog and timer would read them as one huge frame */
+      /* The perf watchdog and timer must not count the idle gap as one huge frame */
       lastFrameTime = performance.now();
       timer.reset();
       renderer._animation.start();
@@ -555,7 +637,7 @@ async function init() {
 
   function animate(timestamp) {
     const now = performance.now();
-    perfMonitor.sample(now - lastFrameTime);
+    if (ui.getViewMode() === '3d') perfMonitor.sample(now - lastFrameTime);
     lastFrameTime = now;
 
     timer.update(timestamp);
@@ -572,7 +654,6 @@ async function init() {
 
     if (hudDirty) { updateHUD(); hudDirty = false; }
 
-    /* Single clock for both views — tick before the 2D branch so orbits keep moving there */
     if (!rotationPaused) rotationTime += delta;
 
     if (ui.getViewMode() === '2d') {
@@ -585,13 +666,12 @@ async function init() {
       return;
     }
 
-    /* The booth freezes every clock-driven layer (twinkle, drift, ships) so captures repeat */
+    /* Booth captures must repeat, so its clock never moves */
     const elapsed = booth ? 0 : timer.getElapsed();
 
     cam.update(delta);
     if (booth) booth.place();
-    /* Refresh matrixWorld now so the BH lens projection matches the sphere's live camera position
-       this frame; without it .project() lags a frame and the layers smear when the camera moves. */
+    /* Without this, project() lags a frame and the lens smears as the camera moves */
     cam.camera.updateMatrixWorld();
 
     const cameraMoved = !lastCamPos.equals(cam.camera.position)
@@ -610,28 +690,24 @@ async function init() {
     bg.update(elapsed, rotationTime, cam.camera.position);
     disk.update(delta, rotationTime);
     nebula.update(delta, rotationTime);
-    volumetric.update(delta, elapsed, rotationTime, cam.camera, cinemaMode);
-    coreStorm.update(elapsed, rotationTime);
+    volumetric.update(elapsed, rotationTime, cinemaMode);
     dustTorus.update(elapsed, rotationTime, cam.camera, cinemaMode);
-    /* No camera position in the booth: belt drift runs on wall-clock ramps that never repeat */
+    storm.update(elapsed, rotationTime);
+    /* No camera position in the booth, because belt drift runs on wall-clock ramps */
     asteroids.update(delta, rotationTime, booth ? null : cam.camera.position, cam.camera);
     audio.update();
     if (museActive) museAudio.updateDistance(cam.camera.position.length());
 
-    /* Cinema/Muse and close approaches outrank the perf watchdog: a forced-far BH inside
-       the core renders as a screen-filling billboard wash. Far field still reaches 0. */
     const lod = computeLOD(cam.camera);
-    const lodFactor = cinemaMode || museActive ? 1
-      : compositorForced ? lod * (1 - smoothstep(BH_NEAR_DIST, BH_FAR_DIST, cam.camera.position.length()))
-      : lod;
+    const detail = !compositorForced || cinemaMode || museActive ? 1
+      : 1 - smoothstep(BH_NEAR_DIST, BH_FAR_DIST, cam.camera.position.length());
+    const lodFactor = cinemaMode || museActive ? 1 : lod * detail;
     bh.update(rotationTime, lodFactor, cam.camera);
 
     systems.update(delta, rotationTime, lodFactor, worldDirty, trackedId, cinemaMode, cam.camera.position);
-    /* Ships AFTER systems: they read bodyWorldPos, which systems just moved for this frame
-       (reading last frame's positions put every dock-tracking ship out of step). Ships stay visible in Photo/Muse — they're physical objects, not data overlays. */
+    /* After systems.update(), which moves the bodies ships dock at */
     ships.update(elapsed, rotationTime);
 
-    /* Camera follows tracked body */
     if (trackedId) {
       const wp = systems.getBodyWorldPos(trackedId);
       if (wp) {
@@ -653,18 +729,10 @@ async function init() {
       }
     }
 
-    if (lodFactor > 0) {
-      const screenPos = projectToScreen(cam.camera);
-      compositor.render(scene, cam.camera, screenPos, lodFactor, systems.markerScene, lod);
-    } else {
-      /* autoClear, not renderer.clear() — see compositor.js pass 2. Markers render
-         after with it off so they keep the scene's depth. */
-      renderer.setRenderTarget(null);
-      renderer.autoClear = true;
-      renderer.render(scene, cam.camera);
-      renderer.autoClear = false;
-      renderer.render(systems.markerScene, cam.camera);
-    }
+    backdrop.render(cam.camera);
+    const screenPos = projectToScreen(cam.camera);
+    const lens = compositor.lensStrength(cam.camera, screenPos) * detail;
+    compositor.render(scene, cam.camera, screenPos, systems.markerScene, lens);
 
     if (worldDirty || systems.needsLabelRender) {
       systems.labelRenderer.render(scene, cam.camera);
@@ -672,7 +740,6 @@ async function init() {
     }
   }
 
-  /* Runs on camera moves and the 2 Hz FPS tick; touches the DOM only when the string changes */
   function updateHUD() {
     let text = '';
     if (showFpsCheckbox.checked) {
@@ -683,8 +750,7 @@ async function init() {
     if (showCoordsCheckbox.checked && !cinemaMode && !museActive) {
       let coords = '';
       if (ui.getViewMode() === '2d') {
-        const c2 = ui.get2DCamera();
-        if (c2) coords = 'X: ' + c2.cx.toFixed(1) + '  Z: ' + c2.cz.toFixed(1);
+        coords = mapCoords();
       } else {
         const cp = cam.camera.position;
         coords = 'X: ' + cp.x.toFixed(1) + '  Y: ' + cp.y.toFixed(1) + '  Z: ' + cp.z.toFixed(1);
@@ -700,7 +766,7 @@ async function init() {
   let trackedId = null;
   let trackedLastPos = null;
 
-  /* World-space visual radius for a body (for zoom clamping) */
+  /* 2.5 mirrors MARKER_RADIUS in systems.js */
   function bodyVisualRadius(id) {
     const meta = systems.getBodyMeta(id);
     if (!meta) return 2;
@@ -711,7 +777,6 @@ async function init() {
   systems.initClickDetection(renderer.domElement, (result) => {
     if (museActive) return;
 
-    /* Right-click: track/untrack */
     if (result.button === 2) {
       if (result.type === 'select') {
         trackedId = result.bodyId;
@@ -720,7 +785,7 @@ async function init() {
         cam.setTrackMode(true, bodyVisualRadius(result.bodyId));
         ui.setTracking(true, result.bodyId);
         systems.showOrbitsForBody(result.bodyId);
-        /* Tracking doesn't select in 3D, but it is still a Navicomputer history step */
+        /* selectBody records its step, but 3D tracking doesn't select */
         ui.recordNaviStep(result.bodyId);
       } else {
         trackedId = null;
@@ -733,7 +798,6 @@ async function init() {
       return;
     }
 
-    /* Left-click: select/deselect — route through UI */
     if (result?.type === 'select') {
       ui.selectBody(result.bodyId);
     } else if (result?.type === 'deselect') {
@@ -741,7 +805,6 @@ async function init() {
     }
   });
 
-  /* M3 (middle click): snap to default orbit view while tracking */
   renderer.domElement.addEventListener('pointerdown', (e) => {
     if (e.button === 1 && trackedId) {
       e.preventDefault();
@@ -750,7 +813,6 @@ async function init() {
     }
   }, true);
 
-  /* Initialize UI with galaxy data + systems reference for editor mode */
   ui.init(systems.getData(), {
     onSelect: (id, body) => {
       systems.setSelectedId(id);
@@ -758,13 +820,9 @@ async function init() {
     onDeselect: () => {
       systems.setSelectedId(null);
     },
-    onViewChange: (mode) => {
+    onViewChange: () => {
       wakeLoop();
-      if (mode === '2d') {
-        audio.setGain(0);
-      } else if (!museActive) {
-        audio.setGain(masterVolume);
-      }
+      applyVolume();
     },
     onFlyTo: (id) => {
       if (museActive) return;
@@ -810,26 +868,19 @@ async function init() {
     rotationPaused = true;
     rotationTime = boothParams.t;
     perfMonitor.setBypass(true);
-    /* Derelicts scatter from an unseeded rng each load, so ships would differ run to run */
+    /* Derelicts scatter differently on every load */
     ships.setVisible(false);
   }
 
-  /* Warm-up frame through the full BH compositor so its RTs/pipelines compile now instead
-     of on first core approach, mid-flight. lodFactor 0.2 sits inside the 0.1–0.35 crossfade
-     band, so the far billboard AND the volumetric are both visible and both compile. */
+  /* Compiles both compose materials up front, and a lodFactor of 0.2 draws the far billboard and the disk together */
   bh.update(0, 0.2, cam.camera);
-  compositor.render(scene, cam.camera, projectToScreen(cam.camera), 1, systems.markerScene);
+  for (const lens of [1, 0]) compositor.render(scene, cam.camera, projectToScreen(cam.camera), systems.markerScene, lens);
 
   updateScaleBar();
   renderer.setAnimationLoop(animate);
 
-  /* Dismiss loading overlay */
-  if (window.gxBoot) window.gxBoot.done();
-  const loadingEl = document.getElementById('gx-loading');
-  if (loadingEl) {
-    loadingEl.classList.add('fade-out');
-    loadingEl.addEventListener('transitionend', () => loadingEl.remove());
-  }
+  liftLoadingScreen();
+  systems.startRivers();
 }
 
 init().catch(err => {

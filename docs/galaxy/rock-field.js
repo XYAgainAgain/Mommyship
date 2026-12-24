@@ -1,9 +1,7 @@
-/* Seeded asteroid distance fields. */
-
 import { createRng } from './rng.js';
 
 export function deriveSeed(rootSeed, salt) {
-  // XOR sees only the low 32 bits, so the high bits mix in separately.
+  // XOR sees only the low 32 bits
   const high = Math.floor(rootSeed / 2 ** 32);
   const rng = createRng((rootSeed ^ Math.imul(high, 0x85EBCA6B) ^ Math.imul(salt, 0x9E3779B1)) | 0);
   return Math.floor(rng.next() * 0x7FFFFFFF);
@@ -11,7 +9,7 @@ export function deriveSeed(rootSeed, salt) {
 
 export const easeRockNoise = (f) => f * f * (3 - 2 * f);
 
-/* Only integer math, the four operations, and Math.sqrt keep shapes identical across browsers. */
+/* Use only integer math, + − × ÷, and Math.sqrt here: they give identical shapes in every browser */
 
 export const KINDS = ['lump', 'potato', 'twin', 'boulder', 'cratered'];
 
@@ -65,7 +63,7 @@ const sampleNoise = (rock, n, lo, step) => {
   for (let octave = 0; octave < rock.octaves; octave += 1) {
     const frequency = rock.size * (1 << octave);
     const amplitude = 0.5 / (1 << octave);
-    // Cells under two points wide alias, so add only their mean.
+    // Cells under two points wide alias, so only their mean goes in
     if (frequency * step / rock.zoom > 0.5) {
       const mean = amplitude / 2;
       for (let i = 0; i < out.length; i += 1) out[i] += mean;
@@ -150,7 +148,7 @@ const bodyDepth = (rock, x, y, z) => {
   return depth;
 };
 
-/* Half grid to full (point i → 2i + 1) with quadratic B-spline weights. */
+/* Half grid to full (point i → 2i + 1), with quadratic B-spline weights */
 const refine = (data, m, n) => {
   let from = data;
   for (const [inner, outer] of [[1, m * m], [n, m], [n * n, 1]]) {
@@ -198,7 +196,7 @@ const sampleRock = (rock, n) => {
   return field;
 };
 
-/* Keeps one solid component and fills sealed pockets so the extracted mesh is one closed skin. */
+/* Leaves one solid piece with no sealed pockets, so the mesh is one closed skin. Returns its cell count. */
 const makeWhole = (field, n) => {
   const steps = Int32Array.of(-1, 1, -n, n, -n * n, n * n);
   const label = new Int32Array(field.length);
@@ -346,7 +344,7 @@ const placeCraters = (rock, rng, scale, times) => {
   for (let attempt = 0; attempt < wanted * 12 && craters.length < wanted; attempt += 1) {
     const [x, y, z] = unit(rng);
     const pick = rng.next();
-    // Skip craters around a twin's neck so they cannot cut it in two.
+    // Craters around a twin's neck can cut it in two
     if (rock.kind === 'twin' && Math.abs(x * along[0] + y * along[1] + z * along[2]) < 0.4) continue;
     let surface = 0.5;
     while (surface > 0 && at(x * surface, y * surface, z * surface) <= 0) surface -= step / 2;
@@ -614,7 +612,7 @@ export const bakeField = (rock, n) => {
 
 const FILLED = 0.002;
 
-/* Filling one diagonal on crossed faces keeps two quads per edge instead of four. */
+/* A crossed face puts four quads on one edge; filling a diagonal leaves two */
 export const fillCrossedFaces = (field, n) => {
   const steps = [1, n, n * n];
   for (let filled = true; filled;) {

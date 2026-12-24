@@ -26,14 +26,13 @@ import {
 import { cycles, TAU } from '../../core/index.js';
 import { makePose, normalizeSafe, rootLocal, toWorld } from './pose.js';
 
-/* Points per strand; a frame runs ceil(dt × STEP_HZ) Verlet steps, so no step is longer than 1/STEP_HZ s */
+/* Points per strand, and Verlet steps per s */
 export const N = 16;
 export const STEP_HZ = 180;
-/* Follow-the-leader velocity correction (Müller 2012, "Fast Simulation of Inextensible Hair and Fur"); it keeps tips from kinking */
+/* Follow-the-leader velocity correction (Müller 2012, "Fast Simulation of Inextensible Hair and Fur") */
 const DFTL = 0.6;
 
-/* One thread walks one strand root to tip, so each segment solves against its parent's new position in one pass.
-   r184's WebGL2 compute is transform feedback (one write per invocation), so WebGL2 draws the analytic trail instead. */
+/* r188's WebGL2 compute is transform feedback, one write per invocation, so WebGL2 draws analyticPoint's trail instead */
 export function createSim({ data, count, init, U, shared }) {
   const D = instancedArray(data, 'vec4');
   const R = instancedArray(init, 'vec4');
@@ -46,25 +45,25 @@ export function createSim({ data, count, init, U, shared }) {
       const at = (k) => D.element(row.add(k));
       const F = at(5);
       const P = makePose({ A: at(0), B: at(1), C: at(2), D: at(3), E: at(4) }, U, shared);
-      /* Not gated on P.on: band-faded jellies keep solving, so the CPU group ranges are the whole activity record */
-      /* U.fresh limits a pass to strands at or above a tentacle rank, so a density raise settles only the new ones */
+      /* Not gated on P.on, since the CPU tracks which strands are live by group alone */
+      /* U.fresh limits a pass to strands at or above that tentacle rank */
       If(F.w.lessThan(U.keepTent.sub(1e-4)).and(F.w.greaterThan(U.fresh.sub(1e-4))), () => {
         const base = s.mul(N);
         const root = toWorld(rootLocal(F, P), P);
         const prevRoot = R.element(base).xyz.toVar();
         const seg = F.y;
         const h = U.simDt.div(U.simSteps);
-        /* The root's Ro.w holds the last step's h: p − po spans that step, so it rescales to this one */
+        /* The root's Ro.w holds the last step's h (s), which rescales p − po to this step */
         const hPrev = Ro.element(base).w;
         const carry = hPrev.greaterThan(0).select(h.div(hPrev.max(1e-6)), float(1)).toVar();
         const keep = exp(U.drag.mul(h).negate());
         const sag = vec3(0, U.sag.negate(), 0).mul(h).mul(h);
-        /* U.bend is a rate (1/s) at which each joint relaxes toward straight */
+        /* U.bend is in 1/s */
         const bend = exp(U.bend.mul(F.z.mul(0.6).add(1)).mul(h).negate()).oneMinus();
         const jet = P.up.mul(P.eV.max(0).mul(P.R).mul(U.jet).negate());
         const radial = root.sub(P.up.mul(dot(root, P.up)));
         const lead = normalizeSafe(P.up.sub(normalizeSafe(radial).mul(U.fan.mul(F.z.oneMinus()))));
-        /* w = 0 marks a strand never solved; it and any reset pass start as a straight line off the root */
+        /* w = 0 marks a strand never solved */
         If(R.element(base).w.lessThan(0.5).or(U.reset.greaterThan(0.5)), () => {
           Loop({ start: 0, end: N, type: 'uint', condition: '<', name: 'r' }, ({ r }) => {
             const q = vec4(root.sub(lead.mul(seg.mul(float(r)))), 1);
@@ -88,8 +87,7 @@ export function createSim({ data, count, init, U, shared }) {
             ).mul(U.turb);
             const water = P.waterRel.add(jet.mul(exp(fj.mul(-0.35)))).add(swirl).mul(h);
             const pn = p.add(mix(water, p.sub(po).mul(carry), keep)).add(sag).toVar();
-            /* The bend shifts p and po together, and the shift carries down to the tip, so it reshapes without adding speed.
-               Any share left as speed (even via the length pull) rings like an undamped spring and whips the tip. */
+            /* The bend must shift p and po together: any share left as speed rings undamped and whips the tip */
             const cb = pm1.add(normalizeSafe(pm1.sub(pm2)).mul(seg)).sub(pn).mul(bend).toVar();
             pn.addAssign(cb);
             shift.addAssign(cb);
@@ -108,18 +106,17 @@ export function createSim({ data, count, init, U, shared }) {
         Ro.element(base).assign(vec4(root, h));
       });
     });
-  })().compute(count);
+  })().computeKernel();
   return {
     kernel, read,
-    /* r184 has no public call that frees a storage buffer */
+    /* Three.js r188 has no public call that frees a storage buffer */
     dispose(renderer) { kernel.dispose(); for (const n of [D, R, Ro]) renderer?._attributes?.delete(n.value); },
   };
 }
 
-/* Drawn points per strand: two per particle span, through a Catmull-Rom spline */
 const M = N * 2 - 1;
 
-/* Strip of M points × 2 sides; position.x is the side, position.y the point index */
+/* position.x is the side (−1 or 1), position.y the point index */
 export function strandStrip() {
   const pos = [], uvs = [], index = [];
   for (let i = 0; i < M; i++) {
@@ -143,7 +140,7 @@ function spline(read, fi) {
   return { p, tangent: b.add(c.mul(f.mul(2))).add(d.mul(f.mul(f).mul(3))) };
 }
 
-/* Relative to the bell's center: a bent trail that streams with the water and ripples with each pulse */
+/* Relative to the bell's center */
 function analyticPoint(i, F, P, U) {
   const t = i.div(N - 1);
   const L = F.y.mul(N - 1);
@@ -159,7 +156,7 @@ function analyticPoint(i, F, P, U) {
   return curve.add(P.xh.mul(w1).add(P.zh.mul(w2)).mul(L.mul(0.04).mul(t)));
 }
 
-/* Faces the real view direction, so ribbons hold in the inspect orbit; cover is the share of a pixel the ribbon fills */
+/* Faces the real view direction for the inspect orbit; cover is the share of a pixel the ribbon fills */
 export function strandVertex({ P, F, U, read }) {
   const t = positionLocal.y.div(M - 1);
   const fi = t.mul(N - 1);
@@ -178,7 +175,7 @@ export function strandVertex({ P, F, U, read }) {
     const keep = gate ? kept.mul(gate) : kept;
     return { pos: mix(P.center, world.add(side.mul(hwE).mul(positionLocal.x)), keep), cover: hw.div(hwE), dist, keep };
   };
-  /* Storage strands hide until the first solve, so seed positions never draw */
+  /* Hidden until the first solve, so seed positions never draw */
   const gpu = build(spline(read, fi), U.solved);
   const ahead = analyticPoint(min(fi.add(0.5), N - 1), F, P, U), behind = analyticPoint(max(fi.sub(0.5), 0), F, P, U);
   const gl = build({ p: analyticPoint(fi, F, P, U), tangent: ahead.sub(behind) });
@@ -186,7 +183,6 @@ export function strandVertex({ P, F, U, read }) {
   return { pos: pick('pos'), cover: pick('cover'), dist: pick('dist'), keep: pick('keep') };
 }
 
-/* Each pulse sends a glint from root to tip */
 export function strandGlow({ t, pulse }) {
   const c = cos(fract(pulse.sub(t.mul(1.6))).mul(TAU)).mul(0.5).add(0.5).max(0);
   const c2 = c.mul(c), c4 = c2.mul(c2);

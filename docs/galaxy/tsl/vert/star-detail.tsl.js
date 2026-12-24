@@ -1,5 +1,3 @@
-// Three.js Transpiler r183
-
 import { add, cameraPosition, cos, div, float, Fn, fract, mat3, max, modelWorldMatrix, modelViewMatrix, mul, normalize, normalLocal, modelNormalMatrix, positionLocal, sin, varying, uniform, vec3, vec4 } from 'three/tsl';
 import { gnoise } from '../glsl/noise-common.tsl.js';
 
@@ -7,27 +5,18 @@ const vLocalPos = varying( vec3(), 'vLocalPos' );
 const vNormal = varying( vec3(), 'vNormal' );
 const vViewDir = varying( vec3(), 'vViewDir' );
 
-/* Shared across all detail instances */
 export const uTime = uniform( float( 0 ) );
-
-/* Per-instance uniforms accepted as parameters for multi-instance pool rendering */
-
-/* Lightweight noise for vertex displacement — matches fragment shader's hash */
 
 export const main = /*@__PURE__*/ Fn( ( [ uSeed, uGranScale, uSize, uBubbleAmp, uRotation ] ) => {
 
 	const n = normalize( normalLocal );
 	vLocalPos.assign( positionLocal );
 
-	/* Vertex displacement — noise in the same domain as the fragment shader */
-
 	const s = fract( uSeed.mul( 0.00000013 ) ).mul( 100.0 );
 	const sizeInv = div( 1.0, max( uSize, 0.3 ) );
 	const objNormal = normalize( positionLocal );
 	const rotated = uRotation.mul( objNormal );
 	const np = rotated.mul( uGranScale ).mul( sizeInv );
-
-	/* Two octaves for organic shape — animated with slow time rotation */
 
 	const angle = uTime.mul( 0.008 );
 	const sa = sin( angle ), ca = cos( angle );
@@ -43,6 +32,3 @@ export const main = /*@__PURE__*/ Fn( ( [ uSeed, uGranScale, uSize, uBubbleAmp, 
 	return displaced;
 
 } );
-
-// Wire to NodeMaterial:
-//   material.positionNode = main();

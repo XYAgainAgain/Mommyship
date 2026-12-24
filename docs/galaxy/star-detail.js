@@ -16,17 +16,13 @@ const DETAIL_SEGMENTS = 64;
 const DETAIL_ROWS = 48;
 const MARKER_RADIUS = 2.5;
 const POOL_SIZE = 4;
-/* Apparent size (visualRadius/dist) to swap a system to detail meshes; release
-   sits below activate for hysteresis. */
+/* Apparent size: visualRadius / dist, in radians */
 const SIZE_ACTIVATE = 0.0533;
 const SIZE_RELEASE = 0.0427;
-/* Apparent size where the atlas→detail dither crossfade completes */
 const SIZE_FULL = 0.064;
-/* Pulsars rank by their field-torus span (world ~8u, counter-scaled), not the tiny
-   sphere — otherwise the torus decorations pop in far too late */
-const PULSAR_VISUAL_RADIUS = 8.0;
+/* The field torus's span in world units, not the tiny sphere's */
+export const PULSAR_VISUAL_RADIUS = 8.0;
 
-/* Bake shared sprite textures once — all pool entries reuse them */
 function bakeGradientTexture(stops) {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -39,19 +35,11 @@ function bakeGradientTexture(stops) {
   return new THREE.CanvasTexture(canvas);
 }
 
-/**
- * Creates the detail mesh manager for close-up star rendering.
- * Supports multiple concurrent detail meshes via a pool of POOL_SIZE entries.
- * @param {THREE.WebGPURenderer} renderer
- * @returns {{ update, container, dispose }}
- */
 export async function createStarDetail(renderer) {
   const surfaceGeo = new THREE.SphereGeometry(MARKER_RADIUS, DETAIL_SEGMENTS, DETAIL_ROWS);
-  /* Fat torus: r just under R so inner edge intersects the star at the poles.
-     Ring in vertical plane (rotated 90 deg X) so lobes extend along rotation axis. */
+  /* A tube just under the ring radius makes the inner edge meet the star */
   const torusGeo = new THREE.TorusGeometry(4, 3.95, 32, 64);
 
-  /* Shared sprite textures */
   const coronaTex = bakeGradientTexture([
     [0, 'rgba(255,255,255,0.9)'], [0.2, 'rgba(255,245,220,0.7)'],
     [0.45, 'rgba(255,220,180,0.35)'], [0.7, 'rgba(255,180,130,0.10)'],
@@ -61,23 +49,19 @@ export async function createStarDetail(renderer) {
     [0, 'rgba(255,240,210,0.20)'], [0.3, 'rgba(255,210,160,0.10)'],
     [0.6, 'rgba(255,180,130,0.04)'], [1, 'rgba(255,150,100,0)'],
   ]);
-  /* Pulsar outer glow — blue-white halo */
   const pulsarGlowTex = bakeGradientTexture([
     [0, 'rgba(200,230,255,1.0)'], [0.12, 'rgba(170,220,255,0.85)'],
     [0.35, 'rgba(140,200,255,0.4)'], [0.6, 'rgba(120,180,255,0.12)'],
     [1, 'rgba(100,160,255,0)'],
   ]);
-  /* Pulsar inner core — tight white-hot center */
   const pulsarCoreTex = bakeGradientTexture([
     [0, 'rgba(255,255,255,1.0)'], [0.2, 'rgba(240,248,255,0.9)'],
     [0.5, 'rgba(220,240,255,0.3)'], [0.75, 'rgba(200,230,255,0.05)'],
     [1, 'rgba(200,230,255,0)'],
   ]);
 
-  /* Pool of detail mesh groups — each can render one star independently */
   const pool = [];
   for (let p = 0; p < POOL_SIZE; p++) {
-    /* Per-instance TSL uniform nodes for surface shader */
     const pSeed = uniform(float(0));
     const pLowTemp = uniform(float(5200));
     const pHighTemp = uniform(float(6000));
@@ -117,8 +101,7 @@ export async function createStarDetail(renderer) {
     halo.scale.setScalar(MARKER_RADIUS * 4.0);
     halo.renderOrder = 3;
 
-    /* Prominence ring — procedural limb flames + CME; fade multiplies in-shader
-       via the shared pFade node, so no per-frame opacity write is needed */
+    /* The shader fades it by pFade, so update() writes no opacity */
     const promMat = new SpriteNodeMaterial();
     promMat.colorNode = promFrag(pSeed, pLowTemp, pFade);
     promMat.blending = THREE.AdditiveBlending;
@@ -128,7 +111,6 @@ export async function createStarDetail(renderer) {
     prom.scale.setScalar(MARKER_RADIUS * 3.0);
     prom.renderOrder = 4;
 
-    /* Per-instance TSL uniform nodes for pulsar torus */
     const pTorusSeed = uniform(float(0));
     const pTorusColor = uniform(vec3(0.67, 0.87, 1.0));
     const pTorusIntensity = uniform(float(2.0));
@@ -140,6 +122,7 @@ export async function createStarDetail(renderer) {
     torusMat.depthWrite = false;
     torusMat.transparent = true;
     torusMat.side = THREE.DoubleSide;
+    torusMat.forceSinglePass = true;
 
     const torusMesh = new THREE.Mesh(torusGeo, torusMat);
     torusMesh.rotation.x = Math.PI / 2;
@@ -164,7 +147,6 @@ export async function createStarDetail(renderer) {
     pulsarCore.visible = false;
     pulsarCore.renderOrder = 5;
 
-    /* Only the surface mesh should intercept raycasts */
     corona.raycast = () => {};
     halo.raycast = () => {};
     prom.raycast = () => {};
@@ -189,14 +171,13 @@ export async function createStarDetail(renderer) {
       bodyId: null, radius: 1.0, isPulsar: false, isWolfRayet: false,
       rotAxis: new THREE.Vector3(0, 1, 0), rotSpeed: 0.1,
       baseCoronaOp: 1.0, baseHaloOp: 1.0,
-      /* Per-instance uniform refs for direct .value access */
       pSeed, pLowTemp, pHighTemp, pGranScale, pCellScale, pSpotAmp, pSize, pSlopeness,
       pEmissive, pBubbleAmp, pRotation, pAtmoColor, pAtmoIntensity, pFade, pGate,
       pTorusSeed, pTorusColor, pTorusIntensity,
     });
   }
 
-  /* Live surface-tuning knobs, e.g. starTweak.limbStrength.value = 0.6 */
+  /* From the console: starTweak.limbStrength.value = 0.6 */
   if (typeof window !== 'undefined') {
     window.starTweak = {
       limbStrength: uLimbStrength, limbTempDrop: uLimbTempDrop, shadeAmp: uShadeAmp, glowBoost: uGlowBoost,
@@ -205,19 +186,17 @@ export async function createStarDetail(renderer) {
     };
   }
 
-  /* Shared scratch objects for rotation math */
   const _rotQuat = new THREE.Quaternion();
   const _rotMat3 = new THREE.Matrix3();
   const _rotMat4 = new THREE.Matrix4();
 
-  /* Container group holds all pool entries — add this to the scene */
   const container = new THREE.Group();
   for (const entry of pool) container.add(entry.group);
 
   let cachedStarIds = null;
   let pulsarIds = null;
   const activeIds = new Set();
-  /* id → 0–1 dither fade, read by systems.js for the atlas-side discard */
+  /* id → fade, 0–1; systems.js dithers the atlas star out by it */
   const fades = new Map();
 
   function activate(entry, bodyId, body) {
@@ -242,11 +221,9 @@ export async function createStarDetail(renderer) {
     entry.haloMat.color.set(params.atmoColor);
     entry.radius = params.radius;
 
-    /* Exotic type flags */
     entry.isPulsar = !!params.isPulsar;
     entry.isWolfRayet = !!params.isWolfRayet;
 
-    /* Pulsar: show dipole field torus + steady glow + white core */
     entry.torusMesh.visible = entry.isPulsar;
     entry.pulsarGlow.visible = entry.isPulsar;
     entry.pulsarCore.visible = entry.isPulsar;
@@ -256,14 +233,12 @@ export async function createStarDetail(renderer) {
       entry.pTorusColor.value.set(_c.r, _c.g, _c.b);
     }
 
-    /* Wolf-Rayet: enlarged sprites carry the glow, dimmer base opacity balances.
-       Actual opacity is base × fade, applied each frame in update(). */
+    /* Dimmer, since update() enlarges a Wolf-Rayet's sprites */
     entry.baseCoronaOp = entry.isWolfRayet ? 0.9 : 1.0;
     entry.baseHaloOp = entry.isWolfRayet ? 0.6 : 1.0;
     entry.coronaMat.opacity = 0;
     entry.haloMat.opacity = 0;
 
-    /* T Tauri: enhanced atmosphere for accretion envelope */
     if (params.isTTauri) entry.pAtmoIntensity.value = 0.7;
 
     const rng = createRng(seed + 555);
@@ -303,14 +278,12 @@ export async function createStarDetail(renderer) {
       parseMK(bodies[id].spectralClass, bodies[id].visual?.size).isPulsar));
   }
 
-  /* Find all stars in the same system as targetId (handles nested hierarchies) */
   function getSystemStars(targetId, bodies) {
     let rootId = targetId, rootGuard = 0;
     while (bodies[rootId]?.parentId && bodies[bodies[rootId].parentId]?.type === 'star' && rootGuard++ < 16) {
       rootId = bodies[rootId].parentId;
     }
     if (!cachedStarIds) buildStarCache(bodies);
-    /* BFS from root to find all descendant stars */
     const family = [rootId];
     const queue = [rootId];
     while (queue.length > 0) {
@@ -325,12 +298,7 @@ export async function createStarDetail(renderer) {
     return family;
   }
 
-  /**
-   * Per-frame update — activates detail for all stars in the nearest system.
-   * @returns {Set<string>} active body IDs (caller hides their instanced versions)
-   */
   function update(trackedId, cameraPos, bodyWorldPos, galaxyData, rotationTime, bodyMeta, cinemaMode, starFamily) {
-    /* Set shared uTime across all materials */
     vertUTime.value = rotationTime;
     fragUTime.value = rotationTime;
     torusVertUTime.value = rotationTime;
@@ -339,8 +307,6 @@ export async function createStarDetail(renderer) {
     const bodies = galaxyData.bodies;
     if (!cachedStarIds) buildStarCache(bodies);
 
-    /* Rank every star by apparent size with per-star hysteresis so the pool serves
-       the top entries — neighboring giants can keep detail and glow simultaneously */
     const candidates = [];
     for (const id of cachedStarIds) {
       const wp = bodyWorldPos.get(id);
@@ -354,14 +320,13 @@ export async function createStarDetail(renderer) {
       const threshold = activeIds.has(id) ? SIZE_RELEASE : SIZE_ACTIVATE;
       if (appSize > threshold) candidates.push([id, appSize]);
     }
-    /* Rank hysteresis: actives get a 15% size bonus so a marginally bigger
-       newcomer can't thrash the pool cutoff frame-to-frame (mirrors planet-detail) */
+    /* Mirrors the active bonus in planet-detail.js */
     candidates.sort((a, b) =>
       b[1] * (activeIds.has(b[0]) ? 1.15 : 1) -
       a[1] * (activeIds.has(a[0]) ? 1.15 : 1));
 
     const desired = new Set();
-    /* Tracked star's whole BFS family rides along so binary companions stay lit */
+    /* The whole family, so binary companions stay lit */
     if (trackedId && bodies[trackedId]?.type === 'star') {
       for (const id of starFamily ?? getSystemStars(trackedId, bodies)) {
         if (desired.size < POOL_SIZE) desired.add(id);
@@ -372,7 +337,6 @@ export async function createStarDetail(renderer) {
       desired.add(id);
     }
 
-    /* Deactivate pool entries no longer needed */
     for (const entry of pool) {
       if (entry.bodyId && !desired.has(entry.bodyId)) {
         activeIds.delete(entry.bodyId);
@@ -380,7 +344,6 @@ export async function createStarDetail(renderer) {
       }
     }
 
-    /* Activate new stars from the pool */
     for (const id of desired) {
       if (activeIds.has(id)) continue;
       const body = galaxyData.bodies[id];
@@ -391,7 +354,6 @@ export async function createStarDetail(renderer) {
       activeIds.add(id);
     }
 
-    /* Update all active entries */
     for (const entry of pool) {
       if (!entry.bodyId) continue;
       const wp = bodyWorldPos.get(entry.bodyId);
@@ -401,7 +363,6 @@ export async function createStarDetail(renderer) {
       const meta = bodyMeta?.get(entry.bodyId);
       if (meta) entry.group.scale.setScalar(meta.instanceScale * entry.radius);
 
-      /* Dither crossfade vs the instanced atlas star — same size metric as anchoring */
       const fdx = cameraPos.x - wp.x, fdy = cameraPos.y - wp.y, fdz = cameraPos.z - wp.z;
       const fDist = Math.sqrt(fdx * fdx + fdy * fdy + fdz * fdz) || 1e-6;
       let fRadius = MARKER_RADIUS * (meta ? meta.instanceScale * (meta.mkRadius || 1) : 1);
@@ -410,7 +371,7 @@ export async function createStarDetail(renderer) {
       const fade = Math.min(1, Math.max(0, (appSize - SIZE_ACTIVATE) / (SIZE_FULL - SIZE_ACTIVATE)));
       fades.set(entry.bodyId, fade);
       entry.pFade.value = fade;
-      /* Octave gate: extra fBm octaves ramp in continuously as the star fills the view */
+      /* Ramps in the extra fBm octaves */
       entry.pGate.value = Math.min(1, Math.max(0, (appSize - 0.1) / 0.4));
       entry.coronaMat.opacity = entry.baseCoronaOp * fade;
       entry.haloMat.opacity = entry.baseHaloOp * fade;
@@ -425,7 +386,6 @@ export async function createStarDetail(renderer) {
       _rotMat3.setFromMatrix4(_rotMat4);
       entry.pRotation.value.copy(_rotMat3);
 
-      /* Pulsar field torus: counter-scale + wobble around vertical axis */
       if (entry.isPulsar) {
         const gs = entry.group.scale.x;
         if (gs > 0) entry.torusMesh.scale.setScalar(1.0 / gs);
@@ -433,7 +393,6 @@ export async function createStarDetail(renderer) {
         entry.torusMesh.rotation.set(Math.PI / 2, wobble, 0);
       }
 
-      /* Wolf-Rayet: breathing pulsation on enlarged corona/halo */
       if (entry.isWolfRayet) {
         const pulse = 1.0 + 0.15 * Math.sin(rotationTime * 4.0);
         entry.corona.scale.setScalar(MARKER_RADIUS * 5.5 * pulse);
@@ -462,13 +421,11 @@ export async function createStarDetail(renderer) {
     }
   }
 
-  /* Body set or spectral classes changed — both caches rebuild lazily next update() */
   function invalidateCaches() {
     cachedStarIds = null;
     pulsarIds = null;
   }
 
-  /* Invalidate one star — force re-activation with fresh params */
   function invalidateBody(bodyId) {
     for (const entry of pool) {
       if (entry.bodyId === bodyId) { deactivate(entry); break; }

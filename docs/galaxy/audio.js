@@ -5,7 +5,7 @@ var MIN_DIST = 20;
 var MAX_DIST = 900;
 var SRC_PATH = 'galaxy/audio/HopefulHole.ogg';
 
-/* Autoplay blocks are expected (the gesture retry handles them); anything else is a real failure */
+/* Autoplay blocks are expected; the gesture retry handles them */
 export function warnPlay(err) {
   if (err && err.name === 'NotAllowedError') return;
   console.warn('[galaxy audio] playback failed', err);
@@ -19,7 +19,7 @@ export function createAudio(camera) {
 
   function initOnGesture() {
     if (started) return;
-    /* Latched up front so concurrent gestures can't double-init; released below on failure */
+    /* Latched first, so concurrent gestures can't double-init */
     started = true;
     if (!ctx) {
       ctx = new AudioContext();
@@ -36,7 +36,6 @@ export function createAudio(camera) {
     });
   }
 
-  /* Web Audio requires user gesture — attach to common interactions */
   var gestureEvents = ['click', 'keydown', 'pointerdown'];
   function armGesture() {
     gestureEvents.forEach(function(evt) {
@@ -49,7 +48,7 @@ export function createAudio(camera) {
 
   function setGain(v) {
     externalGain = v;
-    /* Apply immediately — update() won't run in 2D mode */
+    /* update() doesn't run in 2D mode */
     if (masterGain && v === 0) masterGain.gain.value = 0;
   }
 
@@ -107,7 +106,7 @@ function createLoopTrack(ctx, src, outputNode) {
     fadingIn.currentTime = 0;
     fadingIn.play().catch(warnPlay);
 
-    /* Exponential ramp — time constant = XFADE/4 reaches ~98% in XFADE seconds */
+    /* A time constant of XFADE/4 reaches about 98% in XFADE seconds */
     gOut.gain.setTargetAtTime(0, now, XFADE / 4);
     gIn.gain.setTargetAtTime(1, now, XFADE / 4);
 

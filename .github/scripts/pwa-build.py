@@ -20,16 +20,15 @@ import time
 from pathlib import Path
 
 SHELL_EXCLUDE_DIRS = {'osminok', 'galaxy', 'vendor', 'search', 'downloads'}
-# Subtrees kept out of the shell: the rules ZIP staging (Markdown, rules.json, ~8 MB of wallpapers)
-# CUCKBLOX songs are 2 MB that most visitors never play; each caches the first time it's fetched
+# 8 MB of rules ZIP staging, and 2 MB of songs that each cache on first play
 SHELL_EXCLUDE_SUBDIRS = {('assets', 'rules'), ('cuckblox', 'music')}
-# Sine Sculptor's export always ships its Tone player too; CUCKBLOX plays through the Elementary one
+# sine-sculptor-player.js is the Tone player, which CUCKBLOX never loads
 SHELL_EXCLUDE_FILES = {'404.html', 'sitemap.xml', 'sitemap.xml.gz', 'objects.inv', 'sw.js', 'precache.json', 'sine-sculptor-player.js'}
 SHELL_ASSET_SUFFIXES = {'.css', '.js', '.woff2', '.svg', '.png', '.webmanifest', '.json'}
-# Lightbox originals and print sheets stay out; the pages reference the WebP copies
+# Pages reference only the WebP copies
 SHELL_IMAGE_SUFFIXES = {'.webp'}
 AUDIO_SUFFIXES = {'.ogg', '.mp3', '.wav', '.m4a', '.opus'}
-# Must match pwa.js and main.html's [\w-] check, or the browser drops a variant the build advertised
+# Must match the [\w-] check in pwa.js and main.html
 VARIANT_ID = re.compile(r'^[A-Za-z0-9_-]+$')
 SAFE_FILE = re.compile(r'^[A-Za-z0-9._-]+$')
 HEX_COLOR = re.compile(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$')
@@ -51,19 +50,18 @@ def shell_files(site: Path):
         top = rel.parts[0] if len(rel.parts) > 1 else ''
         if top in SHELL_EXCLUDE_DIRS or rel.name in SHELL_EXCLUDE_FILES:
             continue
-        # The classic-variant stylesheets ship in every build but only the modern ones load
+        # Zensical ships its classic stylesheets too, but only the modern ones load
         if 'classic' in rel.parts:
             continue
         if rel.parts[:2] in SHELL_EXCLUDE_SUBDIRS:
             continue
-        # Icon variant folders can hold wallpapers and oversized extras; only the list thumbnail
-        # is shell material, the installer fetches the rest while online
+        # Only a variant's list thumbnail; the installer fetches the rest while online
         if rel.parts[:2] == ('assets', 'icons') and len(rel.parts) > 3:
             if rel.name != 'icon-192.png' or len(rel.parts) != 4 or not (p.parent / 'icon-512.png').is_file():
                 continue
         if rel.name == 'index.html' or rel.suffix == '.html':
             out.append(url_for(site, p))
-        # Copy as Markdown reads each page's index.md, so precache them for offline use
+        # Read by the Copy as Markdown button
         elif rel.name == 'index.md':
             out.append(url_for(site, p))
         elif rel.parts[0] == 'assets' and 'images' in rel.parts:
@@ -73,7 +71,6 @@ def shell_files(site: Path):
             continue
         elif p.suffix in SHELL_ASSET_SUFFIXES:
             out.append(url_for(site, p))
-    # Offline search needs the index (modern variant: /search.json; classic: search/search_index.json)
     for idx in (site / 'search.json', site / 'search' / 'search_index.json'):
         if idx.is_file():
             out.append(url_for(site, idx))
@@ -111,7 +108,7 @@ def variant_icons(icons, folder: Path, vid: str, keep_missing: bool):
         if not isinstance(icon, dict):
             continue
         name = str(icon.get('src', '')).rsplit('/', 1)[-1]
-        # A variant's icon.svg is foreground only, so installing from it would drop the background
+        # A variant's icon.svg is foreground only
         if name and not name.endswith('.svg') and (folder / name).is_file():
             out.append({**icon, 'src': f'/assets/icons/{vid}/{name}'})
         elif keep_missing:
@@ -129,7 +126,6 @@ def variant_manifests(site: Path):
     walls = sorted(p.name for p in walls_dir.iterdir() if p.is_file()) if walls_dir.is_dir() else []
     variants = []
     errors = []
-    # Regenerated from scratch, so a renamed or deleted variant folder leaves no orphan to precache
     if out_dir.is_dir():
         for old in out_dir.glob('*.webmanifest'):
             old.unlink()
@@ -171,7 +167,7 @@ def variant_manifests(site: Path):
                 'manifest': f'/manifests/{vid}.webmanifest',
                 'thumb': f'/assets/icons/{vid}/{thumb}',
             }
-            # Matching wallpaper is "<Variant-Id>-WxH.png"; names stay URL-safe so pwa.js can allowlist them
+            # Named "<Variant-Id>-WxH.png"; SAFE_FILE matches WALLPAPER_RE in pwa.js
             wall = next((w for w in walls if w.lower().startswith(vid.lower() + '-') and SAFE_FILE.match(w)), None)
             if wall:
                 entry['wallpaper'] = f'/assets/rules/wallpapers/{wall}'

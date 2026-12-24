@@ -6,9 +6,9 @@ import {
   varyingProperty, vec2, vec3, vec4
 } from 'three/tsl';
 import { createRng } from './rng.js';
+import { uploadFirst } from './upload.js';
 
-/* Asset naming: exportAtlas downloads shipyard-hull-atlas.png, -engine-atlas.png, and
-   -atlas-meta.json (browser dup-download adds -1/-2). Loader anchors on the meta trio, probing suffixes until 404 (empty folder = clean no-op). */
+/* Atlas sets are numbered '', -1, -2…, and loading stops at the first missing meta */
 const SHIPS_DIR = 'galaxy/textures/ships/';
 const META_BASE = 'shipyard-atlas-meta';
 const HULL_BASE = 'shipyard-hull-atlas';
@@ -16,91 +16,77 @@ const ENGINE_BASE = 'shipyard-engine-atlas';
 const CUSTOM_MANIFEST = SHIPS_DIR + 'custom/manifest.json';
 const MAX_SHEETS = 32;
 
-/* Tuned traffic constants (shipyard-settings.json `traffic` block). Lab units are
-   screen-space px; WORLD_SCALE ports the spatial ones to galaxy world units (lab fixture
-   scene ~1000px, galaxy lanes ~1/5 that). Ship pixel scale + core falloff are galaxy-native. */
-const GLOBAL_RATE = 3.0;    // hyperlane rate only (shuttles have their own economics)
+const GLOBAL_RATE = 3.0;
 const CLASS_MIX_CURVE = 0.15;
 const JUMP_SHARPNESS = 9.0;
 const FLASH_INTENSITY = 0.2;
 const DWELL_MIN = 1.0, DWELL_MAX = 30.0;
 const CUSTOM_RATE = 0.01;
-const WORLD_SCALE = 0.2;
+const WORLD_SCALE = 0.2;    // shipyard lab px → world units
 const SPEED_MIN = 50 * WORLD_SCALE, SPEED_MAX = 200 * WORLD_SCALE;
-const LANE_HALF = (21 * WORLD_SCALE) / 2;      // halved from the lab's 42: hug the drawn ribbon
-const LANE_SCATTER = 20 * WORLD_SCALE;         // gaussian lateral scatter
-const MAX_CORE_DIST = 420;                     // core-distance falloff span (root stars max ~390)
-const SHIP_PIXEL_SCALE = 0.015;                // atlas px → world size; primary size-tuning knob
+const LANE_HALF = (21 * WORLD_SCALE) / 2;
+const LANE_SCATTER = 20 * WORLD_SCALE;         // sigma
+const MAX_CORE_DIST = 420;                     // root stars reach ~390
+const SHIP_PIXEL_SCALE = 0.015;                // atlas px → world units
 const MAX_PER_LANE = 60;
 const TRAFFIC_SEED = 0x5f3d;
 const CLASS_IDS = ['C-0', 'C-I', 'C-II', 'C-III', 'C-IV', 'C-V'];
 
-const SHEET_CAPACITY = 600;    // per-sheet instance ceiling
-const SHIP_STRETCH = 0.6;      // hull elongation at full jump speed (1 + this at plateau)
-const TRAIL_LEN = 6.0;         // trail-quad length at full speed, in sprite widths
-const TRAIL_OPACITY = 0.85;    // additive strength at the nozzle end of the trail
-/* Star avoidance sphere = MARKER_RADIUS (2.5, mirrors systems.js) × star instanceScale × mkRadius × K.
-   Ships arc over the limb instead of flying through the photosphere. */
-const STAR_MARKER_R = 2.5;
+const SHEET_CAPACITY = 600;
+const SHIP_STRETCH = 0.6;
+const TRAIL_LEN = 6.0;         // sprite widths
+const TRAIL_OPACITY = 0.85;
+const STAR_MARKER_R = 2.5;     // mirrors MARKER_RADIUS in systems.js
 const STAR_AVOID_K = 2.0;
-const SHUTTLE_TRAFFIC_MIN = 0.05;  // below this system traffic mult, no local shuttles at all
-const DERELICT_SPIN_MIN = 0.03, DERELICT_SPIN_MAX = 0.1;  // rad/s — sluggish tumble, ~1–3 min/rev
-const UV_INSET = 0.5;          // half-texel guard so NearestFilter can't grab a neighbour cell
-const LIGHTMAP_STRENGTH = 0.5; // lerp flat-grey ↔ lightmap-lit
+const SHUTTLE_TRAFFIC_MIN = 0.05;
+const DERELICT_SPIN_MIN = 0.03, DERELICT_SPIN_MAX = 0.1;  // rad/s
+const UV_INSET = 0.5;          // texels, so NearestFilter can't grab a neighbor cell
+const LIGHTMAP_STRENGTH = 0.5;
 const ALPHA_CUTOFF = 0.35;
 
-/* In-system shuttles + free traders. Both live in a reserved slot block on one
-   designated "off-lane" sheet, so capacity accounting stays a single number (see pickOffLaneHandle). */
-const SHUTTLE_POOL_SIZE = 36;          // recycled across whichever system is camera-near, not per-system
-const SHUTTLE_TRAVEL_MIN = 6, SHUTTLE_TRAVEL_MAX = 14;   // seconds, fixed nominal hop duration
-const SHUTTLE_DWELL_MIN = 1, SHUTTLE_DWELL_MAX = 4;      // short dwell, they're not gas stations either
-const SHUTTLE_EASE_K = 3.0;            // gentler than lane JUMP_SHARPNESS — no hard warp plateau
+const SHUTTLE_POOL_SIZE = 36;
+const SHUTTLE_TRAVEL_MIN = 6, SHUTTLE_TRAVEL_MAX = 14;   // s
+const SHUTTLE_DWELL_MIN = 1, SHUTTLE_DWELL_MAX = 4;      // s
+const SHUTTLE_EASE_K = 3.0;
 const SHUTTLE_SEED = 0x53d1;
 
 const TRADER_COUNT = 69;
-const TRADER_SPEED_MIN = SPEED_MIN * 0.2, TRADER_SPEED_MAX = SPEED_MIN * 0.4;  // well under lane speed
-const TRADER_DWELL_MIN = 20, TRADER_DWELL_MAX = 60;      // long-haul, long dwell
+const TRADER_SPEED_MIN = SPEED_MIN * 0.2, TRADER_SPEED_MAX = SPEED_MIN * 0.4;
+const TRADER_DWELL_MIN = 20, TRADER_DWELL_MAX = 60;      // s
 const TRADER_EASE_K = 6.0;
 const TRADER_SEED = 0x7a1e;
-/* Bow away from the chord's own closest approach to the SMBH, not the midpoint's bearing
-   (near-dead-center chords have no stable midpoint direction). BOW_SAFETY compensates a
-   quadratic bezier only realizing ~half the control offset at its own closest point. */
+/* BOW_SAFETY: a quadratic bezier reaches only about half its control point's offset */
 const BOW_MARGIN = 40, BOW_FLAT = 15, BOW_SAFETY = 2.2;
 
-const OFFLANE_RESERVE = SHUTTLE_POOL_SIZE + TRADER_COUNT;  // slots reserved on the off-lane sheet
+const OFFLANE_RESERVE = SHUTTLE_POOL_SIZE + TRADER_COUNT;
 
-/* Peak of easeJump's ds/du for a given sharpness; normalizes instantaneous speed to [0,1]. */
+/* Peak ds/du of easeJump at sharpness k */
 const easePeak = (k) => (k < 0.05 ? 1 : k / (2 * Math.tanh(k * 0.5)));
 const JUMP_PEAK = easePeak(JUMP_SHARPNESS);
 const SHUTTLE_PEAK = easePeak(SHUTTLE_EASE_K);
 const TRADER_PEAK = easePeak(TRADER_EASE_K);
 
-/* Derelicts. Locations are runtime-randomized each load by design, so a per-load rng,
-   NOT the deterministic traffic seed. */
 const TAU = Math.PI * 2;
 const DERELICTS_DIR = SHIPS_DIR + 'derelicts/';
-const DERELICT_COUNT = 420;
-const DERELICT_PARKED = 294;            // ~70% embedded in the asteroid belt
-const DERELICT_ORBITERS = 42;           // ~10% orbiting isolated-system bodies (rest drift)
-const DERELICT_GREY_MIN = 0.35, DERELICT_GREY_MAX = 0.6;  // darker than traffic's 0.55–1.0
-/* Wrecks sit beside 4-unit boulders; at raw ship scale they vanish among the rocks. */
-const DERELICT_SCALE_MIN = 0.8, DERELICT_SCALE_MAX = 2;  // per-wreck random size spread
-const DERELICT_DETAIL_ALPHA = 0.3;      // dimmed rust/window/cold-engine composite over the hull
-/* Asteroid belt annulus (mirrors asteroids.js consts; that file is read-only, duplicated by intent). */
+const DERELICT_COUNT = 420;             // whatever isn't parked or orbiting drifts
+const DERELICT_PARKED = 294;
+const DERELICT_ORBITERS = 42;
+const DERELICT_GREY_MIN = 0.35, DERELICT_GREY_MAX = 0.6;
+const DERELICT_SCALE_MIN = 0.8, DERELICT_SCALE_MAX = 2;
+const DERELICT_DETAIL_ALPHA = 0.3;
+/* Mirrors INNER_R, OUTER_R, PEAK_LO, and PEAK_HI in asteroids.js */
 const BELT_INNER = 100, BELT_OUTER = 220, BELT_PEAK_LO = 140, BELT_PEAK_HI = 180;
-const PARK_DRIFT_AMP = 0.3;             // micro-wander, well under an asteroid width
-const BH_EXCLUSION = 35;                // SMBH keep-out; drifters start clear of it
+const PARK_DRIFT_AMP = 0.3;
+const BH_EXCLUSION = 35;
 const DRIFT_MIN_R = BH_EXCLUSION + 20, DRIFT_MAX_R = 400;
 const ORBIT_R_MIN = 2, ORBIT_R_MAX = 5;
 
-/* Packing, 7 of 8 vertex buffers (plane position+uv eat 2): aPos [xyz, scale],
-   aSprite [UV window], aTint [grey, isCustom, flash, aspect H/W], aMotion [unit velocity
-   dir xyz, w = speed 0–1 moving OR spin rad when dir zero], aTrailV [nozzle-row V, −1 = probe]. */
+/* Uses 7 of WebGPU's 8 vertex buffers: position, uv, aPos [xyz, scale], aSprite [UV window], aTint [grey, isCustom, flash, aspect H/W],
+   aMotion [direction, then speed 0–1, or spin in rad when direction is zero], aTrailV [nozzle V, or −1 to probe for it] */
 
 const uLightmapStrength = uniform(float(LIGHTMAP_STRENGTH));
 
-/* Writers assigned in the vertex Fn; readers reconnect by name in the fragment Fns
-   (the two Fns are separate node graphs, so the varyingProperty read side is required). */
+/* The fragment Fns are separate node graphs, so they must read these by name through varyingProperty */
 const vSpriteUV = varying(vec2(), 'vShipSpriteUV');
 const vWorldXZ = varying(vec2(), 'vShipWorldXZ');
 const vGrey = varying(float(), 'vShipGrey');
@@ -116,8 +102,6 @@ const rFlash = varyingProperty('float', 'vShipFlash');
 const rTrail = varyingProperty('float', 'vShipTrail');
 const rTrailSpan = varyingProperty('float', 'vShipTrailSpan');
 
-/* Ships live in markerScene (pass 2) so the BH lens warps them like the bodies around them;
-   groupOrder 7 keeps their additive glow above the planet detail group (5) and the lines (6). */
 let shipGroup = null;
 let hullMeshes = [];
 let engineMeshes = [];
@@ -129,14 +113,12 @@ let trafficShips = [];
 let trafficReady = false;
 let shipsVisible = true;
 
-/* Derelicts live on their own hull-only handles (no engine mesh, no lane traffic),
-   kept out of instanceHandles so buildTraffic never spawns lane ships onto them. */
+/* Kept out of instanceHandles so buildTraffic never puts lane ships on them */
 let derelictHandles = [];
 let derelictShips = [];
 let derelictReady = false;
 
-/* Off-lane populations (shuttles + traders) share one regular sheet's reserved slot
-   block — see pickOffLaneHandle. Shuttle pool state resets whenever the LOD focus changes. */
+/* Shuttles and traders share a reserved slot block on this one sheet */
 let offLaneHandle = null;
 let shuttlePool = [];
 let shuttleBodyIds = [];
@@ -145,8 +127,7 @@ let shuttleActive = false;
 let traderShips = [];
 let tradersReady = false;
 
-/* Camera-facing billboard, cloned from asteroid.tsl.js:57-62. aPos is already world-space
-   (canonical→rotated conversion already applied), so no rotation here. Hull AND engine share this exact transform — any divergence detaches the detail layer. */
+/* Hull and engine must share this transform, or the detail layer detaches */
 const shipVert = /*@__PURE__*/ Fn(() => {
   const aPos = attribute('aPos', 'vec4');
   const aSprite = attribute('aSprite', 'vec4');
@@ -155,9 +136,8 @@ const shipVert = /*@__PURE__*/ Fn(() => {
 
   const worldPos = aPos.xyz.toVar();
   const scale = aPos.w;
-  const aspect = aTint.w;   // sprite H/W; keeps non-square hulls from squashing on the unit quad
-  /* Guarded: camera exactly at a ship (pre-first-update zeroed slots) zeroes this vector,
-     and bare normalize() would NaN-vanish every spherical-billboard ship. */
+  const aspect = aTint.w;
+  /* Not normalize(): a zeroed slot can sit exactly at the camera, which gives NaN */
   const toCam = cameraPosition.sub(worldPos).toVar();
   const toCamera = toCam.div(max(length(toCam), 1e-5)).toVar();
   const camCross = cross(vec3(0, 1, 0), toCamera).toVar();
@@ -166,8 +146,7 @@ const shipVert = /*@__PURE__*/ Fn(() => {
 
   const p0 = vec2(positionLocal.x, positionLocal.y.mul(aspect)).toVar();
 
-  /* Flying ships use a CYLINDRICAL billboard: the spine locks to the world motion axis (nose
-     at the destination) and only swivels around it to face camera — the air-freshener-on-fishing-line model. Derelicts (zero dir, w = spin) stay spherical. */
+  /* Flying ships swivel only around their motion axis; derelicts (zero direction) face the camera */
   const m = aMotion.xyz.toVar();
   const mLen = length(m).toVar();
   const hasDir = smoothstep(0.1, 0.5, mLen).toVar();
@@ -176,13 +155,11 @@ const shipVert = /*@__PURE__*/ Fn(() => {
   const cLen = length(crossAT).toVar();
   const rightA = crossAT.div(max(cLen, 1e-5)).toVar();
 
-  /* Head-on, the camera-swivel basis collapses; blend to a world-up basis that KEEPS the
-     spine on the route axis — ships never turn to face the camera, they just stop swiveling. */
+  /* Seen head-on the swivel basis collapses, so blend to a world-up one */
   const axialOK = smoothstep(0.02, 0.08, cLen.div(max(length(toCam), 1e-5))).toVar();
   const rightUp = cross(axis, vec3(0.0, 1.0, 0.0)).toVar();
   const rightSafe = rightUp.div(max(length(rightUp), 1e-4)).toVar();
-  /* Guarded normalize: for derelicts (zero dir) both bases are zero vectors, and a bare
-     normalize() NaNs — which mix(a, NaN, 0) does NOT rescue, nuking every vertex. */
+  /* Not normalize(): it gives NaN for derelicts, and so does mix(a, NaN, 0) */
   const rightMix = mix(rightSafe, rightA, axialOK).toVar();
   const rightUsed = rightMix.div(max(length(rightMix), 1e-5)).toVar();
 
@@ -204,8 +181,6 @@ const shipVert = /*@__PURE__*/ Fn(() => {
   return billboarded;
 });
 
-/* Trail: a separate quad hung off the ship's stretched tail, streaking backward along the
-   motion axis in the same cylindrical frame as the hull. Its UVs sample the engine sheet's nozzle band, so each engine cluster leaves its own colored streak. */
 const trailVert = /*@__PURE__*/ Fn(() => {
   const aPos = attribute('aPos', 'vec4');
   const aSprite = attribute('aSprite', 'vec4');
@@ -226,11 +201,10 @@ const trailVert = /*@__PURE__*/ Fn(() => {
   const axialOK = smoothstep(0.02, 0.08, cLen.div(max(length(toCam), 1e-5))).toVar();
   const rightA = crossAT.div(max(cLen, 1e-5)).toVar();
 
-  /* Head-on the trail points at/away from the camera anyway, so it SHRINKS (sel) rather
-     than blending bases — a basis blend here twisted the ribbon into bent smears. */
+  /* Shrinks head-on: blending bases as the hull does twists the ribbon */
   const sel = hasDir.mul(axialOK).toVar();
   const speedN = aMotion.w.mul(sel).toVar();
-  const t = uv().y.oneMinus().toVar();   // 0 at the ship's tail, 1 at the trail's far end
+  const t = uv().y.oneMinus().toVar();   // 0 at the ship, 1 at the far end
   const tailStart = float(0.5).mul(aspect).mul(speedN.mul(SHIP_STRETCH).add(1.0)).mul(sel);
   const lenT = speedN.mul(TRAIL_LEN);
   const width = float(1.0).sub(t.mul(0.6)).mul(sel);
@@ -239,7 +213,6 @@ const trailVert = /*@__PURE__*/ Fn(() => {
     .sub(axis.mul(tailStart.add(t.mul(lenT))));
   const billboarded = worldPos.add(off.mul(scale));
 
-  // Exact per-sprite nozzle row when the atlas meta provides it; legacy probe band otherwise.
   const aTrailV = attribute('aTrailV', 'float');
   const vBand = mix(aSprite.y.add(aSprite.w.mul(0.05)), aTrailV, step(0.0, aTrailV));
   vSpriteUV.assign(vec2(aSprite.x.add(uv().x.mul(aSprite.z)), vBand));
@@ -248,8 +221,7 @@ const trailVert = /*@__PURE__*/ Fn(() => {
   return billboarded;
 });
 
-/* Sample the nozzle band; probe upward twice for sprites without exact bounds, skipping
-   near-black outline pixels (they add nothing to an additive trail). */
+/* Probes upward past transparent and near-black outline pixels */
 const trailFrag = /*@__PURE__*/ Fn(([engineTexNode]) => {
   const u = rSpriteUV.x;
   const v0 = rSpriteUV.y;
@@ -262,8 +234,7 @@ const trailFrag = /*@__PURE__*/ Fn(([engineTexNode]) => {
   return vec4(c.rgb.mul(fall.mul(fall)).mul(TRAIL_OPACITY), 1.0);
 });
 
-/* Hull: per-ship grey × in-shader galaxy-lightmap at live world XZ (asteroid.frag block).
-   Customs (vFlags=1) never darken below authored color, only brighten in lit zones. */
+/* Custom ships (vFlags 1) only ever brighten */
 const shipHullFrag = /*@__PURE__*/ Fn(([hullTexNode, lightmapNode]) => {
   const tex = hullTexNode.sample(rSpriteUV).toVar();
   If(tex.a.lessThan(ALPHA_CUTOFF), () => { Discard(); });
@@ -280,8 +251,6 @@ const shipHullFrag = /*@__PURE__*/ Fn(([hullTexNode, lightmapNode]) => {
   return vec4(lit, 1.0);
 });
 
-/* Engine/detail layer: additive, never tinted, never lightmapped. The lab bakes a glow
-   layer too but exportAtlas ships only hull+engine, so the engine sheet IS the bloom source. */
 const shipEngineFrag = /*@__PURE__*/ Fn(([engineTexNode]) => {
   const tex = engineTexNode.sample(rSpriteUV).toVar();
   If(tex.a.lessThan(ALPHA_CUTOFF), () => { Discard(); });
@@ -316,8 +285,7 @@ function texFromImage(img) {
   return tex;
 }
 
-/* Atlas cell → UV window. flipY (TextureLoader/Texture default true) puts image-top at v=1,
-   so a ship spanning image rows [py0, py0+shipH] flips into [vBot, vTop]. */
+/* Texture.flipY puts the image's top row at v = 1 */
 function computeWindow(meta, size, classId, i) {
   const c = meta.classes[classId];
   const pad = meta.pad || 0;
@@ -331,7 +299,6 @@ function computeWindow(meta, size, classId, i) {
   return [uBase, vBot, uSpan, vTop - vBot];
 }
 
-/* Custom PNGs pack into their own runtime canvas atlas laid out left-to-right. */
 async function loadCustomSheet() {
   const manifest = await probeJSON(CUSTOM_MANIFEST);
   const names = manifest?.ships;
@@ -377,33 +344,18 @@ function buildInstancedGeometry() {
   return g;
 }
 
-/* One hull InstancedMesh (+ engine mesh if the sheet has an engine texture) per atlas sheet;
-   extra draw calls beat a sampler2DArray (r184 WGSL codegen bug). Each geometry gets its OWN
-   attribute objects — sharing one across geometries ghost-lags the engine overlay a frame behind the hull. */
 function buildSheetMeshes(sheet, lightmap) {
   const cap = SHEET_CAPACITY;
   const posArr = new Float32Array(cap * 4);
   const spriteArr = new Float32Array(cap * 4);
   const tintArr = new Float32Array(cap * 4);
   const motionArr = new Float32Array(cap * 4);
-  const trailArr = new Float32Array(cap);   // per-sprite exact nozzle-row V; -1 = probe fallback
+  const trailArr = new Float32Array(cap);
   trailArr.fill(-1);
 
-  const posAttrs = [], spriteAttrs = [], tintAttrs = [], motionAttrs = [], trailAttrs = [];
-  const attach = (geo) => {
-    const mk = (arr, n) => {
-      const a = new THREE.InstancedBufferAttribute(arr, n);
-      a.setUsage(THREE.DynamicDrawUsage);
-      return a;
-    };
-    const p = mk(posArr, 4), s = mk(spriteArr, 4), t = mk(tintArr, 4), m = mk(motionArr, 4), tr = mk(trailArr, 1);
-    geo.setAttribute('aPos', p);
-    geo.setAttribute('aSprite', s);
-    geo.setAttribute('aTint', t);
-    geo.setAttribute('aMotion', m);
-    geo.setAttribute('aTrailV', tr);
-    posAttrs.push(p); spriteAttrs.push(s); tintAttrs.push(t); motionAttrs.push(m); trailAttrs.push(tr);
-  };
+  const mk = (arr, n) => new THREE.InstancedBufferAttribute(arr, n);
+  const attrs = { aPos: mk(posArr, 4), aSprite: mk(spriteArr, 4), aTint: mk(tintArr, 4), aMotion: mk(motionArr, 4), aTrailV: mk(trailArr, 1) };
+  const attach = (geo) => { for (const name in attrs) geo.setAttribute(name, attrs[name]); };
 
   const hullGeo = buildInstancedGeometry();
   attach(hullGeo);
@@ -435,6 +387,7 @@ function buildSheetMeshes(sheet, lightmap) {
     engineMat.positionNode = shipVert();
     engineMat.fragmentNode = shipEngineFrag(texture(sheet.engineTex));
     engineMat.side = THREE.DoubleSide;
+    engineMat.forceSinglePass = true;
     engineMat.depthWrite = false;
     engineMat.depthTest = true;
     engineMat.transparent = true;
@@ -445,7 +398,6 @@ function buildSheetMeshes(sheet, lightmap) {
     shipGroup.add(engineMesh);
     engineMeshes.push(engineMesh);
 
-    // Trail quad rides the same instance data; degenerate (zero-area) when a ship is idle.
     const trailGeo = buildInstancedGeometry();
     attach(trailGeo);
     trailGeo.instanceCount = 0;
@@ -454,6 +406,7 @@ function buildSheetMeshes(sheet, lightmap) {
     trailMat.positionNode = trailVert();
     trailMat.fragmentNode = trailFrag(texture(sheet.engineTex));
     trailMat.side = THREE.DoubleSide;
+    trailMat.forceSinglePass = true;
     trailMat.depthWrite = false;
     trailMat.depthTest = true;
     trailMat.transparent = true;
@@ -472,21 +425,21 @@ function buildSheetMeshes(sheet, lightmap) {
       engineGeo.instanceCount = n;
       engineGeo.trailGeo.instanceCount = n;
     }
+    /* Slots past the old count may hold data that was never sent */
+    for (const name in attrs) mark(attrs[name]);
   };
 
-  const mark = (list) => { for (const a of list) a.needsUpdate = true; };
+  const mark = (a) => uploadFirst(a, hullGeo.instanceCount * a.itemSize);
   return {
     sheet, hullGeo, engineGeo, capacity: cap,
     posArr, spriteArr, tintArr, motionArr, trailArr, setCount,
-    dirtyPos: () => mark(posAttrs),
-    dirtySprite: () => { mark(spriteAttrs); mark(trailAttrs); },
-    dirtyTint: () => mark(tintAttrs),
-    dirtyMotion: () => mark(motionAttrs)
+    dirtyPos: () => mark(attrs.aPos),
+    dirtySprite: () => { mark(attrs.aSprite); mark(attrs.aTrailV); },
+    dirtyTint: () => mark(attrs.aTint),
+    dirtyMotion: () => mark(attrs.aMotion)
   };
 }
 
-/* Exact nozzle-row V from the atlas meta's per-sprite engine bounds (bottom pixel row of the
-   engine box, atlas space, flipY). Returns -1 when the meta has no bounds — shader probes. */
 function nozzleV(meta, size, classId, shipIdx) {
   const eb = meta.classes[classId]?.engineBounds?.[shipIdx];
   if (!eb) return -1;
@@ -495,18 +448,16 @@ function nozzleV(meta, size, classId, shipIdx) {
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const lerp = (a, b, t) => a + (b - a) * t;
-/* CPU-side; plain `smoothstep` would collide with the three/tsl import above. */
 function smoothstepCPU(e0, e1, x) {
   const t = clamp((x - e0) / (e1 - e0 || 1e-6), 0, 1);
   return t * t * (3 - 2 * t);
 }
 
-/* Jump ease (ported from the lab): slow sublight ends, fast hyperspace plateau mid-lane.
-   Scratch object, no per-frame allocation; e.v = ds/du drives the flash timing. */
+/* Scratch, overwritten by each call; v is ds/du */
 const EASE = { s: 0, v: 1 };
-const ROT = { x: 0, z: 0 };   // canonicalToRotatedInto scratch; valid until the next call
-const ANC1 = { x: 0, y: 0, z: 0 }, ANC2 = { x: 0, y: 0, z: 0 };   // high-anchor scratch
-const TURN_RATE = 6;          // 1/s exponential nose-turn smoothing; higher = snappier
+const ROT = { x: 0, z: 0 };
+const ANC1 = { x: 0, y: 0, z: 0 }, ANC2 = { x: 0, y: 0, z: 0 };
+const TURN_RATE = 6;          // 1/s
 let lastWt = 0;
 let turnSmooth = 1;
 function easeJump(u, k) {
@@ -517,7 +468,6 @@ function easeJump(u, k) {
   return EASE;
 }
 
-/* Busy lanes skew toward big freighters, rim lanes toward C-0/C-I (lab pickClassIdx). */
 function pickClassIdx(laneBusy, rng) {
   const w = [];
   for (let c = 0; c < 6; c++) {
@@ -530,15 +480,16 @@ function pickClassIdx(laneBusy, rng) {
   return 5;
 }
 
-/* GnG endpoint check on a resolved dock id. GnGs are gas stations — ships top off
-   and leave, so their dwell is drastically shortened at draw time. */
 function isGnG(id) {
   const b = sysApi.getData().bodies[id];
   return !!b && id.startsWith('gas-n-gripe') && b.type === 'station';
 }
 
-/* Ships NEVER dock at stars. Per system: dock = outermost station, else outermost planet/moon.
-   Lane traffic needs a station dock or ≥2 dockables (lone-body and NJ-12-style deathtrap systems get traders only); a standalone station is always lane-valid. */
+/* Map seconds per lap; ships visibly spin with a dock that laps faster */
+const DOCK_LAP_MIN = 8, DOCK_LAP_FLOOR = 4;
+const lapOf = (id) => sysApi.getBodyMeta(id)?.orbital?.period ?? Infinity;
+
+/* Keyed by root id, except starAvoid, which is keyed by star id. Ships never dock at stars. */
 let dockTarget = new Map();
 let dockCount = new Map();
 let starAvoid = new Map();
@@ -551,27 +502,25 @@ function buildDockTargets() {
   xBoost = new Map();
   for (const id in bodies) {
     const b = bodies[id];
-    // X-Class bodies (blood-sport venues etc.) each boost their system's traffic 50%.
     if (b.class === 'X' || b.stats?.class === 'X') {
       const xr = rootOf(bodies, id);
       xBoost.set(xr, (xBoost.get(xr) || 0) + 1);
     }
     if (b.type === 'star') {
       const bm = sysApi.getBodyMeta(id);
-      /* mkRadius is the luminosity-class size the star actually renders at; without it
-         giants get a keep-out smaller than their own photosphere. */
+      /* mkRadius is the size the star renders at */
       if (bm) starAvoid.set(id, STAR_MARKER_R * bm.instanceScale * (bm.mkRadius || 1) * STAR_AVOID_K);
       continue;
     }
-    // Destroyed worlds are off-limits to every ship, no matter how scenic the devouring.
     if (b.tags?.includes('destroyed')) continue;
     const dockable = b.type === 'station' || ((b.type === 'planet' || b.type === 'moon') && b.parentId);
     if (!dockable) continue;
     const r = rootOf(bodies, id);
     dockCount.set(r, (dockCount.get(r) || 0) + 1);
     const cur = dockTarget.get(r);
-    // Stations beat planets/moons; within a kind, last-declared wins (outermost by data order).
-    if (!cur || b.type === 'station' || bodies[cur].type !== 'station') dockTarget.set(r, id);
+    // Stations win, then the slower lap up to the minimum, then the last declared
+    const slowEnough = Math.min(lapOf(id), DOCK_LAP_MIN) >= Math.min(lapOf(cur), DOCK_LAP_MIN);
+    if (!cur || b.type === 'station' || (bodies[cur].type !== 'station' && slowEnough)) dockTarget.set(r, id);
   }
 }
 
@@ -579,8 +528,7 @@ function xMultOf(rootId) {
   return Math.pow(1.5, xBoost.get(rootId) || 0);
 }
 
-/* Arc a ship over a star's limb: push it radially out to the avoidance sphere, scaled by a
-   window that releases at the route's ends (docks legitimately orbit inside the sphere) — mid-route the ship rides the sphere surface, which IS the top of the arc. */
+/* w must fade out at the route's ends, since docks can orbit inside the avoidance sphere */
 function arcOverStar(pos, base, starId, w) {
   const avoidR = starAvoid.get(starId);
   if (!avoidR || w <= 0) return;
@@ -598,14 +546,11 @@ function dockFor(id) {
   return dockTarget.get(rootOf(sysApi.getData().bodies, id)) || null;
 }
 
-/* Per-system traffic multiplier, editable in galaxy.json as stats.traffic on the root star
-   (1 = normal, 0.01 = ghost town). Logic rules (no stars, no destroyed) stay in code. */
 function trafficMultOf(rootId) {
   const t = sysApi.getData().bodies[rootId]?.stats?.traffic;
   return t == null ? 1 : t;
 }
-/* Lane endpoint resolution: a station always docks; multi-body systems dock at the best
-   planet/moon; lone-body systems get traders only; dockless systems get HIGH ANCHOR — ships hold at the star's avoidance-sphere limb instead of skipping the lane. */
+/* Dockless systems anchor at the star's limb; a lone planet or moon takes traders only */
 function laneDockValid(id) {
   const bodies = sysApi.getData().bodies;
   const root = rootOf(bodies, id);
@@ -615,7 +560,6 @@ function laneDockValid(id) {
   return { id: d, anchor: false };
 }
 
-/* World position of a high-anchor point: the star's limb nearest the far endpoint. */
 function anchorInto(out, starId, tx, tz) {
   const S = sysApi.getBodyWorldPos(starId);
   if (!S) return null;
@@ -628,16 +572,13 @@ function anchorInto(out, starId, tx, tz) {
   return out;
 }
 
-/* Per-endpoint dwell: normal draws lerp(min,max); a GnG endpoint gets ~50% zero dwell,
-   else 0.1× the range. Both draws are always consumed so GnG-ness never reshuffles the stream. */
+/* Takes both draws even when unused, so the rng stream never shifts */
 function dwellFor(isGng, magDraw, gngDraw) {
   const base = lerp(DWELL_MIN, DWELL_MAX, magDraw);
   if (!isGng) return base;
   return gngDraw < 0.5 ? 0 : base * 0.1;
 }
 
-/* Walk parentId chain to a body's depth-0 root (star or landmark). Shared by system
-   population, isolated-body search, and shuttle/trader system resolution. */
 function rootOf(bodies, id) {
   const meta = sysApi.getBodyMeta(id, bodies);
   if (meta) return meta.rootId;
@@ -646,8 +587,6 @@ function rootOf(bodies, id) {
   return cur;
 }
 
-/* Sum stats.population up to each depth-0 root; systems = root stars, normalized to [0,1].
-   The per-root map is stashed for shuttle density and the uninhabited-endpoint lane cut. */
 let sysPopByRoot = new Map();
 let sysMaxPop = 0;
 function buildSystemList() {
@@ -670,8 +609,6 @@ function buildSystemList() {
   return list;
 }
 
-/* Per-lane density: nearest-3 system mean pop × core-distance mult (2× close → 0.25× far),
-   evaluated at the lane midpoint; count = rate × avg lane occupancy (one-way travel + one dwell). */
 function buildLaneDensity(sysList, snapshot) {
   const hyperlanes = Object.values(sysApi.getData().hyperlanes);
   const avgSpeed = Math.max(1, (SPEED_MIN + SPEED_MAX) / 2);
@@ -694,8 +631,6 @@ function buildLaneDensity(sysList, snapshot) {
     const mult = lerp(1.25, 0.75, smoothstepCPU(0, MAX_CORE_DIST, dCore));
     const rootA = rootOf(sysApi.getData().bodies, hl.fromId);
     const rootB = rootOf(sysApi.getData().bodies, hl.toId);
-    /* People go where people are: uninhabited endpoints lose 80% of their visitors. Station
-       docks (GnG waypoints) are pass-through infrastructure and exempt; X-Class venues pull crowds no matter how remote. */
     const bods = sysApi.getData().bodies;
     const ghostA = bods[dockA.id].type !== 'station' && !sysPopByRoot.get(rootA) ? 0.2 : 1;
     const ghostB = bods[dockB.id].type !== 'station' && !sysPopByRoot.get(rootB) ? 0.2 : 1;
@@ -708,8 +643,6 @@ function buildLaneDensity(sysList, snapshot) {
   return lanes;
 }
 
-/* Precompute all lane traffic: per-ship init draws (deterministic; one seeded stream per lane,
-   ships pull sequentially), sheet/slot assignment (C-V→C-0 layering), static sprite/tint attributes. Positions are written live in update(). No-op cleanly when no regular sheet exists. */
 function buildTraffic() {
   const regular = instanceHandles.filter((h) => !h.sheet.isCustom);
   const customHandle = instanceHandles.find((h) => h.sheet.isCustom) || null;
@@ -771,11 +704,9 @@ function buildTraffic() {
     }
   });
 
-  // Draw largest class first (bottom), smallest last (top); stable within equal cidx.
+  // Slot order is draw order, so the smallest ships land on top
   pending.sort((a, b) => b.cidx - a.cidx);
 
-  /* Off-lane slots [0, OFFLANE_RESERVE) on the designated sheet are pre-claimed so lane
-     traffic never writes into shuttle/trader territory (see pickOffLaneHandle). */
   const perSheet = new Map();
   if (offLaneHandle) perSheet.set(offLaneHandle, offLaneHandle.reserved || 0);
   for (const p of pending) {
@@ -804,22 +735,18 @@ function buildTraffic() {
   trafficReady = trafficShips.length > 0;
 }
 
-/* First regular (non-custom) sheet takes the reserved off-lane block. Deterministic pick
-   (not random) keeps shuttle/trader sprite sourcing stable across loads. */
 function pickOffLaneHandle() {
   offLaneHandle = instanceHandles.find((h) => !h.sheet.isCustom) || null;
   if (offLaneHandle) offLaneHandle.reserved = OFFLANE_RESERVE;
 }
 
-/* Tiny string hash so a body id can seed an rng stream (Mulberry32 wants a numeric seed). */
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
 
-/* Write one off-lane slot's static sprite/tint (window, grey, aspect); flash (aTint.z) is
-   left at its zero default — neither shuttles nor traders jump-flash. Returns world scale. */
+/* Returns the ship's world scale */
 function packOffLaneSlot(slot, classPool, rng) {
   const meta = offLaneHandle.sheet.meta;
   const keys = classPool.filter((id) => meta.classes[id]);
@@ -837,12 +764,10 @@ function packOffLaneSlot(slot, classPool, rng) {
   return win[2] * offLaneHandle.sheet.size.w * SHIP_PIXEL_SCALE;
 }
 
-/* Non-star, non-destroyed bodies whose parentId chain roots at rootId. Stars are excluded
-   on purpose: ships dock at planets, moons, and stations, never suns or dead worlds. */
 function getSystemBodyIds(rootId) {
   const bodies = sysApi.getData().bodies;
   const members = sysApi.getSystemMembers(rootId);
-  // A truncated parent walk can nominate a root that still has parents.
+  // rootOf's walk stops at 16 parents, so its root may still have one
   if (members && rootOf(bodies, rootId) === rootId) {
     return members.filter(id => bodies[id].type !== 'star' && !bodies[id].tags?.includes('destroyed'));
   }
@@ -854,28 +779,25 @@ function getSystemBodyIds(rootId) {
   return ids;
 }
 
-/* Reseed the pool onto a newly-focused system: each shuttle gets a fixed home body; its destination
-   rotates through the system's other bodies once per full out-and-back cycle, computed purely from the world clock (no stored lap counter, no per-frame alloc). */
 function reseedShuttlePool(rootId) {
-  shuttleBodyIds = getSystemBodyIds(rootId);
+  const systemIds = getSystemBodyIds(rootId);
+  shuttleBodyIds = [DOCK_LAP_MIN, DOCK_LAP_FLOOR]
+    .map((lap) => systemIds.filter((id) => lapOf(id) >= lap))
+    .find((ids) => ids.length > 1) ?? systemIds;
   shuttlePool = [];
-  /* Zero every slot up front — a bailout below (too few bodies) must not leave the PREVIOUS
-     system's ships frozen on screen once this function stops driving their positions. */
+  /* Before the early returns, or the previous system's ships stay frozen on screen */
   if (offLaneHandle) {
     for (let i = 0; i < SHUTTLE_POOL_SIZE; i++) offLaneHandle.posArr[i * 4 + 3] = 0;
     offLaneHandle.dirtyPos();
   }
-  // Quiet systems (data-tuned stats.traffic) get no local shuttles — long-haul traders only.
   if (!offLaneHandle || shuttleBodyIds.length < 2 || trafficMultOf(rootId) < SHUTTLE_TRAFFIC_MIN) {
     shuttleActive = false;
     return;
   }
 
-  /* Same economics as the lanes, applied locally: population × core proximity × how many
-     occupied worlds there are to shuttle between. Core systems bustle, rim systems idle. */
   const bodies = sysApi.getData().bodies;
   let occupied = 0;
-  for (const id of shuttleBodyIds) if (bodies[id]?.stats?.population > 0) occupied++;
+  for (const id of systemIds) if (bodies[id]?.stats?.population > 0) occupied++;
   const popNorm = sysMaxPop > 0 ? (sysPopByRoot.get(rootId) || 0) / sysMaxPop : 0;
   const rp = bodies[rootId]?.position;
   const coreMult = lerp(1.25, 0.75, smoothstepCPU(0, MAX_CORE_DIST, rp ? Math.hypot(rp.x, rp.z) : MAX_CORE_DIST));
@@ -911,8 +833,6 @@ function hideShuttlePool() {
   offLaneHandle.dirtyPos();
 }
 
-/* LOD gate: reseed only when the camera-focused system changes (rare); the per-frame cost is just
-   SHUTTLE_POOL_SIZE motion updates. No focused system hides the pool; a system-swap snaps ships to the new pair instantly — acceptable at shuttle scale. */
 function updateShuttlePool(wt) {
   if (!offLaneHandle) return;
   const focusedId = sysApi.getFocusedSystemId ? sysApi.getFocusedSystemId() : null;
@@ -980,7 +900,7 @@ function updateShuttlePool(wt) {
   offLaneHandle.dirtyMotion();
 }
 
-/* d0/dir = the chord's closest approach to the origin and its outward bearing (see BOW_* above). */
+/* Bows away from the chord's closest approach to the black hole; the midpoint's bearing is unstable near the center */
 function traderControlPoint(A, B) {
   const dx = B.x - A.x, dz = B.z - A.z, len2 = dx * dx + dz * dz;
   let t0 = len2 > 1e-9 ? -(A.x * dx + A.z * dz) / len2 : 0;
@@ -996,8 +916,6 @@ function traderControlPoint(A, B) {
   return { x: mx + dirX * push, y: (A.y + B.y) / 2, z: mz + dirZ * push };
 }
 
-/* Sampled once at build time to size travel duration from actual route length (long-haul,
-   long dwell — reused verbatim from lane traffic's dwell-and-return period math). */
 function bezierArcLength(A, C, B) {
   const STEPS = 16;
   let len = 0, px = A.x, py = A.y, pz = A.z;
@@ -1012,8 +930,6 @@ function bezierArcLength(A, C, B) {
   return len;
 }
 
-/* Fixed count, deterministic seed: routes are picked once here, not re-rolled per load beyond
-   the seeded rng stream. Pairs are system-to-system with NO shared hyperlane (that's the point). */
 function buildTraders() {
   traderShips = [];
   if (!offLaneHandle || !sysApi) return;
@@ -1030,7 +946,6 @@ function buildTraders() {
     const a = rootOf(bodies, hl.fromId), b = rootOf(bodies, hl.toId);
     linked.add(a + '|' + b); linked.add(b + '|' + a);
   }
-  // Traders may visit lone-body systems but still never dock at a star: both ends need a dock.
   const candidates = [];
   for (let i = 0; i < roots.length; i++) {
     for (let j = i + 1; j < roots.length; j++) {
@@ -1071,8 +986,7 @@ function buildTraders() {
   tradersReady = traderShips.length > 0;
 }
 
-/* Same dwell-and-return period math as lane traffic, but position rides a quadratic bezier through
-   the bow control point. o.ctrl lives in CANONICAL (unrotated) space, so it is swirled every frame to stay aligned with the differentially-rotating endpoints. */
+/* o.ctrl is canonical (unrotated), so it is rotated every frame to follow the endpoints */
 function updateTraders(wt) {
   if (!tradersReady || !offLaneHandle) return;
   const pos = offLaneHandle.posArr;
@@ -1134,8 +1048,7 @@ function updateTraders(wt) {
   offLaneHandle.dirtyMotion();
 }
 
-/* Bake the detail layer (rust, windows, cold-engine tint) dimmed onto the monochrome hull so
-   wrecks read as battered without any additive glow pass. Layout is shared with the hull atlas, so a straight 0,0 draw stays aligned; the shader's alpha cutoff clips faint stray halos. */
+/* Both atlases share one layout, so the detail image draws straight over the hull */
 function compositeDerelictHull(hullImg, detailImg) {
   const canvas = document.createElement('canvas');
   canvas.width = hullImg.width; canvas.height = hullImg.height;
@@ -1151,8 +1064,6 @@ function compositeDerelictHull(hullImg, detailImg) {
   return tex;
 }
 
-/* Dedicated max-wear trios in derelicts/, same probe-until-404 discovery as the main folder.
-   Hull-only: the detail PNG is composited in, never instanced as a live engine layer. */
 async function loadDerelictSheets() {
   const sheets = [];
   for (let i = 0; i < MAX_SHEETS; i++) {
@@ -1172,8 +1083,6 @@ async function loadDerelictSheets() {
   return sheets;
 }
 
-/* Root stars ranked by nearest-neighbour distance; the most isolated get an orbiting
-   planet/moon as a derelict anchor, plus a canonical fallback point. */
 function findIsolatedBodies(rng, want) {
   const bodies = sysApi.getData().bodies;
   const roots = [];
@@ -1198,9 +1107,9 @@ function findIsolatedBodies(rng, want) {
       const b = bodies[id];
       if (!b.parentId) continue;
       if (b.tags?.includes('destroyed')) continue;
+      if (lapOf(id) < DOCK_LAP_FLOOR) continue;
       if (rootOf(bodies, id) === r.id && (b.type === 'planet' || b.type === 'moon')) kids.push(id);
     }
-    // No planet/moon kids: skip the system — a wreck hugging a bare star breaks the no-stars rule.
     if (kids.length === 0) continue;
     const parentId = kids[Math.min(kids.length - 1, (rng.next() * kids.length) | 0)];
     result.push({ parentId, fbx: r.x, fbz: r.z });
@@ -1208,8 +1117,7 @@ function findIsolatedBodies(rng, want) {
   return result;
 }
 
-/* Scatter the wrecks: majority parked in the belt (ride its exact rotation via canonicalToRotated),
-   the rest slow open-swirl drifters + a few orbiting isolated bodies. Own rng stream, own handles. */
+/* Unlike traffic, wrecks scatter differently on every load */
 function buildDerelicts() {
   if (derelictHandles.length === 0) return;
   const rng = createRng((Math.floor(Math.random() * 0xffffffff)) | 0);
@@ -1241,8 +1149,7 @@ function buildDerelicts() {
     derelictShips.push(motion);
   };
 
-  /* One canon-guaranteed hulk being slowly shredded in Blue Watcher's lunar swarm; the wider
-     orbit threads it through the moon shells. Counts against the drifter share, total stays 420. */
+  /* Canon: a wreck always orbits among Blue Watcher's moons */
   let guaranteed = 0;
   const bodies = sysApi ? sysApi.getData().bodies : null;
   if (bodies && bodies['osminok-iv']) {
@@ -1264,8 +1171,7 @@ function buildDerelicts() {
     const r = BELT_INNER + (BELT_OUTER - BELT_INNER) * Math.pow(rng.next(), 0.7);
     const th = rng.next() * TAU;
     const rd = smoothstepCPU(BELT_INNER, BELT_PEAK_LO, r) * (1 - smoothstepCPU(BELT_PEAK_HI, BELT_OUTER, r));
-    /* The rock layer is optically thick (~8 occluders per sightline), so wrecks co-planar with it
-       are invisible. Most float above/below the rubble as silhouettes; a quarter stay buried in-plane as close-range salvage finds. */
+    /* The rocks hide anything in their plane, so most wrecks float above or below it */
     const buried = rng.next() < 0.25;
     const y = buried
       ? rng.gauss() * (3 + 5 * rd)
@@ -1304,7 +1210,7 @@ function buildDerelicts() {
 export async function init(lightmapTexture, systemsApi) {
   sysApi = systemsApi;
   shipGroup = new THREE.Group();
-  shipGroup.renderOrder = 7;
+  shipGroup.renderOrder = 7; // above body detail (3–6) and the lines (6)
   systemsApi.markerScene.add(shipGroup);
   const found = [];
 
@@ -1338,13 +1244,11 @@ export async function init(lightmapTexture, systemsApi) {
   if (sysApi) buildDockTargets();
   if (sysApi) buildTraffic();
   if (sysApi) buildTraders();
-  /* buildTraffic() only claims the reserved block if it reaches its perSheet seeding step
-     (early-returns on empty sysList skip it entirely) — make sure it's covered regardless. */
+  /* buildTraffic() can return before it claims the reserved slots */
   if (offLaneHandle && offLaneHandle.hullGeo.instanceCount < OFFLANE_RESERVE) {
     offLaneHandle.setCount(OFFLANE_RESERVE);
   }
 
-  /* Empty derelicts/ folder → sample the main hull sheets, same dead-engine (hull-only) treatment. */
   let wreckSheets = derelictSheets;
   if (wreckSheets.length === 0) {
     wreckSheets = found
@@ -1358,13 +1262,9 @@ export async function init(lightmapTexture, systemsApi) {
   console.log(`Ships: ${total} atlas + ${derelictSheets.length} derelict sheet(s)${custom ? ' + custom' : ''} loaded (fallback: ${derelictSheets.length === 0}), ${trafficShips.length} vessel(s), ${derelictShips.length} derelict(s), ${traderShips.length} trader(s)`);
 }
 
-/* Position every active ship along its (live, moving) lane. Dock world positions are re-read each
-   frame, so orbiting endpoints track. Docked ships park at scale 0 (degenerate quad, no billboard cost). Zero allocation in the loop: scratch EASE + scalars. */
 export function update(elapsed, rotationTime) {
   if (instanceHandles.length === 0 && derelictHandles.length === 0) return;
   if (!shipsVisible) return;
-  /* All motion runs on the world clock (rotationTime): PAUSE freezes the fleet, T=0 resets it.
-     Phase offsets keep ships mid-flight at time zero, so the galaxy never loads empty. */
   const wt = rotationTime || 0;
   const dtw = Math.min(Math.max(wt - lastWt, 0), 0.1);
   lastWt = wt;
@@ -1389,8 +1289,7 @@ export function update(elapsed, rotationTime) {
     const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 1e-3) { pos[base + 3] = 0; o.hidden = true; continue; }
 
-    /* travel is FIXED at build time: recomputing it from live (orbiting) endpoints made the
-       whole cycle clock breathe every frame, which read as ship jitter. */
+    /* Fixed at build time: live orbiting endpoints change the period every frame, and ships jitter */
     const travel = o.travel;
     const period = 2 * travel + o.dwellA + o.dwellB;
     const startOff = o.dir < 0 ? travel + o.dwellB : 0;
@@ -1405,26 +1304,22 @@ export function update(elapsed, rotationTime) {
     easeJump(ul, JUMP_SHARPNESS);
     const u = headingAB ? EASE.s : 1 - EASE.s;
     const ux = dx / len, uy = dy / len, uz = dz / len;
-    // Lateral offset perpendicular in the galactic plane; side follows heading for two-way lanes.
     let px = -uz, pz = ux;
     let pl = Math.sqrt(px * px + pz * pz);
     if (pl < 1e-4) { px = 1; pz = 0; pl = 1; }
     px /= pl; pz /= pl;
-    // Taper to zero at both docks so ships arrive AT the port instead of vanishing beside it.
     const taper = smoothstepCPU(0, 0.12, ul) * (1 - smoothstepCPU(0.88, 1, ul));
     const off = ((headingAB ? 1 : -1) * LANE_HALF + o.offBase) * taper;
 
     pos[base] = A.x + ux * len * u + px * off;
     pos[base + 1] = A.y + uy * len * u;
     pos[base + 2] = A.z + uz * len * u + pz * off;
-    // Materialize/dematerialize at the docks instead of popping in and out.
     pos[base + 3] = o.scale * smoothstepCPU(0, 0.04, ul) * (1 - smoothstepCPU(0.96, 1, ul));
     const arcW = smoothstepCPU(0, 0.15, ul) * (1 - smoothstepCPU(0.85, 1, ul));
     arcOverStar(pos, base, o.starA, arcW);
     arcOverStar(pos, base, o.starB, arcW);
 
-    /* Orient by ACTUAL frame-to-frame motion (includes arcs, taper convergence, avoidance),
-       exponentially smoothed so docking maneuvers turn the nose instead of snapping it. */
+    /* The nose follows actual motion, since arcs and tapers leave the lane's direction */
     const mot = o.handle.motionArr;
     const mdx = pos[base] - o.lx, mdy = pos[base + 1] - o.ly, mdz = pos[base + 2] - o.lz;
     const md = Math.hypot(mdx, mdy, mdz);
@@ -1448,7 +1343,6 @@ export function update(elapsed, rotationTime) {
     o.lx = pos[base]; o.ly = pos[base + 1]; o.lz = pos[base + 2];
     o.hidden = false;
 
-    // Jump flash: tight gaussian bumps near leg entry/exit read as a warp blink, not a strobe.
     if (FLASH_INTENSITY > 0) {
       const d1 = (ul - 0.1) / 0.03, d2 = (ul - 0.9) / 0.03;
       const fl = Math.exp(-d1 * d1) + Math.exp(-d2 * d2);
@@ -1463,8 +1357,6 @@ export function update(elapsed, rotationTime) {
   }
 }
 
-/* Parked wrecks ride the belt's exact rotation (systems.angularSpeed == asteroids') plus a tiny
-   micro-wander; drifters add a slow canonical drift; orbiters track a live body, falling back to a swirled canonical point if the parent is missing (no NaN). Trivial per-frame cost at this count. */
 function updateDerelicts(wt) {
   for (let i = 0; i < derelictShips.length; i++) {
     const o = derelictShips[i];
@@ -1492,7 +1384,7 @@ function updateDerelicts(wt) {
     }
 
     pos[base] = wx; pos[base + 1] = wy; pos[base + 2] = wz; pos[base + 3] = o.scale;
-    // Wrap the spin angle: unbounded wt × spin loses float32 precision over long sessions.
+    // Wrapped, since a growing angle loses float32 precision
     o.handle.motionArr[base + 3] = (wt * o.sp + o.sph) % TAU;
   }
   for (let h = 0; h < derelictHandles.length; h++) {
@@ -1507,8 +1399,6 @@ export function setVisible(v) {
   for (const m of engineMeshes) m.visible = v;
 }
 
-/* External write surface: one handle per sheet. Write into the Float32 arrays, call the matching
-   dirty*() helper, then setCount(activeInstances). Regular sheets expose sheet.meta (+ computeWindow); custom sheets expose sheet.customWindows. */
 export function getInstanceArrays() {
   return instanceHandles;
 }

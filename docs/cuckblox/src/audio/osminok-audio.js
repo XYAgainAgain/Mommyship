@@ -1,5 +1,3 @@
-// Osminok Ocean soundscape: the dive page's storm, depth beds, plunge, and creature passbys under the game, lightly
-// bitcrushed to sit with the 8-bit effects. Beds stream through <audio> elements and only load as the dive nears them.
 import { depthFor, PLUNGE_DEPTH } from '../scenes/osminok.js';
 import { dbToGain, rampParam, setParam } from './context.js';
 import { MediaWatch } from './media-watch.js';
@@ -10,13 +8,13 @@ const BED_DB = -14;
 const DUCK_DB = -9;
 const CRUSH_BITS = 8;
 const CRUSH_WET = 0.45;
-// 4096 segments over -1..1 put every rounding edge of the 8-bit steps exactly on a curve point
+// 4096 segments over -1..1 put every 8-bit rounding edge on a curve point
 const CRUSH_POINTS = 4097;
 const DEPTH_RAMP = 2.5;
 const FADE = 0.4;
 export const OVER_FADE = 4;
 const LOOP_XFADE = 2;
-// The second loop element only starts loading this long before the seam, so a bed never downloads twice up front
+// The second loop element loads this many seconds before the seam, so a bed never downloads twice up front
 const LOOP_PREP = 20;
 const MAX_ONE_SHOTS = 16;
 const SHOT_RETRY_MS = 30000;
@@ -24,9 +22,8 @@ const SEAM_DEADLINE = 3;
 
 const ramp = (rise, top, fall, end) => (d) => (d < rise ? 0 : d < top ? (d - rise) / (top - rise) : end === undefined || d <= fall ? 1 : d < end ? 1 - (d - fall) / (end - fall) : 0);
 
-/** The dive page's beds and gain curves, in meters. A bed fetches once the dive passes `fetchFrom` and still needs it. */
+/** The dive page's beds and gain curves, in meters. */
 export const BEDS = [
-  // Above water it's all storm; after the plunge it fades out over 500 m as Near Surface rises
   { id: 'storm', file: 'surface/OsminokMegastorm.ogg', fetchFrom: 0, silentFrom: PLUNGE_DEPTH + 500, level: (d) => Math.max(0, Math.min(1, 1 - (d - PLUNGE_DEPTH) / 500)) },
   { id: 'near', file: 'below/1-NearSurface.ogg', fetchFrom: 0, silentFrom: 1200, level: ramp(PLUNGE_DEPTH, PLUNGE_DEPTH + 300, 800, 1200) },
   { id: 'lurking', file: 'below/2-ThingsLurking.ogg', fetchFrom: 200, silentFrom: 4500, level: ramp(800, 1200, 3000, 4500) },
@@ -37,10 +34,10 @@ export const BEDS = [
 export const bedLevels = (depth) => BEDS.map((b) => b.level(depth));
 export const shouldFetch = (bed, depth) => depth >= bed.fetchFrom && depth < bed.silentFrom;
 
-/** Open above water, then muffled from the plunge: 400 Hz, tapering to 200 Hz 500 m further down. */
+/** Hz. */
 export const stormCutoff = (depth) => (depth < PLUNGE_DEPTH ? 20000 : 400 - 200 * Math.min(1, (depth - PLUNGE_DEPTH) / 500));
 
-// The dive page's pools stop at 11 km; deeper dives keep hearing the deepest ones
+// The dive page's pools, in meters; past 11 km the deepest ones play on
 export const PASSBY_POOLS = [
   { id: 'A', count: 18, min: 200, max: 4000 },
   { id: 'B', count: 14, min: 3000, max: 7000 },
@@ -50,7 +47,6 @@ export const PASSBY_POOLS = [
 ];
 const POOL_FLOOR = 11000;
 
-/** Pools a passby can come from at this depth, weighted toward the middle of each pool's range. */
 export function passbyWeights(depth) {
   const d = Math.min(depth, POOL_FLOOR);
   if (depth < 200) return [];
@@ -61,7 +57,6 @@ export function passbyWeights(depth) {
   });
 }
 
-/** An element's play() as a promise, whether the browser returns one, nothing, or throws. */
 function playing(el) {
   try {
     return Promise.resolve(el.play());
@@ -76,7 +71,7 @@ async function fetchFile(url, signal) {
   return response.arrayBuffer();
 }
 
-/** Tone's BitCrusher rounding as a WaveShaper curve: steps of 0.5^(bits - 1), halves rounded up. */
+/** Tone's BitCrusher rounding, halves up. */
 function crushCurve(bits) {
   const step = 0.5 ** (bits - 1);
   const curve = new Float32Array(CRUSH_POINTS);
@@ -84,7 +79,6 @@ function crushCurve(bits) {
   return curve;
 }
 
-// Releases an element for good: no sound, no download, no node left in the graph
 function dropVoice(v) {
   v.el.pause();
   v.el.removeAttribute?.('src');
@@ -94,7 +88,6 @@ function dropVoice(v) {
 }
 
 export class OsminokSoundscape {
-  /** @param {{ baseUrl: string, enabled?: boolean, makeAudio?: () => HTMLAudioElement, random?: () => number, fetchBytes?: (url: string, signal?: AbortSignal) => Promise<ArrayBuffer> }} opts */
   constructor({ baseUrl, enabled = true, makeAudio = () => new Audio(), random = Math.random, fetchBytes = fetchFile }) {
     this.baseUrl = baseUrl;
     this.enabled = enabled;
@@ -116,9 +109,8 @@ export class OsminokSoundscape {
     this.shots = new Map();
   }
 
-  /** Hands over the audio context the sound effects already unlocked; without one the dive stays silent. */
   setContext(context) {
-    // Built nodes belong to their context for life, so a later handover can't strand them
+    // Built nodes can't move to another context
     if (!this.graph) this.context = context ?? null;
     this.#apply(FADE);
   }
@@ -128,7 +120,6 @@ export class OsminokSoundscape {
     this.#apply(FADE);
   }
 
-  /** Sits lower while the music plays. */
   setDucked(on) {
     if (on === this.ducked) return;
     this.ducked = on;
@@ -149,7 +140,6 @@ export class OsminokSoundscape {
     this.#apply(DEPTH_RAMP);
   }
 
-  /** Starts or carries on. */
   play() {
     if (this.want === 'over') this.#halt();
     if (this.want !== 'playing') {
@@ -167,7 +157,7 @@ export class OsminokSoundscape {
     this.#apply(FADE);
   }
 
-  /** Retries any bed the browser refused to start, for the first user gesture to call. */
+  /** For the first user gesture: retries any bed the browser refused to start. */
   wake() {
     if (this.want !== 'playing' || !this.enabled || !this.graph) return;
     const levels = bedLevels(this.depth);
@@ -177,12 +167,10 @@ export class OsminokSoundscape {
     });
   }
 
-  /** Silences everything and rewinds. */
   stop() {
     this.#halt();
   }
 
-  /** The pressure wins: a slow fade, then a stop. */
   gameOver() {
     if (this.want !== 'playing' && this.want !== 'paused') return;
     this.want = 'over';
@@ -190,7 +178,7 @@ export class OsminokSoundscape {
     if (this.graph) rampParam(this.context, this.graph.master.gain, 0, OVER_FADE);
   }
 
-  /** Call every frame: loop seams, passby timing, and the game-over fade run off it. */
+  /** Call every frame. */
   update(dt) {
     if (this.want === 'stopped' || !this.graph) return;
     if (this.want === 'over') {
@@ -225,7 +213,7 @@ export class OsminokSoundscape {
         v.el.currentTime = 0;
         setParam(this.context, v.gain.gain, i === 0 ? 1 : 0);
       });
-      // A bed that failed gets one fresh try per dive, on new elements
+      // A failed bed gets a fresh try per dive
       if (bed.dead) {
         for (const v of bed.voices) {
           v?.source.disconnect();
@@ -240,7 +228,6 @@ export class OsminokSoundscape {
     }
   }
 
-  // A failed build (an old browser, a closed context) leaves the dive silent rather than taking the game down with it
   #build() {
     if (this.graph || this.broken || !this.context) return this.graph;
     const ctx = this.context;
@@ -268,8 +255,7 @@ export class OsminokSoundscape {
     return this.graph;
   }
 
-  // Tone's BitCrusher crossfades dry and wet at equal power, so 45% wet weighs cos and sin of 0.45 * pi/2.
-  // Without a WaveShaper the dry gain alone passes everything through at full level.
+  // Crossfades dry and wet at equal power, as Tone's BitCrusher does
   #crusher() {
     const ctx = this.context;
     const dry = ctx.createGain();
@@ -291,7 +277,7 @@ export class OsminokSoundscape {
     }
   }
 
-  // Each element gets one source node for life: a second createMediaElementSource on it would throw
+  // A second createMediaElementSource on an element throws, so each gets one source node for life
   #voice(bed, i) {
     if (bed.voices[i] || bed.dead) return bed.voices[i];
     try {
@@ -299,7 +285,7 @@ export class OsminokSoundscape {
       const el = this.makeAudio();
       el.preload = 'auto';
       el.loop = true;
-      // A failed seam spare just leaves the active element's own loop in charge; only the playing one kills the bed
+      // Only the active element kills the bed, since el.loop covers for a failed spare
       el.addEventListener?.('error', () => { if (bed.voices[bed.active]?.el === el) bed.dead = true; });
       el.src = this.baseUrl + bed.spec.file;
       const gain = ctx.createGain();
@@ -345,7 +331,7 @@ export class OsminokSoundscape {
     for (const bed of this.graph.beds) if (bed.playing) this.#pauseBed(bed);
   }
 
-  // Pausing mid-seam settles the swap first, so a resume plays one element, not two
+  // Settles a seam first, so a resume plays one element, not two
   #pauseBed(bed) {
     if (bed.xfade > 0) this.#finishSeam(bed);
     for (const v of bed.voices) v?.el.pause();
@@ -353,15 +339,13 @@ export class OsminokSoundscape {
     this.#forgetStarts(bed);
   }
 
-  // A refused start (autoplay policy, a load hiccup) unmarks the bed so the next sync or gesture tries again; a refusal
-  // that settles after a newer start or a pause leaves that one alone
+  // A refusal that settles after a newer start or a pause must not unmark the bed
   #startBed(bed, voice) {
     bed.playing = true;
     const attempt = ++bed.attempt;
     playing(voice.el).catch(() => { if (bed.attempt === attempt) bed.playing = false; });
   }
 
-  // Any start still settling belongs to a bed that has since paused or rewound
   #forgetStarts(bed) {
     bed.attempt++;
     bed.priming = false;
@@ -369,8 +353,6 @@ export class OsminokSoundscape {
     bed.watch.reset();
   }
 
-  // Any bed that should be heard but has stopped moving (an error, a stalled download, a start the browser never
-  // answered) is started again, then rebuilt on fresh elements, so a run never stays silent
   #watchBeds(dt) {
     if (this.context.state !== 'running') return;
     const levels = bedLevels(this.depth);
@@ -386,7 +368,7 @@ export class OsminokSoundscape {
     });
   }
 
-  // The watch's tries survive the rebuild, so a file that keeps failing is retried less and less often
+  // Leaves bed.watch alone, so a file that keeps failing is retried less and less often
   #rebuildBed(bed) {
     for (const v of bed.voices) if (v) dropVoice(v);
     bed.voices = [null, null];
@@ -407,7 +389,7 @@ export class OsminokSoundscape {
     if (bed.priming) {
       bed.primeLeft -= dt;
       if (bed.primeLeft > 0) return;
-      // A spare whose start never answers gives up this seam and is dropped, so the next lap tries a fresh one
+      // The spare's play() never answered, so the next lap tries a fresh one
       const other = 1 - bed.active;
       if (bed.voices[other]) dropVoice(bed.voices[other]);
       bed.voices[other] = null;
@@ -428,12 +410,11 @@ export class OsminokSoundscape {
     const other = 1 - bed.active;
     if (left < LOOP_PREP) this.#voice(bed, other);
     const next = bed.voices[other];
-    // Not buffered in time, or refused this lap: the active element's own loop carries the seam instead
     if (left > LOOP_XFADE || bed.priming || bed.seamRefused || !next || next.el.readyState < 3) return;
     this.#beginSeam(bed, voice, next);
   }
 
-  // The crossfade waits for the spare to really start, so a refused one never fades the bed into silence
+  // Waits for the spare to start, so a refusal never fades the bed into silence
   #beginSeam(bed, voice, next) {
     next.el.currentTime = 0;
     bed.priming = true;
@@ -463,10 +444,9 @@ export class OsminokSoundscape {
     setParam(this.context, bed.voices[bed.active].gain.gain, 1);
   }
 
-  /** A cached one-shot, fetched and decoded once; `play` sounds it once ready, if the dive is still going. */
+  /** Fetches and decodes once; `play` ({ rate, gain, pan }) sounds it when ready, and leaving it out preloads. */
   #shot(file, play) {
     let shot = this.shots.get(file);
-    // A file that failed or never arrived (a dropped connection, a stalled server) is fetched again once it has rested
     if (shot && !shot.loaded && performance.now() - (shot.failed ? shot.failedAt : shot.startedAt) >= SHOT_RETRY_MS) {
       shot.abort?.abort();
       this.shots.delete(file);
@@ -478,7 +458,7 @@ export class OsminokSoundscape {
       this.shots.set(file, shot);
       this.#trimShots();
       const ctx = this.context;
-      // The executor runs now, so the fetch starts at once and a synchronous throw still lands as a failure
+      // The executor turns a synchronous throw into a rejection
       new Promise((resolve) => resolve(this.fetchBytes(this.baseUrl + file, abort?.signal)))
         .then((bytes) => ctx.decodeAudioData(bytes))
         .then((buffer) => {
@@ -501,7 +481,7 @@ export class OsminokSoundscape {
     return shot;
   }
 
-  // A suspended context would bank one-shots and play them all at once on resume, so they're skipped instead
+  // A suspended context banks one-shots and plays them all at once on resume, so it gets none
   #fire(shot, { rate, gain, pan }) {
     if (this.want !== 'playing' || !this.enabled || !this.graph || this.context.state !== 'running') return;
     const ctx = this.context;
@@ -532,7 +512,6 @@ export class OsminokSoundscape {
     }
   }
 
-  // Decoded one-shots are kept to a handful so a long dive never holds every passby in memory
   #trimShots() {
     for (const [file, shot] of this.shots) {
       if (this.shots.size <= MAX_ONE_SHOTS) return;
@@ -547,7 +526,6 @@ export class OsminokSoundscape {
     return i;
   }
 
-  // The next plunge and a couple of files from each pool coming into range load ahead of time
   #warmShots() {
     if (this.nextPlunge < 0) this.nextPlunge = this.#pick(4, this.lastPlunge);
     if (this.depth < PLUNGE_DEPTH) this.#shot(`surface/Plunge${this.nextPlunge}.ogg`);
@@ -578,7 +556,6 @@ export class OsminokSoundscape {
       if (roll <= 0) { pool = e.pool; break; }
     }
     const loaded = [...this.shots.entries()].filter(([f, s]) => s.loaded && f.startsWith(`passby/Passby${pool.id}`));
-    // Play something already decoded when there is one, and fetch a new file for variety until a few are cached
     const file = loaded.length ? loaded[Math.floor(this.random() * loaded.length)][0] : `passby/Passby${pool.id}${this.#pick(pool.count)}.ogg`;
     if (loaded.length < 3) this.#shot(`passby/Passby${pool.id}${this.#pick(pool.count)}.ogg`);
     const cents = (this.random() - 0.5) * 600;

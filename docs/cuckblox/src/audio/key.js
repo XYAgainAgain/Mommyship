@@ -1,22 +1,20 @@
-// CUCKBLOX key finding: reads a Sine Sculptor song's pitched notes into a key timeline so the sound effects can play
-// in whatever key the music is in. Pure and synchronous; a whole bundle takes a few milliseconds.
+// Reads a Sine Sculptor song's notes into a key timeline, so the sound effects can match the music
 
-/** Sine Sculptor stores every song in 960 ticks per beat; a bundle's sourcePpq only remembers the imported MIDI's. */
+/** Every song's ticks per beat; a bundle's sourcePpq is only the imported MIDI's. */
 export const SONG_PPQ = 960;
 
 // Krumhansl-Kessler probe-tone profiles, tonic first
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
-// Load-time analysis budget: bars in the song, and bar crossings summed over every note
+// Work is bar crossings summed over every note
 const MAX_BARS = 20000;
 const MAX_WORK = 2_000_000;
 const MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 const NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const UNPITCHED_ROLES = new Set(['kit', 'perc']);
 
-// Each bar is judged on the bars around it, then a key change costs this much correlation, so a passing chord
-// (worth well under one bar of evidence) never flips the key and a real modulation of a few bars does
 const WINDOW_BEFORE = 1;
 const WINDOW_AFTER = 2;
+// In correlation: a passing chord falls short of it, and a modulation of a few bars clears it
 const SWITCH_COST = 1;
 const OPENING_BARS = 4;
 
@@ -24,14 +22,13 @@ export const keyName = (key) => (key ? `${NAMES[key.root]} ${key.mode}` : 'none'
 
 const ticksPerBar = (ts) => Math.max(1, Math.round(((ts?.beats || 4) * SONG_PPQ * 4) / (ts?.unit || 4)));
 
-// Sine Sculptor's limits on a song's meter changes
+// Mirrors Sine Sculptor's limits
 const MAX_METER_CHANGES = 256;
 const MAX_TICK = SONG_PPQ * 4 * 10_000;
 const BEAT_UNITS = [2, 4, 8, 16];
 const validMeter = (ts) => Number.isInteger(ts?.beats) && ts.beats >= 1 && ts.beats <= 32 && BEAT_UNITS.includes(ts.unit);
 
-/** The song's meters as stretches [{ tick, barTicks, bar, endTick }], bar counted from 0, read and counted the way
- *  Sine Sculptor's player does, so the loop length here always matches the one it plays. */
+/** Counts bars from 0 the way Sine Sculptor's player does, so the loop length matches the one it plays. */
 function meterMap(song) {
   const raw = Array.isArray(song?.meterChanges) ? song.meterChanges.slice(0, MAX_METER_CHANGES * 4) : [];
   const sorted = raw
@@ -74,7 +71,7 @@ function barLineAtOrAfter(map, tick) {
   return Math.min(s.tick + Math.ceil((t - s.tick) / s.barTicks) * s.barTicks, s.endTick);
 }
 
-/** Pearson correlation of a 12-bin histogram against a profile rotated to `root`; 0 for an empty histogram. */
+/** Pearson correlation; 0 for an empty histogram. */
 function correlate(hist, profile, root) {
   let sx = 0;
   let sy = 0;
@@ -97,7 +94,7 @@ function correlate(hist, profile, root) {
   return dx > 0 && dy > 0 ? num / Math.sqrt(dx * dy) : 0;
 }
 
-/** Scores for all 24 keys, majors first (index = root, then 12 + root for minors). */
+/** A key index is the root for majors, 12 + root for minors. */
 function scores(hist) {
   const out = new Float64Array(24);
   for (let r = 0; r < 12; r++) {
@@ -109,7 +106,7 @@ function scores(hist) {
 
 const keyOf = (index) => ({ root: index % 12, mode: index < 12 ? 'major' : 'minor' });
 
-/** Every pitched note as [startTick, endTick, pitchClass], skipping kits, percussion, mutes, and pattern clips. */
+/** [startTick, endTick, pitchClass] per note. */
 function pitchedNotes(bundle) {
   const song = bundle?.song ?? bundle;
   const kits = new Set((bundle?.instruments ?? []).filter((i) => i?.kit).map((i) => i.id));
@@ -117,7 +114,7 @@ function pitchedNotes(bundle) {
   for (const track of song?.tracks ?? []) {
     if (!track || track.mute || UNPITCHED_ROLES.has(track.role) || kits.has(track.instrumentId)) continue;
     for (const clip of track.clips ?? []) {
-      // Pattern clips hold no notes of their own; Sine Sculptor's step patterns are drum lanes
+      // Sine Sculptor's step patterns are drum lanes
       if (!clip || clip.patternId !== undefined) continue;
       const start = Number(clip.startTick) || 0;
       const length = Number(clip.lengthTicks) || Infinity;
@@ -133,14 +130,12 @@ function pitchedNotes(bundle) {
   return out;
 }
 
-/** One bar's correlation with one key, by key index. */
 function barScore(bins, bar, k) {
   const profile = k < 12 ? MAJOR_PROFILE : MINOR_PROFILE;
   return correlate(bins.subarray(bar * 12, bar * 12 + 12), profile, k % 12);
 }
 
-// The window looks ahead, so it hears a modulation coming a bar or two early; each change slides to the bar line
-// that best splits the nearby bars between the old key and the new one, judged a bar at a time
+// The window looks ahead, so it hears a change a bar or two early; this slides each one to its best bar line
 function refineChanges(path, bins) {
   const bars = path.length;
   for (let b = 1; b < bars; b++) {
@@ -166,7 +161,7 @@ function refineChanges(path, bins) {
   }
 }
 
-/** Where the player's whole-song loop wraps: the last clip's end over every track, kits included, rounded up to a bar. */
+/** Mirrors the player's loop point: the last clip's end, kits included, rounded up to a bar. */
 function loopTicks(song, meter, notesEnd) {
   let end = notesEnd;
   for (const track of song?.tracks ?? []) {
@@ -178,7 +173,7 @@ function loopTicks(song, meter, notesEnd) {
   return barLineAtOrAfter(meter, end) || barStart(meter, 1);
 }
 
-/** A song's transpose rule as { dial, points }, with the dial's name the player answers getDial() to. */
+/** `dial` is the name getDial() takes. */
 function transposeRule(bundle) {
   const rule = bundle?.song?.rules?.transpose;
   if (!rule?.points?.length) return null;
@@ -186,7 +181,7 @@ function transposeRule(bundle) {
   return entry ? { dial: entry[0], points: rule.points } : null;
 }
 
-/** Semitones a transpose rule gives at a dial value: Sine Sculptor's straight-line curve, whole steps, ±24 at most. */
+/** Semitones; mirrors Sine Sculptor's curve. */
 export function transposeAt(rule, value) {
   const pts = rule?.points;
   if (!pts?.length || !Number.isFinite(value)) return 0;
@@ -204,11 +199,7 @@ export function transposeAt(rule, value) {
   return Number.isFinite(y) ? Math.max(-24, Math.min(24, Math.round(y))) : 0;
 }
 
-/**
- * The song's keys over its ticks: { segments: [{ fromTick, root, mode }], lengthTicks, key, transpose } where root is
- * a pitch class (0 = C), key is the one heard longest, and transpose is the song's dial-driven transpose rule if any.
- * Segments start on bar lines; a song with no pitched notes gets none.
- */
+/** `segments` are [{ fromTick, root, mode }] with root 0 = C, empty without pitched notes; `key` is the one heard longest. */
 export function analyzeSong(bundle) {
   const song = bundle?.song ?? bundle;
   const meter = meterMap(song);
@@ -219,7 +210,7 @@ export function analyzeSong(bundle) {
   const lengthTicks = loopTicks(song, meter, notesEnd);
   const barsBefore = (tick) => barIndex(meter, barLineAtOrAfter(meter, tick));
   const bars = barsBefore(notesEnd);
-  // This runs synchronously at load, so a pathological bundle gets no key following rather than a frozen tab
+  // Runs synchronously at load, so a pathological bundle gets no key rather than a frozen tab
   let work = 0;
   for (const [s, e] of notes) work += barsBefore(e) - barIndex(meter, s);
   if (bars > MAX_BARS || work > MAX_WORK) return { segments: [], lengthTicks, key: null, transpose: null };
@@ -227,7 +218,6 @@ export function analyzeSong(bundle) {
   const bins = new Float64Array(bars * 12);
   const opening = new Float64Array(12);
   for (const [s, e, pc] of notes) {
-    // A note held across bar lines counts in each bar for as long as it sounds there
     for (let b = barIndex(meter, s); b < bars && starts[b] < e; b++) {
       const overlap = (Math.min(e, starts[b + 1]) - Math.max(s, starts[b])) / SONG_PPQ;
       bins[b * 12 + pc] += overlap;
@@ -238,7 +228,7 @@ export function analyzeSong(bundle) {
   let openingIndex = 0;
   for (let k = 1; k < 24; k++) if (openingScores[k] > openingScores[openingIndex]) openingIndex = k;
 
-  // Viterbi over 24 keys: each bar earns its window's correlation, each change pays SWITCH_COST
+  // Viterbi over the 24 keys
   const window = new Float64Array(12);
   let best = new Float64Array(24);
   const from = new Int8Array(bars * 24);
@@ -252,7 +242,7 @@ export function analyzeSong(bundle) {
     let leader = 0;
     for (let k = 1; k < 24; k++) if (best[k] > best[leader]) leader = k;
     for (let k = 0; k < 24; k++) {
-      // The first bar leans on the opening phrase's key, so a lone pickup note doesn't start somewhere odd
+      // The first bar leans on the opening phrase, so a lone pickup note doesn't set the key
       const stay = b === 0 ? (k === openingIndex ? SWITCH_COST / 2 : 0) : best[k];
       const jump = b === 0 ? -Infinity : best[leader] - SWITCH_COST;
       const fromSelf = stay >= jump;
@@ -276,7 +266,6 @@ export function analyzeSong(bundle) {
     if (b > 0 && path[b] === path[b - 1]) continue;
     segments.push({ fromTick: starts[b], ...keyOf(path[b]) });
   }
-  // Ties go to the key heard first
   let longest = path[0];
   for (const { root, mode } of segments) {
     const i = (mode === 'minor' ? 12 : 0) + root;
@@ -285,7 +274,6 @@ export function analyzeSong(bundle) {
   return { segments, lengthTicks, key: keyOf(longest), transpose: transposeRule(bundle) };
 }
 
-/** The key sounding at a song tick (wrapped into the song's loop), or null for a timeline with no keys. */
 export function keyAt(timeline, tick) {
   const segs = timeline?.segments;
   if (!segs?.length || !Number.isFinite(tick)) return null;
@@ -303,14 +291,10 @@ export function keyAt(timeline, tick) {
   return { root, mode };
 }
 
-/** A key's place on the circle of fifths, 0–11 clockwise from C; a minor key sits with its relative major. */
+/** 0–11 clockwise from C; a minor key sits with its relative major. */
 export const fifthsPosition = ({ root, mode }) => (((mode === 'minor' ? root + 3 : root) * 7) % 12);
 
-/**
- * Shuffle order for `items` ([{ id, key }]): one fixed lap clockwise around the circle of fifths (keyless songs after
- * B, ties in list order), turned to begin at `startId`. Fixing the lap first means stepping from any song always
- * reaches every other one, even when keys tie or are unknown.
- */
+/** One fixed lap turned to begin at `startId`, so stepping from any song reaches every other, even when keys tie. */
 export function circleOrder(items, startId) {
   const lap = items
     .map((item, index) => ({ item, index, d: item.key ? fifthsPosition(item.key) : 12 }))

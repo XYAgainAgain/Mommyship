@@ -13,7 +13,7 @@ import { rootShade } from './roots.js';
 import { skyAt, flashAt, knee } from './storm.js';
 import { surgePull, surgeJS } from './sway.js';
 
-// m above the drawn ceiling for a root's top ring, so its open edge hides inside the ice
+// m above the drawn ceiling, so a root's open top edge hides inside the ice
 const ROOT_EMBED = 0.35;
 const clampJS = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smoothstepJS = (a, b, x) => {
@@ -23,7 +23,6 @@ const smoothstepJS = (a, b, x) => {
 // Mirrors `grow` in createBrinicleMaterial
 const rootGrowJS = (tubeProgress) => smoothstepJS(0.0, 0.45, tubeProgress);
 
-/* Seeded centerline wander and lean parameters shared by GPU positionNode and CPU tip/foot tracking */
 function makeMeanderParams(seed, scale = 1.0) {
   const rng = mulberry32((seed ^ 0x5C1B0B1E) >>> 0);
   const sgnX = rng() < 0.5 ? -1 : 1;
@@ -47,8 +46,7 @@ function makeMeanderParams(seed, scale = 1.0) {
   };
 }
 
-/* Per-brinicle offsets around the global knobs, each the share a knob moves at variation 1. A separate
-   RNG stream, so the jitter moves no placement drawn from the others. */
+/* Share each knob moves at variation 1; a separate RNG stream, so jitter shifts no other placement */
 function makeJitter(seed) {
   const rng = mulberry32((seed ^ 0x7A12D0E5) >>> 0);
   const j = (amp) => (rng() * 2 - 1) * amp;
@@ -56,7 +54,6 @@ function makeJitter(seed) {
 }
 const NO_JITTER = { meander: 0, twist: 0, fringe: 0, riverW: 0, riverL: 0, inner: 0, sheet: 0 };
 
-/* A knob's effective value for one brinicle; the TSL twin is jitterK */
 const jitterJS = (knob, variation, j) => knob * Math.max(0, 1 + variation * j);
 const jitterK = (uniforms, j) => max(uniforms.variation.mul(j).add(1), 0);
 
@@ -70,7 +67,7 @@ function meanderOffsetJS(t, mp, meanderAmount) {
   };
 }
 
-/* Per-brinicle numbers as uniforms, so every tube compiles to one shared shader */
+/* Uniforms, so every tube compiles to one shared shader */
 function mpNodes(mp) {
   const a = uniform(new THREE.Vector4(mp.leanX, mp.leanZ, mp.ampX1, mp.ampX2));
   const b = uniform(new THREE.Vector4(mp.ampZ1, mp.ampZ2, mp.freq1, mp.freq2));
@@ -93,8 +90,6 @@ function meanderOffsetTSL(tNode, mp, uMeanderAmount) {
   return { ox, oz };
 }
 
-/* Feeder ridges where a brinicle grows out of the sheet. An arm whose tip would land well inside a lead's
-   opening turns away from it, and shortens only when no nearby heading is clear. */
 function makeRootSpec({ x, z, seed, shaftRadius, reachScale, rings, segs, ceilingAt, leads }) {
   const rng = mulberry32((seed ^ 0x2007ED15) >>> 0);
   const count = 2 + Math.floor(rng() * 3);
@@ -102,11 +97,11 @@ function makeRootSpec({ x, z, seed, shaftRadius, reachScale, rings, segs, ceilin
   const segAngle = TAU / segs;
   const joinR = shaftRadius * 1.6;
   const leadDist = (px, pz) => Math.min(...leads.map((l) => Math.hypot((px - l.x) * 0.65, (pz - l.z) * 1.1) / l.radius));
-  // In lead radii; an opening is mostly clear water inside about 0.8
+  // Lead radii; an opening is mostly clear water inside about 0.8
   const floorDist = Math.min(0.8, leadDist(x, z) * 0.9);
   const lobes = [];
   for (let k = 0; k < count; k++) {
-    // On a vertex column, and at least two columns wide, so no ridge aliases into a flat strip
+    // On a vertex column and at least two wide, so no ridge aliases into a flat strip
     const want = Math.round((base + (k + (rng() - 0.5) * 0.55) * (TAU / count)) / segAngle) * segAngle;
     const full = (2.4 + rng() * 2.6) * reachScale;
     const tipAt = (a, r) => leadDist(x + Math.cos(a) * (joinR + r), z + Math.sin(a) * (joinR + r));
@@ -132,13 +127,10 @@ function makeRootSpec({ x, z, seed, shaftRadius, reachScale, rings, segs, ceilin
     cx: x,
     cz: z,
     ceilingAt,
-    // Halo radius; the arms fade out inside it
     radius: joinR + Math.max(...lobes.map((l) => l.reach)) + 1.0,
   };
 }
 
-/* Meander and twist live in positionNode. With `root`, the top rings flare and split into
-   feeder ridges whose heights come from the drawn ceiling per vertex (aRoot), so tube and sheet join. */
 function buildBrinicleGeometry({ seed, length, shaftRadius, rings, segs, broken = false, root = null }) {
   const rng = mulberry32((seed ^ 0xB8141C1E) >>> 0);
   const rootRings = root ? root.rings : 0;
@@ -245,7 +237,7 @@ function buildBrinicleGeometry({ seed, length, shaftRadius, rings, segs, broken 
   return geo;
 }
 
-/* With hasRoot, root rings hang from the drawn ceiling (uMeshY and uInvScaleY undo the mesh transform) and fade into rootShade */
+/* uMeshY and uInvScaleY undo the mesh transform, so root rings hang from the drawn ceiling */
 function createBrinicleMaterial({
   baked, uniforms, mp, jitter = NO_JITTER, uTubeProgress, uLength, uCanGround, uKeepBottom, uAgeFade, uFade = uniform(1),
   doubleSided = false, applyDeform = true, lightBuffer = null, lightGain = 0.35, hasRoot = false, uMeshY = null,
@@ -286,24 +278,21 @@ function createBrinicleMaterial({
   let tBend = tEff;
   let rootHang = null;
   let reveal = null;
-  // Rises once the tip has cleared the root, so nothing bright shows on the ice before the shaft does
   const cleared = hasRoot ? smoothstep(uRoot.y.mul(0.8), uRoot.y.mul(1.4), tipT) : float(1);
   if (hasRoot) {
     const aRoot = attribute('aRoot', 'vec4');
-    // Roots spread over the first part of the descent, so older tubes show theirs at their age
+    // Mirrored by rootGrowJS
     const grow = smoothstep(0.0, 0.45, tipT);
-    // Emerges from the ice as growth starts, so the first frame shows no full-width plug
     const emerge = smoothstep(0.0, 0.04, tipT);
     const hangScale = grow.mul(0.5).add(0.5).mul(emerge);
-    // Arms fade in outward from the trunk; xz never moves, so every vertex keeps its sampled ceiling height
+    // Root arms fade in; their xz never moves, so every vertex keeps its sampled ceiling height
     const front = mix(0.1, 1.2, grow);
     reveal = mix(1.0, smoothstep(front.sub(0.2), front, aRoot.z).oneMinus(), rootW);
     rootHang = aRoot.y.mul(hangScale);
     const yRoot = aRoot.x.mul(uniforms.keelScale).sub(rootHang).sub(uMeshY).mul(uInvScaleY);
     rad = mix(radScale, 1.0, rootW);
-    // Never below the tip, or early root rings fold under a shaft that isn't there yet
+    // Never below the tip, or early root rings fold under it
     yOut = max(mix(yPos, yRoot, rootW), yFloor);
-    // Root rings stay where their ceiling heights were sampled
     tBend = tEff.mul(rootW.oneMinus());
   }
 
@@ -338,7 +327,7 @@ function createBrinicleMaterial({
   }
   const facing = abs(dot(N, V));
 
-  // Whole repeats around the tube (u wraps 0 → 1), or the twist spirals a seam across it
+  // Whole repeats around the tube, or the twist spirals a seam across it
   const twistU = localUV.x.mul(2).add(localUV.y.mul(twistK).mul(applyDeform ? 1.35 : 0.4));
   const fibUV = vec2(twistU, localUV.y.mul(5.2));
   const fib1 = texture(baked.frostFiberTex, fibUV);
@@ -352,7 +341,6 @@ function createBrinicleMaterial({
   const sky = skyAt(wPos.x);
   const topLight = clamp(N.y.mul(0.24).add(0.86), 0.68, 1.15);
 
-  // Lit gently from outside; most of a strike's light runs down the inside (piped, below)
   const outside = skyAt(wPos.x, 0.45);
   let col = mix(colPale.mul(0.88), colBright, clamp(strands.mul(0.68).add(ridge.mul(0.34)), 0.0, 1.0));
   col = col.mul(topLight).mul(outside.mul(0.7).add(0.62));
@@ -374,7 +362,7 @@ function createBrinicleMaterial({
   col = col.add(colBright.mul(bulbGlow).mul(0.28).mul(uniforms.brinicleGlow));
 
   const sheetNear = smoothstep(35.0, 95.0, dist).oneMinus().mul(rootW.oneMinus());
-  // Wobbled by a channel that tiles in v: fibUV wraps several times down the tube
+  // Use a channel that tiles in v: fibUV wraps several times down the tube
   const su = localUV.x.add(localUV.y.mul(jit.w.mul(0.8).sub(0.4))).add(fib1.g.sub(0.5).mul(0.06));
   const edgeD = (phase) => abs(fract(su.add(0.5 - phase).sub(jit.w)).sub(0.5));
   const d1 = edgeD(0);
@@ -387,17 +375,14 @@ function createBrinicleMaterial({
 
   col = mix(col.mul(0.82), col, uAgeFade);
 
-  // Near the sheet the root takes the ceiling's frost color, then fades out where it meets the ice
   let junction = float(0);
   let rootAlpha = float(1);
   if (hasRoot) {
     junction = mix(float(1), smoothstep(0.05, 0.8, rootHang).oneMinus().mul(rootW), cleared);
-    // Arms thin out where the ceiling's halo does, so they fade into the frosted underside
     const armFade = smoothstep(uRoot.x.mul(0.45), uRoot.x.mul(0.9), length(positionLocal.xz)).mul(rootW).oneMinus();
     rootAlpha = smoothstep(0.0, 0.3, rootHang).mul(armFade).mul(reveal).mul(smoothstep(0.0, uRoot.y, tipT));
     col = mix(col, rootShade(V, texture(baked.surfaceTex, wPos.xz.mul(1 / 38)), uniforms, sky), junction);
 
-    // Lightning piped from the root down three spiraling brine channels and the lapped edges, strongest through the core
     const cc = fract(twistU.mul(1.5).add(fib1.g.mul(0.25)));
     const channel = smoothstep(0.3, 0.5, cc).mul(smoothstep(0.5, 0.7, cc).oneMinus());
     const streak = channel.mul(0.9).add(sheetLine.mul(0.8)).add(sheetThin.mul(3)).add(0.2);
@@ -414,11 +399,10 @@ function createBrinicleMaterial({
   }
 
   const depth = iceFogDepth();
-  // Kneed after the root blend, like the ceiling, so root and sheet match where they meet
   const finalCol = fogMix(knee(col), dist, depth).add(dither());
   const edgeAlpha = clamp(facing.mul(1.45).add(strands.mul(0.45)).add(0.48), 0.68, 0.99);
   let alpha = mix(edgeAlpha.sub(sheetThin), 0.97, junction).mul(rootAlpha);
-  // The rope writes depth, so an alpha-only fade hides what lies behind it; discarded pixels don't
+  // The rope writes depth, so an alpha-only fade hides what lies behind it
   let cut = strands.mul(0.6).add(fib1.a.mul(0.4)).greaterThan(uFade);
   alpha = alpha.mul(uFade);
   if (hasRoot) cut = cut.or(rootAlpha.lessThan(0.02));
@@ -432,14 +416,13 @@ function createBrinicleMaterial({
   return mat;
 }
 
-/* uJitter is the fringe jitter of the brinicle it rides, set by the caller */
 function createGrowthFringe({ baked, uniforms, seed, uJitter }) {
   const rng = mulberry32((seed ^ 0xF8146E) >>> 0);
   const segs = 22;
   const rings = 5;
   const positions = [];
   const uvs = [];
-  const spikeAttr = []; // (downFrac, phase, isThreadFin, 0)
+  const spikeAttr = []; // (downFrac, phase, isFin, uvShift)
   const indices = [];
 
   const spikeLens = Array.from({ length: segs + 1 }, (_, i) => {
@@ -450,7 +433,7 @@ function createGrowthFringe({ baked, uniforms, seed, uJitter }) {
 
   const baseH = 2.35;
   for (let iy = 0; iy <= rings; iy++) {
-    const v = 1 - iy / rings; // 1 at top collar, 0 at dangling spike tips
+    const v = 1 - iy / rings;
     const down = 1 - v;
     for (let ix = 0; ix <= segs; ix++) {
       const u = ix / segs;
@@ -526,7 +509,6 @@ function createGrowthFringe({ baked, uniforms, seed, uJitter }) {
   const uFade = uniform(1);
   const uY = uniform(-10);
   const quiver = wave(0.55, sPhase).mul(0.06).mul(downF).mul(sz);
-  // Loose threads trail the surge; the collar stays on the rigid tip
   const trail = CURRENT.surge.mul(surgePull(uY)).mul(downF.mul(downF)).mul(0.55);
   mat.positionNode = vec3(
     positionLocal.x.mul(mix(float(1.0), sz, downF)).add(quiver).add(trail),
@@ -586,7 +568,6 @@ function createTipHaze({ uniforms }) {
   const wPos = positionWorld;
   const dist = length(cameraPosition.sub(wPos));
 
-  // Each noise scrolls whole multiples of its period per clock PERIOD, so the wrap never jumps
   const flow1 = uCycle.mul(round(uniforms.plumeSpeed.mul(0.75 * PERIOD / 16))).mul(16);
   const flow2 = uCycle.mul(round(uniforms.plumeSpeed.mul(1.9 * PERIOD / 32))).mul(32);
   const n1 = tileNoise(vec2(localUV.x.mul(3.0), localUV.y.mul(4.0).add(flow1)), vec2(16, 16));
@@ -614,12 +595,10 @@ function createTipHaze({ uniforms }) {
   };
 }
 
-/* Frost river ribbon buffers along a traced path, set 0.12 m over the drawn floor */
 function buildRiverGeometry({ floorAt, path, baseLength, baseHalfWidth, widthFactor }) {
   const pts = path.points;
   const widthSegs = 8;
 
-  // Prepend 3 splash-apron rows behind s=0 so the brinicle foot sits inside a snowy frost pool
   const p0 = pts[0];
   const apronPts = [-2.4, -1.5, -0.7].map((backS) => ({
     x: p0.x + p0.dirX * backS,
@@ -645,7 +624,7 @@ function buildRiverGeometry({ floorAt, path, baseLength, baseHalfWidth, widthFac
     const growWide = 1.0 + 0.28 * smoothstepJS(0.0, 1.0, sNorm);
     const halfW = baseHalfWidth * pt.widthMult * growWide;
     for (let c = 0; c < cols; c++) {
-      const f = (c / widthSegs) * 2 - 1; // −1–1
+      const f = (c / widthSegs) * 2 - 1;
       const sideNorm = f * widthFactor;
       const wx = pt.x + pt.nx * (sideNorm * halfW);
       const wz = pt.z + pt.nz * (sideNorm * halfW);
@@ -677,8 +656,7 @@ function buildRiverGeometry({ floorAt, path, baseLength, baseHalfWidth, widthFac
   return geo;
 }
 
-/* widthFactor is the built half-width in units
-   of the river's half-width; rwMax caps the riverWidth knob so the fray never reaches the built edge. */
+/* widthFactor: built half-width in river half-widths; rwMax caps riverWidth so the fray never reaches the built edge */
 function createFrostRiver({
   baked, floorAt, path, baseLength, baseHalfWidth, uRiverProgress, uniforms,
   aged = false, lightBuffer = null, widthFactor = 1.95, rwMax = widthFactor / 1.45, uFade = uniform(1), jitter = NO_JITTER,
@@ -686,7 +664,7 @@ function createFrostRiver({
   const shape = { floorAt, baseLength, baseHalfWidth, widthFactor };
   const endOf = (p) => clampJS(p.totalLength / baseLength, 0.2, 1.56);
   const uEnd = uniform(endOf(path));
-  // (length jitter, width jitter, brightness, alpha cap); uniforms, so every river shares one shader
+  // (length jitter, width jitter, brightness, alpha cap)
   const uR = uniform(new THREE.Vector4(jitter.riverL, jitter.riverW, aged ? 0.84 : 1, aged ? 0.84 : 0.95));
   const uLightGain = uniform(aged ? 0 : 0.45);
 
@@ -707,7 +685,6 @@ function createFrostRiver({
   const wPos = positionWorld;
   const dist = length(cameraPosition.sub(wPos));
 
-  // World-space rock height, so the frost fills cracks first and climbs over the plates
   const cobSample = texture(baked.rockTex, wPos.xz.mul(1 / 7.5));
   const cobH = cobSample.r;
   const fib1 = texture(baked.frostFiberTex, wPos.xz.mul(1 / 4.0));
@@ -718,7 +695,6 @@ function createFrostRiver({
 
   const reach = uRiverProgress.mul(uniforms.riverLength).mul(jitterK(uniforms, uR.x));
   const absSide = abs(sideNorm);
-  // Jitter first, then the cap, so no width reaches the built edge
   const rw = clamp(uniforms.riverWidth.mul(jitterK(uniforms, uR.y)), 0.25, rwMax);
   const crossNorm = absSide.div(rw);
 
@@ -755,8 +731,7 @@ function createFrostRiver({
   const alpha = advanced.mul(crossMask).mul(backFade).mul(tailFade).mul(sideTaper).mul(matDensity)
     .mul(smoothstep(0.0, 0.015, uRiverProgress)).mul(uFade);
 
-  // Texture-free bounds where alpha is exactly 0: past the widest fray (texture terms reach −0.584),
-  // ahead of the earliest possible front, or past the path's end
+  // Texture-free bounds where alpha is exactly 0; edgeMetric's texture terms reach −0.584
   const cull = crossNorm.greaterThan(1.69)
     .or(reach.lessThan(max(sNorm, float(-0.04)).add(crossNorm.mul(0.08)).sub(0.15)))
     .or(sNorm.greaterThan(uEnd));
@@ -787,7 +762,6 @@ function createFrostRiver({
   };
 }
 
-/* Dorsal shading packs into aArm.w, so no normal buffer is needed */
 function buildCrawlerGeometry() {
   const positions = [];
   const armAttr = []; // (radialNorm, armPhase, spotMask, dorsalLight)
@@ -877,7 +851,7 @@ function projectOntoRiver(wx, wz, path, baseLength, baseHalfWidth) {
   };
 }
 
-/* Instanced clumps of glowing bottom crawlers: 1 draw call, 6 vertex buffers (WebGPU allows 8) */
+/* 6 vertex buffers; WebGPU allows 8 */
 function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, quality, viewSpread, widthFactor = 1.95, rwMax = widthFactor / 1.45 }) {
   const rng = mulberry32((seed ^ 0xC8A01E85) >>> 0);
   const totalCount = quality === 'phone' ? 80 : 156;
@@ -920,14 +894,14 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
     return clumps[clumps.length - 1];
   };
 
-  // Heroes first, then old trails; riverIdx counts heroes, then old rivers (−1 is none)
+  // riverIdx counts heroes, then old rivers; −1 is none
   const rivers = [
     ...heroSites.map((h) => ({ get path() { return h.riverPath; }, baseLen: h.riverBaseLen, halfW: h.riverHalfW,
       uProg: h.uRiverProgress, uFade: h.uFade, uEnd: h.river.uEnd, jit: h.jit })),
     ...oldRivers.map((o) => ({ get path() { return o.path; }, baseLen: o.baseLen, halfW: o.halfW,
       uProg: o.uProgress, uFade: null, uEnd: o.river.uEnd, jit: o.jit })),
   ];
-  // Outside these bounds no knob setting can freeze a crawler: the ribbon's built edge and longest path end
+  // Past the ribbon's built edge or longest path end, no knob setting can freeze a crawler
   function matchRiver(wx, wz) {
     let riverIdx = -1;
     let sNorm = 2.0;
@@ -965,7 +939,6 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
     const hueShift = rng();
     const phase = rng();
 
-    // Shear the body onto the local floor plane, then lift it until no arm (mid or tip) dips under the mesh
     const reachR = 1.26 * scale;
     const y0 = floorAt(wx, wz);
     const slopeX = (floorAt(wx + reachR, wz) - floorAt(wx - reachR, wz)) / (2 * reachR);
@@ -1014,13 +987,13 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
   geo.setAttribute('aInstTilt', new THREE.InstancedBufferAttribute(instTilt, 4));
   geo.instanceCount = totalCount;
 
-  // Each river's live reach and width, exactly as its ribbon draws them
+  // Mirrors rw and reach in createFrostRiver
   const liveRW = (rv) => {
     return clamp(uniforms.riverWidth.mul(jitterK(uniforms, rv.jit.riverW)), 0.25, rwMax);
   };
   const liveReach = (rv) => rv.uProg.mul(uniforms.riverLength).mul(jitterK(uniforms, rv.jit.riverL));
 
-  // Mirrored by frozenAmountJS below; change both together
+  // Mirrored by frozenAmountJS
   const evalFrozen = (aMeta, aFreeze) => {
     const rIdx = aMeta.w;
     const sNorm = aFreeze.x;
@@ -1042,7 +1015,7 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
     const inWidth = smoothstep(rw.mul(0.82), rw.mul(1.12), crossNorm).oneMinus();
     const sideTaper = smoothstep(widthFactor - 0.15, widthFactor, crossNorm).oneMinus();
     const inLength = smoothstep(end.sub(0.18), end, sNorm).oneMinus();
-    // Gated like the ribbon's alpha, so nothing freezes before its river shows
+    // The 0–0.015 gate matches the ribbon's alpha
     const reached = smoothstep(sNorm.sub(0.03), sNorm.add(0.08), reach).mul(smoothstep(0.0, 0.015, prog));
     return clamp(reached.mul(inWidth).mul(sideTaper).mul(inLength).mul(fade).mul(aFreeze.z), 0.0, 1.0);
   };
@@ -1105,7 +1078,7 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
   const hueShift = aMeta.y;
   const bodyTint = mix(mix(colMint, colViolet, smoothstep(0.15, 0.65, hueShift)), colPink, smoothstep(0.55, 0.95, hueShift));
   const accentTint = mix(colPink, colMint, smoothstep(0.35, 0.85, hueShift));
-  // Per-instance, so fragments never rerun the river loop
+  // varying(), so fragments never rerun the river loop
   const fFrozen = varying(frozen);
   const pulse = varying(wave(0.19, instPhase).mul(0.18).add(0.88));
   const bioCol = mix(bodyTint.mul(0.76), accentTint.mul(1.12), spotMask).mul(dorsal.mul(0.55).add(0.45)).mul(pulse);
@@ -1119,7 +1092,7 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
   mesh.name = 'bottom-crawlers';
   mesh.frustumCulled = false;
 
-  // Hero-river and foreground crawlers get the light-buffer glows first, so freezing visibly puts them out
+  // Hero-river crawlers glow first, so freezing visibly puts them out
   const glowOrder = Array.from({ length: totalCount }, (_, i) => i).sort((a, b) => {
     const scoreA = (records[a].siteIdx >= 0 ? -100 : 0) - instPos[a * 4 + 2];
     const scoreB = (records[b].siteIdx >= 0 ? -100 : 0) - instPos[b * 4 + 2];
@@ -1171,7 +1144,6 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
   const gCol = mix(mix(colMint, colViolet, smoothstep(0.15, 0.65, gHue)), colPink, smoothstep(0.55, 0.95, gHue));
   const gPulse = wave(0.19, gMeta.z).mul(0.18).add(0.88);
   const gStrength = mix(float(0.01), float(0.42), gAlive).mul(gPulse);
-  // Constant across the quad, so the river loop runs per vertex
   const gTint = varying(gCol.mul(gStrength));
   glowMat.colorNode = vec4(gTint.mul(disc(3.2)), 1);
 
@@ -1179,7 +1151,6 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
   glowMesh.name = 'bottom-crawler-glows';
   glowMesh.frustumCulled = false;
 
-  /* Same 0.5 cut on the shader's freeze amount; a site's total is everything its full river catches */
   function countFrozenForSite(siteIndex, riverProg, siteFade) {
     let totalOnSite = 0;
     let frozenOnSite = 0;
@@ -1192,7 +1163,6 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
     return { frozenOnSite, totalOnSite };
   }
 
-  /* Re-matches every crawler after the rivers are re-traced; crawlers stay where they are */
   function refreshFreeze() {
     for (let i = 0; i < totalCount; i++) {
       const rec = matchRiver(instPos[i * 4], instPos[i * 4 + 2]);
@@ -1225,7 +1195,6 @@ function createCrawlerField({ floorAt, heroSites, oldRivers, uniforms, seed, qua
   };
 }
 
-/* Placements follow the drawn surfaces: surfaces.floorAt, and surfaces.ceilingAt times keelScale. */
 export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEFAULTS.seed, quality = 'desktop', lightBuffer = null, viewSpread = ICE_DEFAULTS.viewSpread }) {
   const group = new THREE.Group();
   group.name = 'ice-brinicles';
@@ -1239,20 +1208,20 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
   const disposables = [];
   const { floorAt } = surfaces;
   const ceilAt = (x, z) => surfaces.ceilingAt(x, z) * uniforms.keelScale.value;
-  // The fray reaches 1.45× the river half-width, so the riverWidth cap keeps it inside the built ribbon
+  // The fray reaches 1.45× the river half-width
   const widthFactor = quality === 'phone' ? 1.45 : 1.95;
   const riverShape = { widthFactor, rwMax: widthFactor / 1.45 };
-  // Turn limit from the desktop ribbon's widest half-width, so both qualities trace the same rivers
+  // The desktop ribbon's widest, so both qualities trace the same rivers
   const halfWidthMaxOf = (halfW) => halfW * 1.2 * 1.28 * 1.95;
   const meander0 = uniforms.meanderAmount.value;
   const variation0 = uniforms.variation.value;
-  // Past the ceiling's ROOT_SLOTS a tube draws without a frost patch
+  // Past ROOT_SLOTS a tube draws without a frost patch
   const rootSlotAt = (i) => surfaces.roots[i] ?? { value: new THREE.Vector4() };
   const rootSpec = (x, z, rootSeed, shaftRadius, reachScale, ringCount, segCount) => makeRootSpec({
     x, z, seed: rootSeed, shaftRadius, reachScale, rings: ringCount, segs: segCount, ceilingAt: surfaces.ceilingAt, leads: baked.leads,
   });
 
-  // f is a share of the screen's half-width at the site's distance, so sites spread across any viewport
+  // f is a share of the screen's half-width at the site's distance
   const xLimit = ICE_DEFAULTS.spanX / 2 - 40;
   const across = (f, z) => clampJS(f * -z * viewSpread, -xLimit, xLimit);
   const heroDefs = [
@@ -1303,7 +1272,7 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
     group.add(tubeMesh);
     disposables.push(tubeGeo, tubeMat);
 
-    // Traced on the analytic floor so both quality grids give one course; ribbon heights come from the drawn mesh
+    // Traced on the analytic floor, so both quality grids give one course
     const traceOpts = {
       maxLength: def.riverBaseLen * 1.56,
       stepLen: 0.9,
@@ -1437,7 +1406,7 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
     const mat = createBrinicleMaterial({
       baked, uniforms, mp, jitter: jit, uTubeProgress: uProg, uLength: uLen, uCanGround: uCanG,
       uKeepBottom: uKeepB, uAgeFade: uAge, uFade: uFade ?? uniform(1), doubleSided: broken, applyDeform: true,
-      // Read at zero gain, so background tubes share the heroes' shader
+      // Zero gain, not a null buffer, so background tubes share the heroes' shader
       lightBuffer, lightGain: 0, hasRoot: true, uMeshY, uInvScaleY, rootRadius: root.radius, rootT0: root.depth / len, rootX: bx,
     });
     const mesh = new THREE.Mesh(geo, mat);
@@ -1508,7 +1477,6 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
       const sx = bx + footOff.ox * 0.5 + (rng() - 0.5) * 3.0;
       const sz = bz + footOff.oz * 0.5 + (rng() - 0.5) * 2.4;
       stub.rotation.set(Math.PI * 0.46, rng() * TAU, (rng() - 0.5) * 0.3);
-      // Re-pitch the axis to follow the drawn floor between both ends, keeping its heading and spin
       const axis = new THREE.Vector3(0, -stubLen, 0).applyEuler(stub.rotation);
       const fA = floorAt(sx, sz);
       const fB = floorAt(sx + axis.x, sz + axis.z);
@@ -1525,7 +1493,6 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
   lightGroup.add(crawlers.glowMesh);
   disposables.push(crawlers);
 
-  /* Roots hang from the drawn ceiling and grounded feet stand on the drawn floor; tubes stretch in y to span them */
   function layoutAll() {
     const mAmt = uniforms.meanderAmount.value;
     const v = uniforms.variation.value;
@@ -1583,7 +1550,6 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
   let meanderMovedAt = -1;
   layoutAll();
 
-  // Rivers re-trace only once the meander and variation knobs rest 0.25 s, never mid-drag
   function syncLayout() {
     const ks = uniforms.keelScale.value;
     const m = uniforms.meanderAmount.value;
@@ -1647,8 +1613,7 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
     return beats;
   }
 
-  /* The finished slot that grows next dissolves (crawlers thaw with it) across the active site's hold beat,
-     so it is gone when its growth restarts; derived from progress, so scrubbing and pausing stay consistent */
+  /* The next site dissolves during the active one's hold; derived from progress, so scrubbing and pausing stay consistent */
   function syncFades() {
     const active = heroSites[activeIdx];
     const next = heroSites[(activeIdx + 1) % heroSites.length];
@@ -1662,12 +1627,11 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
     }
   }
 
-  /* Brine leaving a fixed tip is carried off by the water: what sits h m below has sunk for h / fall s, so it has
-     drifted by the surge now minus the surge then. A quad hung from (x, top) leans to match at its bottom edge. */
+  /* Brine h m below the tip left it `ago` s earlier, so it has drifted by the change in surge since */
   function hangInSurge(mesh, x, top, z, h) {
     const fall = 0.45 + 0.55 * uniforms.plumeSpeed.value;
     const yMid = top - h * 0.5;
-    // Capped under half a surge period: a whole period's lag would cancel and freeze a tall plume
+    // Under half a surge period: a whole period's lag cancels out and freezes a tall plume
     const ago = Math.min(h / fall, 0.35 / CURRENT.surgeHz.value);
     const drift = surgeJS(yMid) - surgeJS(yMid, ago);
     const lean = Math.asin(clampJS(drift / Math.max(h, 0.1), -0.5, 0.5));
@@ -1687,7 +1651,6 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
     const showFringe = site.progress > 0.012 && tubeP < 0.995 && uniforms.fringeSize.value > 0.01;
     activeFringe.mesh.visible = showFringe;
     if (showFringe) {
-      // Grows in only once the tip has cleared the root
       const fIn = smoothstepJS(site.rootT0, site.rootT0 + 0.07, tubeP);
       const fFade = fIn * (1 - smoothstepJS(0.90, 0.995, tubeP));
       activeFringe.uFade.value = fIn;
@@ -1763,7 +1726,7 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
     setProgress(initialProgress);
   }
 
-  // Start site 0 partway down so the first frame shows a rope
+  // Partway down, so the first frame shows a rope
   restartGrowth(0.34);
 
   const DRIP_RESTART = 0.26;
@@ -1822,7 +1785,6 @@ export function createBrinicleSystem({ baked, surfaces, uniforms, seed = ICE_DEF
     restartGrowth,
     setProgress,
     riverWidthMax: riverShape.rwMax,
-    // m of traced path per river, heroes first, for lab checks
     riverLengths: () => [...heroSites.map((h) => h.riverPath.totalLength), ...oldRivers.map((o) => o.path.totalLength)],
     dispose() {
       for (let i = 0; i < disposables.length; i++) disposables[i].dispose();

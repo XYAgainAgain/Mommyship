@@ -32,7 +32,7 @@ const GROUPS = 12;
 const JELLY = ['aA', 'aB', 'aC', 'aD', 'aE'];
 const STRAND = [...JELLY, 'aF'];
 
-/* Red warns, blue calms, purple confuses (docs/osminok/ecology.md); radii and lengths in m, pulse in Hz */
+/* Red, blue, purple. r in m; hz is the pulse; tentLen in bell radii; spread in rad */
 const KINDS = [
   { weight: 0.3, r: [0.09, 0.16], hz: [0.9, 1.3], tents: 9, arms: 3, tentLen: [8, 11], lobes: 3, bundle: 3, spread: 0.13 },
   { weight: 0.4, r: [0.12, 0.24], hz: [0.32, 0.5], tents: 12, arms: 4, tentLen: [12, 16], lobes: 6, bundle: 1, spread: 0 },
@@ -84,7 +84,7 @@ function build(seed) {
   return { jellies, strands, jellyEnds, strandEnds, groups };
 }
 
-/* Lat-long dome: uv.x is the azimuth in turns, uv.y the zenith from apex 0 to margin 1 */
+/* uv.x is the azimuth in turns, uv.y the zenith from apex 0 to margin 1 */
 function bellGrid(az = 28, rings = 12) {
   const pos = [], uvs = [], index = [];
   for (let r = 0; r <= rings; r++) {
@@ -114,7 +114,6 @@ function materials(U, shared, lightBuffer, ctx) {
   const pulseV = varying(P.pulse), contractV = varying(P.e), flareV = varying(P.flare), fadeV = varying(P.fade);
   const purpleV = varying(P.purple), RV = varying(P.R), kindV = varying(P.kind);
 
-  // Bell
   const a = uv().x.mul(TAU), z = uv().y;
   const local = bellLocal(z, a, P);
   const zc = z.max(0.03);
@@ -147,13 +146,12 @@ function materials(U, shared, lightBuffer, ctx) {
     .add(coreV.mul(coreGlow).mul(contractV.mul(0.9).add(0.5)))
     .mul(U.gain).mul(flareV.mul(2.2).add(1));
   const lit = lightBuffer ? lightBuffer.lightAt().mul(U.bellLight).mul(rim.add(0.25)) : vec3(0, 0, 0);
-  // The murk veil rides the haze varyings, which saves the bell an inter-stage variable
+  // The murk veil rides the haze varying, which saves an inter-stage variable
   const bellHaze = varying(haze(length(world.sub(cameraPosition))).mul(murkVeil(world, P.on)));
   const bell = spriteMaterial(bellPos, vec4(glow.add(lit).mul(bellHaze).mul(fadeV), 1));
   bell.side = THREE.DoubleSide;
   bell.forceSinglePass = true;
 
-  // Strands
   const sv = strandVertex({ P, F, U, read: ctx.sim.read });
   const t = uv().y;
   const armV = varying(F.z), coverV = varying(sv.cover), strandHaze = varying(haze(sv.dist).mul(murkVeil(sv.pos, sv.keep)));
@@ -165,7 +163,6 @@ function materials(U, shared, lightBuffer, ctx) {
   strand.side = THREE.DoubleSide;
   strand.forceSinglePass = true;
 
-  // Light buffer halo, facing the real camera
   const right = vec3(cameraViewMatrix.element(0).x, cameraViewMatrix.element(1).x, cameraViewMatrix.element(2).x);
   const up = vec3(cameraViewMatrix.element(0).y, cameraViewMatrix.element(1).y, cameraViewMatrix.element(2).y);
   const size = P.R.mul(U.lightSpread).mul(P.on);
@@ -194,7 +191,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   const { jellies, strands, jellyEnds, strandEnds, groups } = build(seed);
   const packed = new Float32Array(strands.length * 6 * 4);
   strands.forEach((row, s) => row.forEach((v, k) => packed.set(v, (s * 6 + k) * 4)));
-  // The backend is final only after init, since a failed WebGPU init swaps in WebGL2
+  // null until init, since a failed WebGPU init swaps in WebGL2
   const ctx = { renderer, gpu: renderer?._initialized === true ? renderer.backend.isWebGPUBackend === true : null };
   ctx.sim = createSim({ data: packed, count: strands.length, init: new Float32Array(strands.length * N * 4), U: uniforms, shared });
 
@@ -208,7 +205,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   bellMesh.renderOrder = strandMesh.renderOrder = AFTER_MURK;
   group.add(strandMesh, bellMesh);
   lightGroup.add(haloMesh);
-  /* Groups whose strands are solving in place; any other group's strands are stale until settled */
+  /* 1 while a group's strands are solving; at 0 they are stale until settled */
   const live = new Uint8Array(GROUPS);
   const cells = new Int32Array(GROUPS);
   const work = new Uint8Array(GROUPS);
@@ -228,7 +225,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
     uniforms.simSteps.value = Math.min(Math.max(Math.ceil(dt * STEP_HZ - 0.01), 1), 9);
     ctx.renderer.compute(steps, startOf(g1) - startOf(g0));
   };
-  /* One reset step lays strands straight off their roots, then the rest settle them; -2 is below every rank */
+  /* −2 is below every tentacle rank */
   const settleRun = (g0, g1, from) => {
     uniforms.fresh.value = from;
     uniforms.reset.value = 1;
@@ -249,7 +246,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
       uniforms.keepTent.value = keepTent;
       drawn();
     },
-    /* Pins one group at `center` (m) for the orbit view, drawn whatever the tier; -1 returns to the dive */
+    /* Pins one group at center (m), drawn whatever the tier; −1 returns to the dive */
     inspect(groupIndex = -1, center = null) {
       const i = Number.isFinite(groupIndex) ? Math.min(Math.max(Math.trunc(groupIndex), -1), GROUPS - 1) : -1;
       const moved = i >= 0 && center && !center.equals(uniforms.win.value);
@@ -282,7 +279,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
         while (end < hi && work[end] === kind) end++;
         if (kind === 2) settleRun(start, end, -2);
         else if (kind === 1) {
-          // Start the incoming resident at its own root when the slot changes cells.
+          // The slot changed cells, so its strands restart at the new resident's roots
           uniforms.reset.value = 1;
           solve(start, end, ctx.sim.kernel, 1 / 60);
           uniforms.reset.value = 0;

@@ -14,21 +14,21 @@ const BAND = bandOf(200, 1200);
 const GROUPS = 14;
 const SLOTS = ['aA', 'aB', 'aC', 'aD', 'aE', 'aF'];
 const GROWTH = Math.log(3) / TAU; // whorl radius triples each turn
-/* Jet stroke, per cycle: the push rises at JET_A, drag bleeds it at JET_D, and speed never drops below JET_FLOOR of the group's */
+/* Per cycle: the push rises at JET_A, drag bleeds it at JET_D; JET_FLOOR is the least share of the group's speed */
 const JET_A = 40, JET_D = 2.5, JET_FLOOR = 0.2;
 const JET_N = 1 / ((1 - Math.exp(-JET_D)) / JET_D - (1 - Math.exp(-JET_A - JET_D)) / (JET_A + JET_D));
-/* Share of one cycle's travel made by phase ph */
+/* Share of a cycle's travel made by phase ph */
 const jetG = (ph) => JET_N * ((1 - Math.exp(-JET_D * ph)) / JET_D - (1 - Math.exp(-(JET_A + JET_D) * ph)) / (JET_A + JET_D));
-/* Furthest a jet runs ahead of its anchor, as a share of one cycle's travel */
+/* Furthest a jet runs ahead of its anchor, as a share of a cycle's travel */
 const JET_PEAK = (1 - JET_FLOOR) * Math.max(...Array.from({ length: 1001 }, (_, i) => jetG(i / 1000) - i / 1000));
-const NEAR = 20; // m: closest any member comes to the camera
-const RACER_HZ = 0.45, RACER_LAMPS = 40; // chaser pulses per s along the coil; lamps along the whole coil
-const FEED_PX = 44; // CSS px: shells this big grow two long feeding tentacles
-const FEED_LEN = 2.6; // model units, about twice the other tentacles
+const NEAR = 20; // m; closest any member comes to the camera
+const RACER_HZ = 0.45, RACER_LAMPS = 40;
+const FEED_PX = 44; // CSS px; shells this big grow feeding tentacles
+const FEED_LEN = 2.6; // model units
 const STAGE_MAX = 7;
-const STAGE_REF = 60; // m: staged animals take the world size they would have in a lane this far away
+const STAGE_REF = 60; // m; staged animals take their world size at this lane distance
 
-/* Nautilus in model units: the coil leads along +Z, the aperture sits low and opens toward −Z, tentacles trail */
+/* The coil leads along +Z; the aperture sits low and opens toward −Z */
 export function nautilusParts() {
   const NT = 150, NP = 24, turns = 2.6;
   const pos = [], uvs = [], idx = [];
@@ -59,7 +59,7 @@ export function nautilusParts() {
   shell.computeVertexNormals();
   shell.computeBoundingBox();
 
-  // Aperture end at t = 0: center (z 0, y −1), growth tangent (−1, −GROWTH) in (z, y)
+  // The aperture, at t = 0: center (0, −1) and growth tangent (−1, −GROWTH) in (z, y)
   const tan = new THREE.Vector3(0, -GROWTH, -1).normalize(), radial = new THREE.Vector3(0, -1, 0);
   const up = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(1, 0, 0)).normalize();
   const mouth = new THREE.Vector3(0, -1, 0).addScaledVector(tan, -0.1);
@@ -86,7 +86,7 @@ export function nautilusParts() {
       geometry: shell,
       albedo: mix(vec3(0.88, 0.82, 0.7), vec3(0.5, 0.25, 0.14), flame.mul(0.85)),
       emissive: line(0, 0.16).add(line(1.1, 0.13)).add(line(-1.1, 0.13)).add(smoothstep(0.955, 0.992, sU)).add(0.05).min(1),
-      // Coil position for the racer lights, kept under 0.8 so 0 can mean "not the shell"
+      // Coil position, 0–0.8
       extra: sU.mul(0.8),
     },
     { geometry: hood, albedo: vec3(0.42, 0.22, 0.15), emissive: 0.4 },
@@ -143,7 +143,7 @@ function build(seed, shellSize) {
     }
     const jetRun = JET_PEAK * Math.abs(speed) / slowestJet;
     const extent = Math.max(...placed.map((p) => Math.hypot(...p))) * shellM + 3 * shellM + jetRun;
-    // Turning or receding swings the group's horizontal spread toward the camera
+    // A turn swings the group's horizontal spread toward the camera
     const reach = Math.max(...placed.map((p) => Math.hypot(p[0], p[1]))) * shellM + jetRun;
     const approach = Math.max(0, Math.min(approachK * dist, dist - NEAR - reach));
     for (let r = rows.length - n; r < rows.length; r++) { rows[r][5][1] = extent; rows[r][2][3] = approach; }
@@ -152,7 +152,7 @@ function build(seed, shellSize) {
   return { rows, ends };
 }
 
-/* Rotates a color about the grey axis by t turns */
+/* t in turns, about the grey axis */
 function hueTurn(c, t) {
   const a = t.mul(TAU), cs = cos(a);
   const grey = c.x.add(c.y).add(c.z).div(3);
@@ -160,7 +160,7 @@ function hueTurn(c, t) {
   return c.mul(cs).add(k.mul(sin(a))).add(vec3(grey, grey, grey).mul(cs.oneMinus())).max(0);
 }
 
-/* stage: { dist, yaw, pitch (rad), count } uniforms for the studio's rows, whose aA.x is the slot in the ring; null for the lane */
+/* stage: { dist (m), yaw, pitch (rad), count } uniforms, with aA.x as the slot in the ring; null for the lane */
 function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   const A = slot('aA'), B = slot('aB'), C = slot('aC'), D = slot('aD'), E = slot('aE'), F = slot('aF');
   const resident = stage ? null : residentCell(A.xy, residentPitch(A.z, F.y), salt, uniforms);
@@ -171,7 +171,7 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   const W = B.w.mul(knob('size'));
   const speed = D.x.mul(knob('speed', groupId)), speedAbs = abs(speed);
 
-  // Mirrors jetG; the offset never runs backward
+  // Mirrors jetG
   const jetHz = E.x.mul(knob('jetRate'));
   const ph = fract(cycles(jetHz).add(phase(E.y, 4)));
   const ease = exp(ph.mul(-JET_D)).oneMinus().mul(JET_N / JET_D).sub(exp(ph.mul(-(JET_A + JET_D))).oneMinus().mul(JET_N / (JET_A + JET_D)));
@@ -195,9 +195,8 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
     const dirSign = mix(-1, 1, step(0, speed)).mul(resident.direction);
     const p = mix(at.frac.oneMinus(), at.frac, step(0, dirSign));
 
-    // Some passes turn around for no reason; some lose a member and bolt back the way they came
     const roll = hash33(vec3(at.lapX, resident.id, D.w));
-    // A turned pass leaves at p = 2·eventAt, so eventAt stays under 0.5 to exit before the lane wraps
+    // Under 0.5, since a turned pass leaves at p = 2·eventAt and must exit before the lane wraps
     const eventAt = roll.y.mul(0.16).add(0.3);
     const gobbled = step(roll.x, uniforms.gobbleChance), turned = step(roll.x, uniforms.gobbleChance.add(uniforms.turnChance)).sub(gobbled);
     const after = step(eventAt, p);
@@ -207,7 +206,7 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
     const gone = max(step(pRun, 0), gobbled.mul(after).mul(victim));
     const turn = smoothstep(eventAt, eventAt.add(mix(0.03, 0.012, gobbled)), p).mul(gobbled.add(turned));
 
-    // Only ever nearer than the lane distance, so the lane's wrap edge stays off screen
+    // Only ever nearer than the lane, so its wrap edge stays off screen
     const approachS = wave(E.w, phase(F.x, 6)), approachC = wave(E.w, phase(F.x, 6).add(0.25));
     const z = at.z.add(C.w.mul(approachC.oneMinus().mul(0.5)));
     const vz = C.w.mul(E.w).mul(Math.PI).mul(approachS);
@@ -234,7 +233,6 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   const corner = positionLocal.xy.mul(edge).mul(on);
   const cr = cos(tilt), sr = sin(tilt);
 
-  // Everything constant across a sprite rides varyings built from attributes and uniforms only
   const depth = center.y.negate(), t = haze(dist);
   const tint = hueTurn(C.xyz, knob('hue').add(resident ? resident.roll(7).mul(0.12).sub(0.06) : 0));
   const gain = knob('gain'), sway = knob('sway');
@@ -245,12 +243,10 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   const misc = varying(vec3(fade ?? on, edge.div(max(dist, 1).mul(uTanHalf).mul(2)), ph));
   const amb = varying(ambientAt(depth).mul(uniforms.ambient)), tV = varying(t), fog = varying(waterAt(depth).mul(t.oneMinus()));
   const glowV = varying(tint.mul(gain).mul(exp(ph.mul(-5)).mul(0.25).add(0.85)).mul(t));
-  // Racer pulses share the group's clock, each member a little behind the one before
   const racer = varying(vec2(fract(cycles(RACER_HZ).add(hash11(D.w)).sub(fract(F.z))), F.w));
 
   const color = Fn(() => {
-    // Tentacles sway past the shell's back edge, more in the coast than in the push
-    // Bigger animals trail longer tentacles: past the shell's back edge the sample point slides toward it
+    // Past the shell's back edge the sample point slides toward it, which lengthens the tentacles
     const uv0 = imp.flip(fv, uv());
     const dir = trail.xy;
     const s0 = uv0.sub(0.5).dot(dir).mul(trail.z);
@@ -260,7 +256,7 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
     const ripple = sin(fract(s.mul(0.9).sub(cycles(0.6)).add(misc.z)).mul(TAU));
     const uvW = uvB.add(vec2(dir.y.negate(), dir.x).mul(w.mul(w).mul(ripple).mul(trail.w)));
     const sm = imp.sample(fv, uvW, true);
-    // A stipple fades it at band edges, so its depth writes thin out with it
+    // A stipple, so depth writes thin out with the fade
     If(sm.coverage.lessThan(0.4).or(misc.x.lessThanEqual(hash21(floor(screenCoordinate.xy)))), () => { Discard(); });
 
     const n = vec2(sm.normal.x.mul(rollV.x).sub(sm.normal.y.mul(rollV.y)), sm.normal.x.mul(rollV.y).add(sm.normal.y.mul(rollV.x)));
@@ -268,7 +264,6 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
       ? lightBuffer.lightAt(screenUV.add(vec2(n.x.div(uAspect), n.y.negate()).mul(misc.y.mul(0.5)))).mul(uniforms.shellLight).mul(sm.normal.z.mul(0.45).add(0.55))
       : vec3(0, 0, 0);
     const body = sm.albedo.mul(amb.mul(mix(0.3, 1, n.y.mul(0.5).add(0.5))).add(lit)).mul(tV).add(fog.mul(sm.coverage));
-    // Runway lamps along the coil's glowing lines
     const along = sm.extra.div(max(sm.coverage, 1e-3));
     const lamp = smoothstep(0.6, 0.95, cos(along.mul((TAU * RACER_LAMPS) / 0.8)).mul(0.5).add(0.5));
     const pulse = pow(fract(along.mul(2 / 0.8).sub(racer.x)), 6).mul(smoothstep(0.02, 0.05, along));
@@ -283,7 +278,6 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   const lightTint = varying(fade ? tint.mul(t).mul(fade) : tint.mul(t));
   const light = spriteMaterial(center.add(vec3(positionLocal.xy.mul(edge).mul(on).mul(uniforms.lightSpread), 0)), vec4(lightTint.mul(disc(3)).mul(uniforms.lightGain), 1));
 
-  // Feeding tentacles: strips from the mouth, placed through the same view, mirror, and tilt as the baked sprite
   const mirror = imp.frame(view).z.mul(-2).add(1), side = sign(F.w), feed = step(1, F.z);
   const toScreen = (a) => {
     const q = imp.project(view, a), x = q.x.mul(mirror);
@@ -302,7 +296,7 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   const clubGlow = varying(tint.mul(gain).mul(t));
   const fu = uv().x, fv2 = uv().y.mul(2).sub(1);
   const fAlpha = smoothstep(0.35, 1, abs(fv2)).oneMinus().mul(smoothstep(0, 0.05, fu)).mul(misc.x);
-  // Set back a little, so the depth the shell writes hides the roots behind it
+  // Set back, so the shell's depth hides the roots
   const feedMat = spriteMaterial(center.add(vec3(strip.mul(on).mul(feed), W.mul(-0.3))),
     vec4(tentCol.add(clubGlow.mul(smoothstep(0.85, 1, fu).mul(0.7).add(0.3))).mul(fAlpha), fAlpha), THREE.CustomBlending);
   Object.assign(feedMat, {
@@ -312,7 +306,7 @@ function nodes(uniforms, shared, lightBuffer, imp, model, salt, stage = null) {
   return { main, light, feed: feedMat, feedOn: on.mul(feed) };
 }
 
-/* Two strips per row, told apart by the sign of the tentacle length; only rows flagged for them draw */
+/* Two strips per row, told apart by the sign of the tentacle length */
 const feedRows = (rows) => rows.flatMap((r) => [-1, 1].map((k) => [...r.slice(0, 5), [r[5][0], r[5][1], r[5][2], r[5][3] * k]]));
 
 function writeRows(geo, rows) {
@@ -341,7 +335,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   const geo = packInstances(base, rows, SLOTS);
   const feedGeo = packInstances(feedBase, feedRows(rows), SLOTS);
   const n = nodes(uniforms, shared, lightBuffer, imp, model, residentSalt(seed));
-  // Until the bake, a material that draws nothing stands in, so no shader samples the empty atlas
+  // Stands in until the bake, so no shader samples the empty atlas
   const idle = spriteMaterial(positionLocal.mul(0), vec4(0, 0, 0, 0));
   const mesh = instancedMesh(geo, idle), lightMesh = instancedMesh(geo, n.light), feedMesh = glowMesh(feedGeo, n.feed, n.feedOn);
   mesh.renderOrder = -1;
@@ -350,7 +344,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   group.add(mesh, feedMesh);
   lightGroup.add(lightMesh);
 
-  // Copies of a few rows on separate meshes, built on first use, so the lane's shaders never change
+  // Separate meshes, so the lane's shaders never change
   const stageU = { dist: uniform(24), yaw: uniform(0), pitch: uniform(0), count: uniform(1) };
   let st = null, staging = false;
   const pick = (s, count) => {
@@ -358,7 +352,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
     return Array.from({ length: count }, (_, k) => {
       const r = rows[(first + k) % rows.length].map((v) => [...v]);
       r[0][0] = k;
-      // Scale and speed both grow with lane distance; speed sets how far a jet pushes
+      // Scale and speed both grow with lane distance
       r[1][3] *= STAGE_REF / r[0][2];
       r[3][0] *= STAGE_REF / r[0][2];
       return r;
@@ -382,7 +376,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
   const api = {
     group, lightGroup, uniforms, impostor: imp,
     stageInfo: { dist: 24, distRange: [4, 150], turntable: true, maxCount: STAGE_MAX, pitchMax: 40 },
-    /* mode 'off' | 'single' | 'handful'; dist m; yaw and pitch in degrees (yaw 0 swims right, positive turns toward the camera) */
+    /* mode 'off' | 'single' | 'handful'; dist in m; yaw and pitch in °, yaw 0 swims right and positive turns toward the camera */
     stage({ mode = 'off', count = 5, dist = 24, yaw = 0, pitch = 0, seed = 1 } = {}) {
       staging = mode !== 'off';
       if (!staging) { if (st) st.sMesh.visible = st.sLight.visible = st.sFeed.visible = false; return; }

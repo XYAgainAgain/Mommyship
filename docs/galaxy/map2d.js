@@ -1,36 +1,34 @@
-/* 2D galaxy map — full-viewport Canvas2D renderer.
-   Camera {cx, cz, k}: screen = (world − c)·k + center. World = canonical map units (±500). */
+/* Camera {cx, cz, k}: screen = (world − c)·k + center. World is map units, ±500. */
 import { createFirmament, CANVAS_FILTER } from './map2d-firmament.js';
+import * as mapFilter from './map-filter.js';
+import { surfaceColor } from './planet-params.js';
 
-/* k = screen px per map unit; 0.8 ≈ the old default 800px disc */
+/* Screen px per map unit */
 const K_DEFAULT = 0.8;
 const K_MIN = 0.52, K_MAX = 48;
 const WORLD_R = 500;
 const CORE_VOID_R = 35;
-/* Pan can't wander past the rim — there's no universe out there to see */
 const PAN_MAX = WORLD_R * 1.05;
-/* Min zoom fills ~78% of the smaller viewport axis with the disc */
+/* Disc share of the smaller viewport axis at min zoom */
 const K_FILL = 0.78;
 const PAN_SPEED = 8;
 const ZOOM_SPEED = 0.03;
 
-/* Tier gates keyed off legacy mapScale (= k / 0.8) so the old zoom feel carries over */
+/* Tier gates are in mapScale: k / K_DEFAULT */
 const DOT_SHOW = { landmark: 0, star: 0, station: 5, gng: 8, child: 5, moon: 8 };
 const LANDMARK_FADE = 3;
 const DOT_SIZE = { landmark: 12, star: 10, child: 7, moon: 4.5, station: 5.5, gng: 6 };
-/* Dots grow gently past their show threshold so bodies read at system zoom */
 const DOT_GROW_CAP = { landmark: 1.6, star: 2.0, child: 2.6, moon: 2.6, station: 2.4, gng: 2.0 };
 const DOT_GROW_RATE = 0.05;
-/* Portrait dots draw larger so the art reads at icon size */
 const PORTRAIT_SCALE = 1.6;
 const SELECT_BOOST = 2.5;
-/* Time constant in seconds for the selected dot to ease toward SELECT_BOOST and back */
+/* Time constant, s */
 const BOOST_TAU = 0.12;
 
 const LABEL_SHOW = { landmark: 0, star: 2, station: 8, gng: 12, child: 12, moon: 40 };
 const LABEL_FADE_RANGE = { landmark: 1, star: 2, station: 3, gng: 3, child: 3, moon: 5 };
 const LABEL_OPACITY = { landmark: 0.9, star: 0.8, station: 0.7, gng: 0.6, child: 0.7, moon: 0.6 };
-/* Declutter priority — lower wins the spot (zones handled separately, always win) */
+/* Lower wins the spot; zones beat them all */
 const LABEL_PRIO = { landmark: 1, star: 2, station: 3, child: 4, gng: 5, moon: 6 };
 const DECLUTTER_MS = 150;
 
@@ -53,7 +51,6 @@ function displayName(id, body, tier) {
   return m ? 'GNG ' + m[1] : body.name;
 }
 
-/* AABB overlap with a little breathing room */
 function rectsOverlap(a, b) {
   return a[0] < b[0] + b[2] + 2 && b[0] < a[0] + a[2] + 2 &&
          a[1] < b[1] + b[3] + 2 && b[1] < a[1] + a[3] + 2;
@@ -68,7 +65,7 @@ const NICE_DISTANCES = [
 function pinTier(id, body) {
   if (body.tags?.includes('landmark')) return 'landmark';
   if (body.type === 'star') return 'star';
-  /* Stations with their own galactic coords are as important as stars for navigation */
+  /* Free-floating stations rank with stars */
   if (body.position && body.type === 'station' && !body.name?.startsWith('Gas-N-Gripe')) return 'star';
   if (body.name && body.name.startsWith('Gas-N-Gripe')) return 'gng';
   if (body.type === 'station') return 'station';
@@ -84,7 +81,6 @@ function hexToRgb(hex) {
 const rgbStr = (c) => 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
 const rgbaStr = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
 
-/* Lane gradient color at parametric t (orange → yellow → orange) */
 function laneColorAt(t, alpha) {
   const half = t < 0.5 ? t * 2 : (1 - t) * 2;
   const r = Math.round(0xe8 + (0xf0 - 0xe8) * half);
@@ -93,7 +89,7 @@ function laneColorAt(t, alpha) {
   return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
 }
 
-/* Segment ∩ circle at origin → [t0, t1] clamped to [0,1], or null */
+/* Segment ∩ origin circle → [t0, t1] within 0–1, or null */
 function segCircleT(x1, z1, x2, z2, r) {
   const dx = x2 - x1, dz = z2 - z1;
   const a = dx * dx + dz * dz;
@@ -110,28 +106,26 @@ function segCircleT(x1, z1, x2, z2, r) {
 
 const HIDDEN_ZONE_ELLIPSES = new Set(['core', 'a-b', 'rim', 'arm-1', 'arm-2', 'arm-3']);
 
-/* The lightmap grade, baked into its idle double buffer; the live layer applies it via CSS */
+/* Mirrors .gx-m2-lightmap in galaxy.css */
 const LM_FILTER = 'brightness(1.12) contrast(1.16)';
 
 const CAM_KEY = 'mommyship-galaxy-map2d';
 
 export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   const ctx = canvas.getContext('2d');
-  /* ?mapperf: per-section draw timings every ~2 s plus the counters on window.__map2dPerf */
+  /* ?mapperf logs draw timings and puts the counters on window.__map2dPerf */
   const PERF = new URLSearchParams(location.search).has('mapperf');
   const pc = {
     frames: 0, draws: 0, drawMs: 0, lmRebake: 0, astRebake: 0, bgRebake: 0, bgMs: 0, bakeMs: 0,
     vecBuilds: 0, vecBlits: 0, starsDraws: 0,
     labelsCreated: 0, labelBatches: 0, labelTf: 0, zoneTf: 0, staticTf: 0, layerTf: 0, gradients: 0, zoneStrokes: 0
   };
-  /* Raster events over 2 ms, one console line each, so single hitch frames show up by cause */
   const perfEvent = (kind, layer, px, ms) => {
     if (ms > 2) console.log('[map2d] ' + kind + ' ' + layer + ' ' + (px / 1e6).toFixed(2) + ' Mpx ' + ms.toFixed(1) + ' ms');
   };
   const lightmapImg = document.getElementById('lightmap-img');
   const firmament = createFirmament(() => { bgBakedSide = 0; markDirty(); });
 
-  /* DOM layers under the vector canvas — repainted rarely, moved via CSS transforms */
   const bgLayerCanvas = document.getElementById('map2d-bg');
   const starsCanvas = document.getElementById('map2d-stars');
   const lmLayerCanvas = document.getElementById('map2d-lightmap');
@@ -142,22 +136,19 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     starsCanvas.classList.add('gx-m2-baked');
     bgLayerCanvas.classList.add('gx-m2-baked');
   }
-  /* Static labels (zones + bodies with fixed coords) share one container so a fixed-scale pan
-     moves them with a single transform write */
+  /* Labels that never move share one container, so a pan writes one transform */
   const staticLabelLayer = document.createElement('div');
   staticLabelLayer.className = 'gx-m2-static-labels';
   labelLayer.appendChild(staticLabelLayer);
   let bgBakedSide = 0, bgTf = '';
-  /* Twinklers only change with time or parallax; hover-only redraws skip the stars canvas */
   const starsAt = { t: NaN, dx: NaN, dz: NaN, side: NaN };
-  /* Region-baked image layers; their tiers fill in asynchronously after decode */
   const lmL = { name: 'lightmap', canvas: lmLayerCanvas, img: lightmapImg, tiers: [], bake: null, tf: '', src: '', rev: 0 };
   const astL = { name: 'asteroids', canvas: astLayerCanvas, img: asteroidsImg, tiers: [], bake: null, tf: '', src: '', rev: 0 };
-  /* Smoothed camera velocity in CSS px per draw; pan rebakes lead along it */
+  /* Smoothed, CSS px per draw */
   let panVx = 0, panVz = 0;
-  /* One big raster per draw: a soft rebake waits a frame when another layer already took the slot */
+  /* One big raster per draw; soft rebakes wait their turn */
   let rasterFree = true, rasterDeferred = false;
-  /* Mid-gesture zooms ride the CSS scale; layers rebake once, 200 ms after k settles */
+  /* settleAt ≠ 0 means mid-zoom */
   let lastKForSettle = 0, settleAt = 0;
 
   let cx = 0, cz = 0, k = K_DEFAULT;
@@ -165,21 +156,17 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   let viewW = 0, viewH = 0, dpr = 1;
   let active = false;
   let dirty = true;
-  /* Camera at the previous draw; a draw that moved it owes one settle draw so the
-     mid-motion shortcuts (vector cache offsets, label container) snap back to exact */
+  /* A draw that moved the camera owes one settle draw, which snaps the mid-motion shortcuts back to exact */
   let prevCx = NaN, prevCz = NaN, prevK = NaN;
   let restPending = false;
-  /* Set by editor mutations; the next frame drops every data-derived cache in one go */
   let staleData = false;
 
   let selectedId = null;
   let hoveredId = null;
   let trackedId = null;
-  /* Entries are rewritten in place each tick; recomputed only when rotationTime moves */
   let positions = null;
   let posTime = NaN;
 
-  /* Caches cleared on invalidate() — editor edits land while the map is inactive */
   const tierCache = new Map();
   const orbitCache = new Map();
   const laneCache = new Map();
@@ -190,7 +177,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   let labelsPrimed = false;
   const declutter = new Map();
   let lastDeclutterAt = 0;
-  /* Camera the static label container was built against; slOx/slOy hold the whole-px pan since then */
+  /* Camera the static labels were placed against, and the whole-px pan since */
   let slAnchor = null;
   let slOx = 0, slOy = 0;
   const cands = [];
@@ -200,7 +187,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   let flyAnim = null;
   const keys = {};
-  /* Waypoints: {id} anchors to a body and tracks its orbit; {x, z} is a fixed point */
+  /* {id} follows a body, {x, z} is a fixed point */
   const measurePts = [];
   let measureDone = false;
 
@@ -211,7 +198,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return hit ? { id: hit } : { x: wx(e.clientX), z: wz(e.clientY) };
   }
 
-  /* Dedup adjacent waypoints — double-click otherwise stacks the same spot 3× */
+  /* A double-click sends the same spot 3× */
   function pushWaypoint(wp) {
     const last = measurePts[measurePts.length - 1];
     if (last && (last.id || wp.id ? last.id === wp.id
@@ -224,7 +211,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     measureDone = false;
   }
 
-  /* Releasing here must also free the 3D camera, or it stays glued to the old body */
+  /* onUntrack frees the 3D camera too */
   function releaseTracking() {
     if (!trackedId) return;
     trackedId = null;
@@ -235,6 +222,8 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   let lastMouseX = window.innerWidth / 2, lastMouseY = window.innerHeight / 2;
   let dragging = false, dragMoved = false;
   let dragStartX = 0, dragStartY = 0, dragCx = 0, dragCz = 0;
+  const pointers = new Map();
+  let gestureType = '', pinchAt = null;
 
   let lastBarK = -1;
 
@@ -248,6 +237,12 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     callbacks.onWake?.();
   }
 
+  mapFilter.onChange(() => {
+    if (hoveredId && !mapFilter.shown(hoveredId)) hoveredId = null;
+    markDirty();
+  });
+  let filterRev = 0;
+
   function ensurePositions(rotationTime) {
     if (!positions) { positions = new Map(); posTime = NaN; }
     if (rotationTime !== posTime) {
@@ -257,7 +252,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return positions;
   }
 
-  /* Everything a zone label bakes in at build time: id, name, anchor, faction color */
   function zoneSignature(data) {
     let sig = '';
     for (const zid in data.zones) {
@@ -268,8 +262,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return sig;
   }
 
-  /* Editor-edit variant of invalidate(): same cache drops, but labels whose body, text, tier,
-     and container still match survive, so a slider drag doesn't re-fade every label per tick */
+  /* invalidate(), but matching labels survive, so an editor slider drag doesn't re-fade them */
   function refreshData() {
     staleData = false;
     labelsPrimed = false;
@@ -326,7 +319,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     }
   }
 
-  /* Remember where the user left the map */
   let saveTimer = 0;
   function queueSave() {
     clearTimeout(saveTimer);
@@ -370,7 +362,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     markDirty();
   }
 
-  /* Monitor hops and browser zoom change the DPR without always firing a resize */
+  /* Monitor hops and browser zoom can change the DPR with no resize event */
   function watchDpr() {
     const mq = window.matchMedia?.('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)');
     mq?.addEventListener('change', () => { resize(); watchDpr(); }, { once: true });
@@ -393,11 +385,9 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       spectral,
       portrait,
       size: (DOT_SIZE[tier] ?? 1.5) * (portrait ? PORTRAIT_SCALE : 1),
-      /* Fixed-coordinate bodies never move in 2D; their labels ride the static container */
       fixed: !!body.position,
       rgb: hexToRgb(color),
       specRgb: spectral ? hexToRgb(spectral) : null,
-      /* Per-colorT style strings and the local-space halo gradient, reused while nothing changes */
       colorT: NaN, fill: '', halo0: '', halo1: '', halo2: '',
       halo: null, haloR: 0
     };
@@ -405,21 +395,15 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return info;
   }
 
-  /* Tiers at 2048 and 4096 plus the native size, picked per bake by texels per device px. The native
-     tier alone serves everything above 4.096 texels/unit (no 8192 copy of a 12k image: the memory
-     isn't worth a milder downscale). Firefox caches canvas sources only up to 5280², so a native
-     size above 4096 is cut into tiles. */
   const TIER_SIZES = [2048, 4096];
+  /* Firefox caches canvas sources only up to 5280², so a bigger native size is cut into tiles */
   const TIER_WHOLE_MAX = 4096;
-  /* 8192 → 2×2 and 12288 → 3×3 tiles, and a bake draws only the tiles it touches */
   const TILE = 4096;
-  /* Overlap texels per interior tile side (tiles top out at 4100²), so a seam's filter taps read
-     the real neighbor instead of a clamped edge */
+  /* Overlap texels, so filtering at a seam reads the real neighbor */
   const TILE_PAD = 2;
   const yieldTask = () => new Promise((r) => setTimeout(r, 0));
   const imgSrc = (img) => img.currentSrc || img.src;
 
-  /* Swaps in a layer's tier list and closes the tiers it drops; a bake drawn from those can't survive */
   function setTiers(L, tiers) {
     const keep = new Set(tiers);
     let dropped = false;
@@ -436,15 +420,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     markDirty();
   }
 
-  /* Everything reads straight from the <img>, one bitmap in flight at a time, and each intermediate
-     closes as soon as the next exists: no full-size copy is ever held. A newer source revision
-     abandons the build and closes whatever it made. */
+  /* Never holds a full-size copy: one bitmap in flight, each closed once the next exists */
   async function buildTiers(L, rev) {
     const img = L.img, src = imgSrc(img);
     const stale = () => rev !== L.rev || !img.complete || imgSrc(img) !== src;
     if (stale() || !img.naturalWidth) return;
     const n = img.naturalWidth;
-    /* A source swap keeps the old set on screen until the new one is whole */
+    /* A source swap shows the old set until the new one is whole */
     const progressive = !L.tiers.length;
     const made = [];
     const held = new Set();
@@ -457,7 +439,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     };
     const resize = (from, s) => createImageBitmap(from, { resizeWidth: s, resizeHeight: s, resizeQuality: 'high' });
     try {
-      /* Down the chain in steps of at most 2× (clean box filtering whatever the resize filter) */
+      /* Steps of at most 2×, for clean box filtering whatever the resize filter */
       let prev = null;
       for (const s of TIER_SIZES.filter((s) => s < n).reverse()) {
         let from = prev || img, fromN = prev ? prev.width : n, tmp = null;
@@ -485,7 +467,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
             const u1 = Math.min(n, u + TILE), v1 = Math.min(n, v + TILE);
             const bx = Math.max(0, u - TILE_PAD), by = Math.max(0, v - TILE_PAD);
             const bw = Math.min(n, u1 + TILE_PAD) - bx, bh = Math.min(n, v1 + TILE_PAD) - by;
-            /* The same-size resize forces a real copy; a plain crop would pin the whole decode */
+            /* The same-size resize forces a copy; a plain crop pins the whole decode */
             const bmp = own(await createImageBitmap(img, bx, by, bw, bh, { resizeWidth: bw, resizeHeight: bh }));
             tiles.push({ bmp, u0: u, v0: v, u1, v1, bx, by });
             if (stale()) return;
@@ -496,13 +478,14 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       if (stale()) return;
       made.push({ n, tiles });
       publish();
+      const full = img.dataset.src;
+      if (full && !src.endsWith(full)) img.src = full;
     } catch (e) {
       if (!stale()) console.warn('[map2d] ' + L.name + ' tiers:', e);
     } finally {
       for (const b of held) b.close();
     }
   }
-  /* Serialized so only one tier is ever being built; a repeat load of the same source is a no-op */
   let tierQueue = Promise.resolve();
   function queueTiers(L) {
     const src = imgSrc(L.img);
@@ -512,13 +495,12 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     tierQueue = tierQueue.then(() => buildTiers(L, rev));
   }
 
-  /* Lowest tier with at least one texel per device px, else the sharpest there is */
+  /* Lowest tier with a texel per device px, else the sharpest */
   function pickTier(tiers, kd) {
     for (const t of tiers) if (t.n / 1000 >= kd) return t;
     return tiers[tiers.length - 1] || null;
   }
 
-  /* Firmament space → screen mapping shared by the bg layer transform and live stars */
   function firmamentGeom() {
     const pk = Math.pow(k / K_DEFAULT, 0.1);
     const side = Math.max(viewW, viewH) * 1.25 * pk;
@@ -529,10 +511,9 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return { side, dx: viewW / 2 - side / 2 - offX, dz: viewH / 2 - side / 2 - offZ };
   }
 
-  /* Lightmap + asteroid layers bake a margin slice; pan and moderate zoom ride the CSS transform,
-     so a pan costs no raster work until the margin is actually exhausted. Both share one baker. */
+  /* Bakes overscan the viewport, so a pan or moderate zoom only writes a CSS transform */
   const LM_MARGIN = 1.5;
-  /* A pan rebake centers this share of the margin ahead of the camera, so straight pans rebake less */
+  /* Share of the margin a mid-pan rebake shifts ahead of the camera */
   const LEAD = 0.6;
 
   function takeRaster() {
@@ -541,12 +522,10 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return true;
   }
 
-  /* Soft-rebake slack is three draws of margin burn, so a rebake deferred two frames never shows an edge */
+  /* Three draws of slack, so a rebake deferred two frames never shows an edge */
   const softRoom = (room, rate) => rate > 0 && room < Math.max(48, rate * 3);
 
-  /* Draws device rows [y0, y1) of bake b into c (identity transform) with row y0 at the top.
-     Every interior edge (tile seam, bake edge, grade band cut) draws a few texels past itself and
-     clips at a whole device px, so edge clamping lands off-screen whatever the backend samples. */
+  /* Draws device rows [y0, y1) of b. Edges overdraw, then clip at whole px, so edge clamping never shows. */
   function drawRegion(c, b, y0, y1) {
     const t = b.tier, n = t.n, tpu = n / 1000, kd = b.k * b.dpr;
     const devX = (u) => (u / tpu - 500 - b.wx0) * kd;
@@ -562,7 +541,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       const u0 = Math.max(tl.u0, ru0), u1 = Math.min(tl.u1, ru1);
       const v0 = Math.max(tl.v0, rv0), v1 = Math.min(tl.v1, rv1);
       if (u1 <= u0 || v1 <= v0) continue;
-      /* Clip edges: image border → a px clear of the draw; seam → rounded; region cut → exact */
+      /* Image border → a px clear of the draw; seam → rounded; region cut → exact */
       const cx0 = u0 === 0 ? Math.floor(devX(0)) - 1 : u0 === tl.u0 ? Math.round(devX(u0)) : 0;
       const cx1 = u1 === n ? Math.ceil(devX(n)) + 1 : u1 === tl.u1 ? Math.round(devX(u1)) : b.pw;
       const cz0 = v0 === 0 ? Math.floor(devZ(0)) - 1 : v0 === tl.v0 ? Math.round(devZ(v0)) : y0;
@@ -591,7 +570,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const layerCanvas = L.canvas;
     const w = Math.ceil(viewW * LM_MARGIN), h = Math.ceil(viewH * LM_MARGIN);
     const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-    /* Reassigning the size reallocates and clears the backing store even when it's unchanged */
+    /* Setting a canvas size reallocates it, even when unchanged */
     const c = layerCanvas.getContext('2d');
     const resized = layerCanvas.width !== pw || layerCanvas.height !== ph;
     if (resized) {
@@ -619,8 +598,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return b;
   }
 
-  /* Rebakes now when a pan or zoom-out uncovers the viewport; on the next free draw when the margin
-     runs low, the scale drifts, or a better tier fits. Then writes the CSS transform. */
   function positionLayer(L, zooming) {
     const want = pickTier(L.tiers, k * dpr);
     if (!want) return;
@@ -649,9 +626,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     if (L.tf !== tf) { L.canvas.style.transform = tf; L.tf = tf; if (PERF) pc.layerTf++; }
   }
 
-  /* Graded lightmap double buffer: after the camera sits still for GRADE_IDLE_MS, a CPU canvas
-     rasters the current bake with the grade baked in, one band per frame, then swaps in for the
-     live layer (which keeps its CSS grade). Any rebake drops back to the live layer. */
+  /* At rest, a second canvas rasters the bake with the grade baked in, a band per frame, then swaps in */
   const GRADE_IDLE_MS = 500;
   const GRADE_BANDS = 12;
   let gradeCanvas = null, gradeCtx = null, gradeScratch = null;
@@ -661,8 +636,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     gradeCanvas.classList.add('gx-m2-baked');
     gradeCanvas.style.display = 'none';
     lmLayerCanvas.after(gradeCanvas);
-    /* willReadFrequently keeps it on the CPU: a filter on a GPU canvas reads the whole surface
-       back first, which is what hitched pans */
+    /* Kept on the CPU: a filter on a GPU canvas reads the whole surface back first */
     gradeCtx = gradeCanvas.getContext('2d', { willReadFrequently: true });
   }
   let gradeJob = null, gradedBake = null, gradeShown = false, gradeTf = '';
@@ -683,7 +657,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   const gradeWanted = () => !!gradeCanvas && !!lmL.bake && gradedBake !== lmL.bake;
 
-  /* Each band draws only its own rows, from the live bake's own tier, so graded and live pixels match */
   function stepGrade() {
     const now = performance.now();
     if (!gradeWanted() || settleAt || dragging || flyAnim || now - lastMoveAt < GRADE_IDLE_MS) return;
@@ -756,8 +729,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     positionLayer(astL, zooming);
   }
 
-  /* Map-table framing: rim ring + outside vignette, drawn whenever any of it touches the
-     CSS-px rect (x0, y0)–(x1, y1) of context `c` */
   function drawRim(c, x0, y0, x1, y1) {
     const r = WORLD_R * k;
     const rx = sx(0), rz = sz(0);
@@ -770,7 +741,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       if (PERF) pc.gradients++;
       vg.addColorStop(0, 'rgba(8,8,18,0)');
       vg.addColorStop(1, 'rgba(8,8,18,0.6)');
-      /* Even-odd fill of rect + rim circle paints only outside the rim, with no clip mask pass */
+      /* Even-odd paints only outside the rim, with no clip mask pass */
       c.fillStyle = vg;
       c.beginPath();
       c.rect(x0, y0, x1 - x0, y1 - y0);
@@ -790,15 +761,14 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     c.stroke();
   }
 
-  /* Conservative: false only when the stroke can't touch the rect, including the zoomed-in
-     case where the rect sits wholly inside the ellipse (sub-px dashes cost per circumference) */
+  /* False when the rect misses the stroke, inside included: sub-px dashes cost per circumference */
   function zoneTouches(ex, ez, a, b, rot, x0, y0, x1, y1) {
     const pad = 2;
     const co = Math.cos(rot), si = Math.sin(rot);
     const hx = Math.sqrt(a * a * co * co + b * b * si * si);
     const hz = Math.sqrt(a * a * si * si + b * b * co * co);
     if (ex + hx < x0 - pad || ex - hx > x1 + pad || ez + hz < y0 - pad || ez - hz > y1 + pad) return false;
-    /* Every corner inside the ellipse scaled by rho keeps the rect ≥ pad from its edge */
+    /* All corners inside the ellipse scaled by rho: the rect clears its edge by pad */
     const rho = 1 - pad / Math.min(a, b);
     if (rho <= 0) return true;
     const rho2 = rho * rho;
@@ -831,9 +801,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     c.restore();
   }
 
-  /* Rim + zones don't move with time, so they raster once per camera into an overscanned cache that
-     is always the same size (no reallocation). At rest it's built on the exact camera and blitted at a
-     whole-device-px offset, which is bit-exact; mid-pan it slides by whole device px. */
+  /* Overscanned rim and zone cache: exact at rest, slid by whole device px mid-pan */
   const vecCanvas = document.createElement('canvas');
   const vecCtx = vecCanvas.getContext('2d');
   const VEC_MARGIN = 1.5;
@@ -852,7 +820,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       vecCtx.setTransform(1, 0, 0, 1, 0, 0);
       vecCtx.clearRect(0, 0, pw, ph);
     }
-    /* Mid-pan builds shift the cache ahead along the pan by whole device px */
     const sp = lead ? Math.hypot(panVx, panVz) : 0;
     const lx = sp > 0.5 ? Math.round(LEAD * ox * panVx / sp) : 0;
     const ly = sp > 0.5 ? Math.round(LEAD * oy * panVz / sp) : 0;
@@ -881,7 +848,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     /* drawImage throws on a zero-size source (collapsed window) */
     if (!canvas.width || !canvas.height) return;
     if (kChanged) {
-      /* Mid-zoom every frame is a new scale; a cache would only add a copy */
+      /* Every zoom frame is a new scale, so a cache only adds a copy */
       drawRim(ctx, 0, 0, viewW, viewH);
       drawZones(ctx, 0, 0, viewW, viewH);
       return;
@@ -893,7 +860,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       const rate = vec.room - room;
       vec.room = room;
       const exact = vec.cx === cx && vec.cz === cz;
-      /* A deferred rest rebuild blits the whole-px approximation for one frame, then goes exact */
       const rebuild = room < 0 || (settled ? !exact && takeRaster() : softRoom(room, rate) && takeRaster());
       if (!rebuild) {
         blitVec(dx, dy);
@@ -917,6 +883,8 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     for (const id in data.bodies) {
       const body = data.bodies[id];
       if (!body.parentId || body.position) continue;
+      const vis = mapFilter.alpha(id);
+      if (vis <= 0) continue;
       const meta = systems.getBodyMeta(id);
       if (!meta?.orbital) continue;
       const pp = positions.get(meta.parentId);
@@ -925,7 +893,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       const reach = meta.orbital.a * (1 + meta.orbital.e) * k;
       if (px + reach < -margin || px - reach > viewW + margin ||
           pz + reach < -margin || pz - reach > viewH + margin) continue;
-      /* Cached Path2D in parent-local world units — one stroke call per orbit */
+      /* Parent-local, in map units */
       let path = orbitCache.get(id);
       if (!path) {
         const pts = systems.sampleOrbitXZ(id);
@@ -940,14 +908,14 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       ctx.translate(px, pz);
       ctx.scale(k, k);
       ctx.lineWidth = 3 / k;
+      ctx.globalAlpha = alpha * vis;
       ctx.stroke(path);
       ctx.restore();
     }
     ctx.restore();
   }
 
-  /* The gradient lives in world units (lanes stroke under a uniform world transform, which keeps
-     Firefox's AA-stroke fast path), so it survives pans and zooms; only a moving endpoint rebuilds it */
+  /* In map units, so it survives pans and zooms; the uniform transform keeps Firefox's AA-stroke fast path */
   function laneGradient(lane, x1, z1, x2, z2) {
     let lc = laneCache.get(lane);
     if (!lc || lc.x1 !== x1 || lc.z1 !== z1 || lc.x2 !== x2 || lc.z2 !== z2) {
@@ -975,7 +943,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return lc.grad;
   }
 
-  /* Lanes run body-center to body-center — dots occlude the endpoints, exactly like 3D */
   function drawLanes() {
     const data = systems.getData();
     ctx.save();
@@ -1009,11 +976,11 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   }
 
   function dotAlpha(id, info, mapScale) {
-    if (mapScale < (DOT_SHOW[info.tier] ?? 0)) return 0;
+    if (id !== selectedId && id !== trackedId && mapScale < (DOT_SHOW[info.tier] ?? 0)) return 0;
     if (info.tier === 'landmark' && id !== 'smbh' && mapScale > LANDMARK_FADE) {
       return Math.max(0, 1 - (mapScale - LANDMARK_FADE));
     }
-    return 1;
+    return mapFilter.alpha(id);
   }
 
   function dotRadius(info, mapScale) {
@@ -1025,10 +992,9 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   const smbhRadius = (mapScale) => 18 + Math.min(mapScale, 20) * 1.35;
 
-  /* Glow gradient in local space around the hole, drawn under a translate so it survives pans */
+  /* Gradients in local space, drawn under a translate, survive pans */
   let smbhGlow = null, smbhGlowR = NaN;
 
-  /* The heart of the galaxy deserves better than a dot: black core, photon ring, glow */
   function drawSMBH(mapScale) {
     const p = positions.get('smbh');
     if (!p) return;
@@ -1067,12 +1033,20 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     ctx.restore();
   }
 
-  /* Faction → spectral lerp strings, rebuilt only when the zoom-driven colorT changes */
-  function dotColors(info, colorT) {
+  /* A dot's color without its faction */
+  function plainRgb(id) {
+    const { bodies } = systems.getData(), body = bodies[id];
+    if (!body.factionId) return bodyInfo(id).rgb;
+    if (body.type !== 'planet' && body.type !== 'moon') return hexToRgb(mapFilter.STEEL);
+    return hexToRgb(surfaceColor(id, bodies));
+  }
+
+  function dotColors(info, id, zoomT, plain) {
+    const colorT = info.specRgb ? Math.max(plain, zoomT) : plain;
     if (info.colorT === colorT) return;
     info.colorT = colorT;
-    const a = info.rgb, b = info.specRgb;
-    const rgb = !b || colorT <= 0 ? a : colorT >= 1 ? b
+    const a = info.rgb, b = colorT > 0 ? info.specRgb ?? (info.plainRgb ??= plainRgb(id)) : null;
+    const rgb = !b ? a : colorT >= 1 ? b
       : [Math.round(a[0] + (b[0] - a[0]) * colorT),
         Math.round(a[1] + (b[1] - a[1]) * colorT),
         Math.round(a[2] + (b[2] - a[2]) * colorT)];
@@ -1083,8 +1057,8 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     info.halo = null;
   }
 
-  /* Resolved against this module. The plain dot draws until the image loads, or if it never does. */
   const portraits = new Map();
+  /* null until it loads */
   function portraitImage(src) {
     let img = portraits.get(src);
     if (img === undefined) {
@@ -1101,7 +1075,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return img && img.complete && img.naturalWidth > 0 ? img : null;
   }
 
-  /* Eased size multipliers. dotRadius applies them, so labels, rings, and hits follow. */
   const boosts = new Map();
   let boostAt = 0;
   function stepBoosts() {
@@ -1126,11 +1099,10 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   }
 
   function drawDots(mapScale) {
-    /* Faction → spectral color lerp as zoom increases (matches 3D crossfade) */
-    const colorT = Math.max(0, Math.min(1, (mapScale - 4) / 11));
+    const plain = mapFilter.plain(), zoomT = Math.max(0, Math.min(1, (mapScale - 4) / 11));
     const rim = 'rgba(10,10,20,0.75)';
     positions.forEach((p, id) => {
-      if (id === 'smbh') return;   /* Drawn by drawSMBH instead */
+      if (id === 'smbh') return;
       const info = bodyInfo(id);
       if (!info) return;
       const alpha = dotAlpha(id, info, mapScale);
@@ -1139,13 +1111,11 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       const r = dotRadius(info, mapScale);
       const pad = Math.max(20, r * 3);
       if (px < -pad || px > viewW + pad || pz < -pad || pz > viewH + pad) return;
-      dotColors(info, colorT);
+      dotColors(info, id, zoomT, plain);
       ctx.globalAlpha = alpha;
 
-      /* Stars and landmarks get a soft halo so they read against the lightmap */
       if (info.tier === 'star' || info.tier === 'landmark') {
         const gr = r * 3;
-        /* Local-space gradient under a translate: position-free, so pans reuse it */
         if (!info.halo || info.haloR !== r) {
           const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, gr);
           if (PERF) pc.gradients++;
@@ -1209,7 +1179,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     ctx.restore();
   }
 
-  /* All writes first, then all reads: one layout flush for the whole batch instead of one per label */
+  /* All writes, then all reads: one layout flush per batch */
   function createLabels(ids) {
     const data = systems.getData();
     const fixedFrag = document.createDocumentFragment();
@@ -1253,7 +1223,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     for (const zl of zoneEls) { zl.w = zl.el.offsetWidth; zl.h = zl.el.offsetHeight; }
   }
 
-  /* Label top-left for a dot at screen (px, pz), written into out[0..1] */
+  /* Writes the label's top-left, in screen px, to out[0..1] */
   const spot = [0, 0];
   function labelSpot(id, info, L, px, pz, mapScale, out) {
     const dotR = dotRadius(info, mapScale) + 1;
@@ -1264,7 +1234,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     else out[1] = pz - dotR - 3 - L.h;
   }
 
-  /* Whole-px transform writes, skipped when the rounded spot hasn't changed */
   function placeLabel(L, x, y) {
     const tx = Math.round(x), ty = Math.round(y);
     if (L.tx === tx && L.ty === ty) return false;
@@ -1283,7 +1252,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return a;
   }
 
-  /* Overlap resolution by tier priority; a loser needs 2 clear passes to come back (hysteresis) */
+  /* A hidden label needs 2 clear passes to come back, or it flickers */
   function declutterPass(cands, zoneRects) {
     const kept = zoneRects.slice();
     cands.sort((a, b) => a.prio - b.prio);
@@ -1301,8 +1270,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   }
 
   function updateLabels(mapScale, settled) {
-    /* Static container re-anchors at rest and on any scale/viewport change; mid-pan it rides
-       the whole-px offset since the anchor, so fixed labels need no individual writes */
     if (!slAnchor) slAnchor = { cx: NaN, cz: NaN, k: NaN, vw: 0, vh: 0 };
     if (settled || slAnchor.k !== k || slAnchor.vw !== viewW || slAnchor.vh !== viewH) {
       slAnchor.cx = cx; slAnchor.cz = cz; slAnchor.k = k; slAnchor.vw = viewW; slAnchor.vh = viewH;
@@ -1313,11 +1280,10 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       staticLabelLayer.style.transform = ox || oy ? 'translate(' + ox + 'px,' + oy + 'px)' : '';
       if (PERF) pc.staticTf++;
     }
-    /* Anchor-frame screen coords; identical to sx/sz once re-anchored */
     const ax = (x) => (x - slAnchor.cx) * k + viewW / 2;
     const az = (z) => (z - slAnchor.cz) * k + viewH / 2;
 
-    /* Every label up front in one batch (one layout flush) so pans never create or measure mid-gesture */
+    /* Every label up front, so pans never create or measure one */
     if (!labelsPrimed) {
       labelsPrimed = true;
       missing.length = 0;
@@ -1329,9 +1295,10 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     positions.forEach((p, id) => {
       const info = bodyInfo(id);
       if (!info) return;
-      const forced = id === selectedId || id === hoveredId;
+      const forced = id === selectedId || id === trackedId || id === hoveredId;
       let a = labelAlpha(id, info, mapScale);
       if (forced) a = Math.max(a, 1);
+      a *= mapFilter.alpha(id);
       const px = sx(p.x), pz = sz(p.z);
       if (a <= 0 || dotAlpha(id, info, mapScale) <= 0 ||
           px < -150 || px > viewW + 150 || pz < -60 || pz > viewH + 60) {
@@ -1349,7 +1316,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     if (!zonesBuilt) buildZoneLabels();
     if (missing.length) createLabels(missing);
 
-    /* Zone labels: big at overview, gone by mapScale 4 */
     const zoneAlpha = Math.max(0, Math.min(1, (4 - mapScale) / 2));
     const zoneOp = zoneAlpha.toFixed(2);
     zoneRects.length = 0;
@@ -1398,8 +1364,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   const fmtLy = (ly) => Math.round(ly).toLocaleString() + ' ly';
 
-  /* Ctrl+click waypoints → dashed polyline + per-segment ly + cumulative chip.
-     Body-anchored waypoints follow their orbits, so distances update live. */
   function drawMeasure() {
     if (!measurePts.length) return;
     const pts = measurePts.map(measurePt).filter(Boolean);
@@ -1444,7 +1408,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       ctx.fill();
     }
 
-    /* Cumulative chip: rides the cursor while measuring, parks at the endpoint when done */
     if (total > 0) {
       const end = pts[pts.length - 1];
       const bx = (measureDone ? sx(end.x) : lastMouseX) + 16;
@@ -1489,16 +1452,22 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
     ensurePositions(rotationTime);
     const boosting = stepBoosts();
+    const rev = mapFilter.step();
+    if (rev !== filterRev) {
+      filterRev = rev;
+      /* A paused map draws no later frame to give freed label spots back */
+      declutter.clear();
+      lastDeclutterAt = 0;
+    }
     if (PERF) t = perfMark('flatten', t);
-    /* Follow-cam: stay centered on the tracked body as it orbits */
-    if (trackedId && !flyAnim && !dragging) {
+    if (trackedId && !flyAnim && (!dragging || pinchAt)) {
       const tp = positions.get(trackedId);
       if (tp) { cx = tp.x; cz = tp.z; }
     }
     const mapScale = k / K_DEFAULT;
     const kChanged = k !== prevK;
     const moving = kChanged || cx !== prevCx || cz !== prevCz;
-    /* A held drag with a still pointer isn't rest: no exact rebuilds or label re-anchors mid-gesture */
+    /* A held drag with a still pointer isn't rest */
     const settled = !moving && !dragging;
     if (kChanged || settled) {
       panVx = panVz = 0;
@@ -1536,15 +1505,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     drawMeasure();
     if (PERF) t = perfMark('dots+rings', t);
     updateLabels(mapScale, settled);
-    /* A lost raster slot or an easing boost needs another draw */
-    if (rasterDeferred || boosting) dirty = true;
+    if (rasterDeferred || boosting || mapFilter.animating()) dirty = true;
     if (PERF) {
       pc.drawMs += perfMark('labels', t) - t0;
       perfN++;
     }
   }
 
-  /* Per-section averages per draw, printed on a wall-clock beat so an open console stays cheap */
   function perfPrint() {
     const now = performance.now();
     if (now - perfPrintAt < 2000) return;
@@ -1582,7 +1549,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       : bestLy.toLocaleString() + ' ly';
   }
 
-  /* Zoom about a screen-space anchor so that world point stays put */
   function zoomAt(factor, ax, ay) {
     const newK = Math.min(Math.max(k * factor, kMin), K_MAX);
     if (newK === k) return;
@@ -1595,7 +1561,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     markDirty();
   }
 
-  /* Q/E zoom toward the selected body if any, else the cursor */
   function zoomFocal(factor) {
     let ax = lastMouseX, ay = lastMouseY;
     if (selectedId && positions) {
@@ -1605,17 +1570,17 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     zoomAt(factor, ax, ay);
   }
 
-  function hitTest(mx, my) {
+  function hitTest(mx, my, reach = 8) {
     if (!positions) return null;
     const mapScale = k / K_DEFAULT;
     let best = null, bestD2 = Infinity;
     positions.forEach((p, id) => {
       const info = bodyInfo(id);
-      if (!info || dotAlpha(id, info, mapScale) <= 0) return;
+      if (!info || !mapFilter.shown(id) || dotAlpha(id, info, mapScale) <= 0) return;
       const dx = sx(p.x) - mx, dy = sz(p.z) - my;
       const d2 = dx * dx + dy * dy;
       const base = id === 'smbh' ? smbhRadius(mapScale) : dotRadius(info, mapScale);
-      const r = Math.max(base + 4, 8);
+      const r = Math.max(base + 4, reach);
       if (d2 < r * r && d2 < bestD2) { best = id; bestD2 = d2; }
     });
     return best;
@@ -1626,7 +1591,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const p = positions.get(id);
     if (!p) return;
     trackedId = id;
-    /* Mirror the track into 3D so it survives a view switch */
+    /* 3D tracks it too, so it survives a view switch */
     callbacks.onTrack?.(id);
     const info = bodyInfo(id);
     const targetScale = info.tier === 'landmark' ? 2 : info.tier === 'star' ? 4 : info.tier === 'gng' ? 8 : 6;
@@ -1663,13 +1628,12 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   const keysHeld = () => keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD || keys.KeyQ || keys.KeyE;
 
-  /* Called from the main RAF every frame while in 2D view. Orbital drift and twinkle draw at
-     display rate; returns whether 2D still needs frames (false lets a paused loop park). */
+  /* False lets a paused loop park */
   function frame(delta, rotationTime, rotating) {
     if (!active) return false;
     if (PERF) pc.frames++;
     if (staleData) refreshData();
-    /* T=0 while paused still changes the clock — repaint once so the reset shows */
+    /* T=0 changes the clock even while paused */
     if (!rotating && rotationTime !== lastRotTime) markDirty();
     lastRotTime = rotationTime;
     if (flyAnim) stepFly();
@@ -1679,7 +1643,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       settleAt = performance.now() + 200;
     } else if (settleAt && performance.now() >= settleAt) {
       settleAt = 0;
-      markDirty();   /* one clean rebake at the tight thresholds */
+      markDirty();
     }
 
     if (keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD) {
@@ -1696,39 +1660,81 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     if (keys.KeyE) zoomFocal(1 + ZOOM_SPEED);
     else if (keys.KeyQ) zoomFocal(1 - ZOOM_SPEED);
 
-    /* Paused idle = zero redraws; a draw that moved the camera owes one settle draw */
     if (dirty || rotating || restPending) {
       dirty = false;
       draw(rotationTime);
       updateScaleBar();
     }
-    /* Stays awake through the idle wait and band steps so a paused loop still finishes the grade */
     const grading = gradeWanted() && !dragging;
     if (grading) stepGrade();
     if (PERF) perfPrint();
     return rotating || dirty || restPending || grading || !!flyAnim || settleAt !== 0 || !!keysHeld();
   }
 
-  canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    dragging = true;
-    dragMoved = false;
-    dragStartX = e.clientX;
-    dragStartY = e.clientY;
+  const reach = (e) => e.pointerType === 'touch' ? 22 : 8;
+
+  function startDrag({ x, y }) {
+    dragStartX = x;
+    dragStartY = y;
     dragCx = cx;
     dragCz = cz;
-    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointers have no capture */ }
+  }
+
+  function pinch() {
+    const [a, b] = pointers.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1) };
+  }
+
+  function liftPointer(e) {
+    if (!pointers.delete(e.pointerId)) return;
+    pinchAt = pointers.size > 1 ? pinch() : null;
+    dragging = pointers.size > 0;
+    if (pointers.size === 1) startDrag(...pointers.values());
+    /* A drag held still can park the loop; this restarts the idle grade */
+    markDirty();
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || (dragging && e.pointerType !== gestureType)) return;
+    if (e.isPrimary) pointers.clear();
+    gestureType = e.pointerType;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    dragging = true;
+    dragMoved = pointers.size > 1;
+    pinchAt = dragMoved ? pinch() : null;
+    startDrag({ x: e.clientX, y: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
   });
 
   canvas.addEventListener('pointermove', (e) => {
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
-    if (dragging) {
-      const dx = e.clientX - dragStartX;
-      const dy = e.clientY - dragStartY;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { dragMoved = true; releaseTracking(); }
-      cx = dragCx - dx / k;
-      cz = dragCz - dy / k;
+    const held = pointers.get(e.pointerId);
+    if (held) { held.x = e.clientX; held.y = e.clientY; }
+    if (pinchAt) {
+      const now = pinch();
+      flyAnim = null;
+      if (!trackedId) {
+        cx -= (now.x - pinchAt.x) / k;
+        cz -= (now.y - pinchAt.y) / k;
+        clampCam();
+      }
+      zoomAt(now.gap / pinchAt.gap, trackedId ? viewW / 2 : now.x, trackedId ? viewH / 2 : now.y);
+      pinchAt = now;
+      queueSave();
+      markDirty();
+      return;
+    }
+    if (held) {
+      const touch = e.pointerType === 'touch';
+      const far = Math.max(Math.abs(held.x - dragStartX), Math.abs(held.y - dragStartY)) > (touch ? 8 : 3);
+      if (touch && !dragMoved) {
+        if (!far) return;
+        startDrag(held);
+      }
+      if (far) { dragMoved = true; releaseTracking(); }
+      cx = dragCx - (held.x - dragStartX) / k;
+      cz = dragCz - (held.y - dragStartY) / k;
       clampCam();
       queueSave();
       flyAnim = null;
@@ -1741,38 +1747,37 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       canvas.style.cursor = hit ? 'pointer' : '';
       markDirty();
     }
-    if (measurePts.length && !measureDone) markDirty();   /* live rubber-band segment */
+    if (measurePts.length && !measureDone) markDirty();
   });
 
-  canvas.addEventListener('pointercancel', () => { dragging = false; });
+  canvas.addEventListener('pointercancel', liftPointer);
+  canvas.addEventListener('lostpointercapture', liftPointer);
 
   canvas.addEventListener('pointerup', (e) => {
-    if (e.button !== 0 || !dragging) return;
-    dragging = false;
-    /* A drag held still can let the loop park; releasing must restart the idle grade */
-    markDirty();
-    if (dragMoved) return;
+    if (!pointers.has(e.pointerId)) return;
+    liftPointer(e);
+    if (e.button !== 0 || dragMoved) return;
     if (e.ctrlKey) {
       if (measureDone) clearMeasure();
       pushWaypoint(measureWaypoint(e));
       markDirty();
       return;
     }
-    const hit = hitTest(e.clientX, e.clientY);
+    const hit = hitTest(e.clientX, e.clientY, reach(e));
     if (hit) callbacks.onSelect?.(hit);
     else callbacks.onDeselect?.();
   });
 
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    /* Any right-click parks an active measurement (Ctrl+R-click screenshots in Firefox!) */
+    /* Any right-click, since Ctrl+right-click takes a screenshot in Firefox */
     if (measurePts.length && !measureDone) {
       pushWaypoint(measureWaypoint(e));
       measureDone = true;
       markDirty();
       return;
     }
-    const hit = hitTest(e.clientX, e.clientY);
+    const hit = hitTest(e.clientX, e.clientY, reach(e));
     if (hit) {
       callbacks.onSelect?.(hit);
       flyTo(hit);
@@ -1787,9 +1792,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     zoomAt(1 - e.deltaY * 0.001, e.clientX, e.clientY);
   }, { passive: false });
 
-  /* Double-click: focus a body, or glide 2× deeper anchored at the cursor */
   canvas.addEventListener('dblclick', (e) => {
-    /* Measuring? Double-click parks it (zoom-in gets the gesture back afterward) */
     if (measurePts.length && !measureDone) {
       pushWaypoint(measureWaypoint(e));
       measureDone = true;
@@ -1827,15 +1830,20 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const c in keys) keys[c] = false; });
+  const releaseKeys = () => { for (const c in keys) keys[c] = false; };
+  window.addEventListener('blur', releaseKeys);
 
   window.addEventListener('resize', resize);
-  for (const L of [lmL, astL]) {
-    if (!L.img) continue;
-    if (L.img.complete) queueTiers(L);
-    L.img.addEventListener('load', () => queueTiers(L));
+  for (const L of [lmL, astL]) L.img?.addEventListener('load', () => queueTiers(L));
+  /* Waits for the map to open: the 12k set decodes to over 1 GB. buildTiers swaps the 4k file for it. */
+  function wakeLayers() {
+    for (const { img } of [lmL, astL]) {
+      if (!img?.dataset.src) continue;
+      if (!img.src) img.src = img.dataset.src.replace(/-\d+k\./, '-4k.');
+      else if (img.complete && !img.naturalWidth) img.src = img.src; // Retries a failed load
+    }
   }
-  /* Remeasure once webfonts land — pre-load widths are wrong for declutter */
+  /* Widths measured before the webfonts load are wrong */
   document.fonts?.ready.then(() => {
     for (const L of labelEls.values()) { L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; }
     for (const zl of zoneEls) { zl.w = zl.el.offsetWidth; zl.h = zl.el.offsetHeight; }
@@ -1859,8 +1867,9 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     frame,
     flyTo,
     resetView,
+    releaseKeys,
     invalidate,
-    /* Deferred so an edit's autosave + rebuildMarkers pair costs one rebuild, after both land */
+    /* Deferred, so an edit's autosave and rebuildMarkers cost one rebuild */
     dataChanged() {
       staleData = true;
       markDirty();
@@ -1869,12 +1878,16 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       active = v;
       clearMeasure();
       if (v) {
+        wakeLayers();
         invalidate();
         lastBarK = -1;
         resize();
       } else {
-        /* Pointer leaves without a move event — else a stale hover ring greets the return */
+        /* The pointer leaves with no move event */
         hoveredId = null;
+        pointers.clear();
+        pinchAt = null;
+        dragging = false;
         markDirty();
       }
     },
@@ -1882,7 +1895,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       selectedId = id;
       markDirty();
     },
-    /* 3D-side track state syncs in through these — no callbacks, or we'd loop */
+    /* 3D syncs in through these two, so a callback here loops */
     setTracked(id) {
       trackedId = id;
       markDirty();

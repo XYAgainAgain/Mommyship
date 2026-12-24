@@ -1,7 +1,8 @@
 import { PLANET_SUBTYPES } from './planet-subtypes.js';
 import { escapeHtml } from './escape-html.js';
+import { keplerPeriod, realOrbitKm } from './orbital.js';
 
-/* Storage-blocked browsers throw SecurityError; a module-scope throw would kill the whole import chain */
+/* Blocked storage throws, which at module scope kills the whole import chain */
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
 
@@ -14,7 +15,7 @@ const updateControlsVisibility = () => ctx.updateControlsVisibility();
 function bindEditor(c) { ctx = c; }
 function setEditorSystems(s) { editorSystems = s; }
 
-/* Editor mode state — expires after 5 min of inactivity so it's opt-in each session */
+/* Idle time after which a reload leaves editor mode */
 const EDITOR_COOLDOWN_MS = 5 * 60 * 1000;
 const lastEditTime = parseInt(lsGet('mommyship-galaxy-editor-ts') || '0', 10);
 let editorMode = lsGet('mommyship-galaxy-editor') === 'true'
@@ -24,7 +25,7 @@ let editorDirty = false;
 let colorPickerOpen = false;
 let deleteTimer = null;
 
-/* Keyed by body so a second body's edit flushes the first instead of canceling it */
+/* A second body's edit flushes the first one's rebake instead of canceling it */
 let rebakePending = null;
 function scheduleRebake(id) {
   if (rebakePending) {
@@ -41,13 +42,11 @@ function scheduleRebake(id) {
   rebakePending = { id, run, timer: setTimeout(run, 100) };
 }
 
-/* Undo/redo — body state snapshots, 15-step circular buffer */
 const UNDO_MAX = 15;
+/* Entries are { id, state }, or { bodies, lanes } for a delete; a null state means the key was absent */
 const undoStack = [];
 let undoPos = -1;
 
-/* Two entry shapes: single-body { id, state } and compound { bodies, lanes } for a
-   cascade delete. A null state/lane in either map means "this key was absent". */
 const cloneState = (v) => (v ? JSON.parse(JSON.stringify(v)) : null);
 
 function pushEntry(entry) {
@@ -63,12 +62,11 @@ function pushUndo(bodyId) {
   pushEntry({ id: bodyId, state: cloneState(body) });
 }
 
-/* removeBody cascades, so one entry has to carry the whole doomed subtree and its lanes */
 function pushUndoRemoved(removed) {
   if (removed?.bodies) pushEntry({ bodies: removed.bodies, lanes: removed.lanes });
 }
 
-/* Live state of exactly the keys an entry covers, so applying it is the entry's inverse */
+/* The live state of the keys an entry covers, which makes it that entry's inverse */
 function snapshotOf(entry) {
   if (!entry.bodies) return { id: entry.id, state: cloneState(ctx.galaxyData.bodies[entry.id]) };
   const bodies = {}, lanes = {};
@@ -102,17 +100,15 @@ function restoreState(entry) {
   }
   editorSystems.rebuildMarkers();
   markDirty();
-  /* Always re-select the undone body so the user sees the change */
   if (ctx.galaxyData.bodies[ids[0]]) selectBody(ids[0]);
   else deselectBody();
 }
 
-/* Invariant after any undo/redo: the applied state is undoStack[undoPos + 1]; undoPos is the next undo target */
+/* After any undo or redo, undoStack[undoPos + 1] is the applied state and undoPos is the next to undo */
 function editorUndo() {
   if (undoPos < 0) return;
   const entry = undoStack[undoPos];
-  /* Bank the live state unless the successor slot already holds it — consecutive undos of
-     one body would otherwise insert duplicates and stretch the redo chain unboundedly */
+  /* Skipped when the next slot holds the live state, or repeated undos grow the redo chain without end */
   const live = snapshotOf(entry);
   const succ = undoStack[undoPos + 1];
   if (!succ || JSON.stringify(succ) !== JSON.stringify(live)) {
@@ -137,31 +133,28 @@ function markDirty() {
   editorDirty = true;
   const btn = document.getElementById('ed-export-nav');
   if (btn) btn.classList.add('dirty');
-  /* Warn before leaving with unexported changes */
   window.onbeforeunload = (e) => {
     e.preventDefault();
     return 'Your changes are saved locally but NOT exported!';
   };
 }
 
-/* Canonical subtype lists */
 const PLANET_SUBTYPE_NAMES = PLANET_SUBTYPES.map(s => s.name);
 const SUBTYPES = {
-  star: ['red-dwarf', 'orange-dwarf', 'yellow-dwarf', 'yellow-subgiant', 'blue-giant', 'red-giant', 'red-supergiant', 'white-dwarf', 'brown-dwarf', 'wolf-rayet', 'pulsar', 'binary'],
+  star: ['red-dwarf', 'orange-dwarf', 'yellow-dwarf', 'white-star', 'yellow-subgiant', 'blue-giant', 'red-giant', 'red-supergiant', 'white-dwarf', 'brown-dwarf', 'wolf-rayet', 'pulsar', 'binary'],
   planet: [...PLANET_SUBTYPE_NAMES, 'constructed'],
   moon: [...PLANET_SUBTYPE_NAMES, 'constructed'],
   station: ['port', 'military', 'recreation', 'science', 'fueling'],
   belt: ['constructed'],
   megastructure: ['constructed'],
-  /* Not selectable in v1 — included as canonical reference for future Place mode */
+  /* Shown, but these two can't be edited */
   anomaly: ['black-hole', 'grav-lensing', 'fast-radio-bursts', 'gamma-rays', 'cosmic-void', 'rogue-planet', 'wormhole', 'white-hole', 'rift'],
   nebula: ['emission', 'reflection', 'dark', 'planetary', 'supernova-remnants', 'molecular-cloud', 'Bok-globules', 'Wolf-Rayet']
 };
 
 const CLASSES = ['S', 'A', 'B', 'C', 'D', 'U', 'X'];
 
-/* MK classification dropdown data */
-/* Ordered coldest → hottest, then exotic/rare at the end */
+/* Coldest to hottest, then the exotics */
 const MK_TYPES = [
   { value: 'Y', label: 'Y — Brown Dwarf (icy)' },
   { value: 'T', label: 'T — Brown Dwarf (cold)' },
@@ -184,9 +177,7 @@ const MK_TYPES = [
   { value: 'PSR', label: 'PSR — Pulsar' },
 ];
 
-/* Types that use numeric subclass 0–9 */
 const MK_HAS_SUBCLASS = new Set(['O','B','A','F','G','K','M','L','T','Y','C','WN','WC','WO','DA','DB']);
-/* Types that use luminosity class I–V */
 const MK_HAS_LUMINOSITY = new Set(['O','B','A','F','G','K','M','L','T','Y','C']);
 
 const MK_LUMINOSITIES = [
@@ -197,7 +188,6 @@ const MK_LUMINOSITIES = [
   { value: 'V', label: 'V — Main Sequence' },
 ];
 
-/* Human-readable MK descriptor for header: "K5V" → "Orange Dwarf" */
 const MK_COLOR_NAMES = {
   O: 'Blue', B: 'Blue-White', A: 'White', F: 'Yellow-White',
   G: 'Yellow', K: 'Orange', M: 'Red',
@@ -207,7 +197,6 @@ const MK_COLOR_NAMES = {
   TT: 'T Tauri', PSR: 'Pulsar',
 };
 const MK_LUM_NAMES = { I: 'Supergiant', II: 'Bright Giant', III: 'Giant', IV: 'Subgiant', V: 'Dwarf' };
-/* Approximate display colors for MK types — matches star-params atmoColor palette */
 const MK_DISPLAY_COLORS = {
   O: '#99bbff', B: '#aaccff', A: '#eeeeff', F: '#ffffee',
   G: '#ffee88', K: '#ffaa44', M: '#ff6633',
@@ -216,18 +205,17 @@ const MK_DISPLAY_COLORS = {
   DA: '#eeeeff', DB: '#eeeeff', SD: '#aabbcc',
   TT: '#ffcc66', PSR: '#aaddff',
 };
+/* "K5V" → "Orange Dwarf" */
 function mkDescriptor(raw) {
   if (!raw) return '';
   const parsed = parseMKDropdown(raw);
   if (!parsed.type) return raw.toUpperCase();
   const color = MK_COLOR_NAMES[parsed.type] || parsed.type;
-  /* Types that are self-describing (no luminosity suffix needed) */
   if (['L','T','Y','C','WN','WC','WO','DA','DB','TT','PSR','SD'].includes(parsed.type)) return color;
   const lum = MK_LUM_NAMES[parsed.lum] || '';
   return lum ? (color + ' ' + lum) : color;
 }
 
-/* Parse existing spectralClass string into dropdown values */
 function parseMKDropdown(raw) {
   if (!raw) return { type: '', sub: '', lum: '' };
   const s = raw.trim().toUpperCase();
@@ -237,7 +225,6 @@ function parseMKDropdown(raw) {
     const inner = parseMKDropdown(s.slice(2));
     return { type: 'SD', sub: inner.sub, lum: inner.lum };
   }
-  /* Two-letter prefixes: WN, WC, WO, DA, DB */
   for (const prefix of ['WN', 'WC', 'WO', 'DA', 'DB']) {
     if (s.startsWith(prefix)) {
       const rest = s.slice(prefix.length);
@@ -245,14 +232,12 @@ function parseMKDropdown(raw) {
       return { type: prefix, sub: digit ? digit[0] : '', lum: '' };
     }
   }
-  /* Standard single-letter type */
   const letter = s.charAt(0);
   const digit = s.match(/[0-9]/);
   const lumMatch = s.match(/(I{1,3}|IV|V)$/);
   return { type: letter, sub: digit ? digit[0] : '', lum: lumMatch ? lumMatch[0] : '' };
 }
 
-/* Build subclass <option> HTML based on spectral type */
 function mkSubclassOptions(type, selected) {
   if (!type || !MK_HAS_SUBCLASS.has(type)) return '<option value="">--</option>';
   let html = '<option value="">--</option>';
@@ -262,7 +247,6 @@ function mkSubclassOptions(type, selected) {
   return html;
 }
 
-/* Build luminosity <option> HTML based on spectral type */
 function mkLumOptions(type, selected) {
   if (!type || !MK_HAS_LUMINOSITY.has(type)) return '<option value="">--</option>';
   let html = '<option value="">--</option>';
@@ -272,7 +256,6 @@ function mkLumOptions(type, selected) {
   return html;
 }
 
-/* Assemble spectralClass string from dropdown values */
 function assembleMK(type, sub, lum) {
   if (!type) return null;
   if (type === 'PSR' || type === 'TT') return type;
@@ -283,7 +266,6 @@ function assembleMK(type, sub, lum) {
 }
 const SIZE_NAMES = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
 
-/* Build a <select> dropdown */
 function edSelect(name, value, options, disabled) {
   let html = '<select class="gx-ed-select" data-field="' + escapeHtml(name) + '"' + (disabled ? ' disabled' : '') + '>';
   options.forEach(opt => {
@@ -294,7 +276,6 @@ function edSelect(name, value, options, disabled) {
   return html;
 }
 
-/* Collect every tag used across all bodies + predefined list */
 function getAllTags() {
   const set = new Set(PREDEFINED_TAGS);
   for (const b of Object.values(ctx.galaxyData.bodies)) {
@@ -303,14 +284,12 @@ function getAllTags() {
   return Array.from(set).sort();
 }
 
-/* Editor panel content */
 function buildEditorPanel(body, id) {
   const stats = body.stats || {};
   const vis = body.visual || {};
   const isUneditable = body.type === 'anomaly' || body.type === 'nebula';
   const subtypeList = SUBTYPES[body.type] || [];
 
-  /* Faction + zone dropdown options */
   const factionOpts = [''].concat(Object.keys(ctx.galaxyData.factions));
   const factionLabels = { '': 'None' };
   for (const [k, v] of Object.entries(ctx.galaxyData.factions)) factionLabels[k] = v.name;
@@ -319,13 +298,11 @@ function buildEditorPanel(body, id) {
   const zoneLabels = { '': 'None' };
   for (const [k, v] of Object.entries(ctx.galaxyData.zones)) zoneLabels[k] = v.name;
 
-  /* Size slider step — find index of current size */
   const curSize = (stats.size || '').toUpperCase();
   const sizeIdx = SIZE_NAMES.indexOf(curSize);
 
   let html = '';
 
-  /* Collapsible section helper — open state persisted per session */
   function secOpen(key) {
     const stored = sessionStorage.getItem('gx-ed-' + key);
     if (stored != null) return stored === '1';
@@ -337,17 +314,14 @@ function buildEditorPanel(body, id) {
   }
   const secEnd = '</details>';
 
-  /* Identity section */
   html += sec('Identity', 'identity');
   html += '<div class="gx-ed-field" data-tooltip="Display name for labels &amp; Spoogle Search"><label>Name</label><input class="gx-ed-input" data-field="name" value="' + escapeHtml(body.name) + '"></div>';
   html += '<div class="gx-ed-field" data-tooltip="Informative descriptor shown below the name"><label>Subtitle</label><input class="gx-ed-input" data-field="subtitle" value="' + escapeHtml(body.subtitle) + '" placeholder="optional descriptor"></div>';
 
-  /* Type dropdown */
   html += '<div class="gx-ed-field" data-tooltip="Body classification; changing type resets subtype"><label>Type</label>';
   html += edSelect('type', body.type, ['star', 'planet', 'moon', 'station', 'belt', 'megastructure', 'anomaly', 'nebula'], false);
   html += '</div>';
 
-  /* Subtype dropdown — hidden for stars (MK classification handles it), disabled for anomaly/nebula */
   if (body.type !== 'star') {
     html += '<div class="gx-ed-field" data-tooltip="Determines visual appearance &amp; slider parameters"><label>Subtype</label>';
     html += edSelect('subtype', body.subtype || '', [''].concat(subtypeList), isUneditable);
@@ -355,7 +329,7 @@ function buildEditorPanel(body, id) {
   }
 
   html += '<div class="gx-ed-field" data-tooltip="Safety/vibe rating; no visuals, but stations inherit as subtitle"><label>Class</label>';
-  /* Class lives in two places historically; stats.class is the newer home */
+  /* Some bodies carry class only at the top level */
   html += edSelect('stats.class', stats.class ?? body.class ?? '', [''].concat(CLASSES), false);
   html += '</div>';
 
@@ -375,7 +349,6 @@ function buildEditorPanel(body, id) {
   });
   html += '</select></div>';
 
-  /* MK Spectral Class — only for stars */
   const isStar = body.type === 'star';
   if (isStar) {
     const mkParsed = parseMKDropdown(body.spectralClass || '');
@@ -400,17 +373,14 @@ function buildEditorPanel(body, id) {
 
   const meta = editorSystems?.getBodyMeta(id);
 
-  /* AUTO button helper — always visible, bright when auto, dim when overridden */
   function autoBtn(elId, isAuto) {
     return '<button class="gx-ed-auto-btn' + (isAuto ? ' active' : '') + '" id="' + elId + '-auto">AUTO</button>';
   }
 
-  /* Orbit section — hidden for free-floating bodies (depth 0, no parent) */
   const hasOrbit = body.parentId || (meta && meta.depth > 0);
   if (hasOrbit) {
     html += sec('Orbit', 'orbit');
 
-    /* Parent body — auto-suggest text input */
     const parentName = body.parentId ? (ctx.galaxyData.bodies[body.parentId]?.name || body.parentId) : '';
     html += '<div class="gx-ed-field" data-tooltip="Body this one orbits; empty = top-level/free-floating"><label>Parent</label>';
     html += '<div style="position:relative;flex:1;min-width:0">';
@@ -430,7 +400,6 @@ function buildEditorPanel(body, id) {
     if (computedOrder != null) html += autoBtn('ed-orbit-order', orderIsAuto);
     html += '</div>';
 
-    /* Orbital sliders with AUTO buttons */
     function orbSlider(label, elId, explicit, computed, min, max, step, fmt, tip) {
       const isAuto = explicit == null;
       const val = isAuto ? (computed ?? (max - min) / 2) : explicit;
@@ -441,36 +410,46 @@ function buildEditorPanel(body, id) {
       html += autoBtn(elId, isAuto);
       html += '</div></div>';
     }
-    orbSlider('Distance', 'ed-orbit-radius', body.orbital?.a, computedA, 0, 60, 0.1,
-      v => (+v).toFixed(1), 'Orbital radius in map units (1u = 69ly)');
+    const lap = realLap(body);
+    if (lap === null) {
+      orbSlider('Distance', 'ed-orbit-radius', body.orbital?.a, computedA, 0, 60, 0.1,
+        v => (+v).toFixed(1), 'Orbital radius in map units (1u = 69ly)');
+    } else {
+      const { key, label } = REAL_ORBIT_FIELD[body.type];
+      html += '<div class="gx-ed-field" data-tooltip="Real average distance from its parent; sets lap time and spacing"><label>Distance (' + label + ')</label>';
+      html += '<div class="gx-ed-slider-wrap">';
+      html += '<input type="number" class="gx-ed-number" id="ed-orbit-real" min="0" step="any" value="' + escapeHtml(body.orbital[key]) + '">';
+      html += '<span class="gx-ed-slider-val" id="ed-orbit-real-lap">' + lap + '</span>';
+      html += '</div></div>';
+    }
     orbSlider('Eccentricity', 'ed-orbit-ecc', body.orbital?.e, computedE, 0, 0.99, 0.01,
       v => (+v).toFixed(2), 'Orbit shape; 0 = circle, 0.99 = silly ellipse');
     orbSlider('Tilt', 'ed-orbit-incl', body.orbital?.incl, computedIncl, 0, 180, 1,
       v => Math.round(v) + '\u00B0', 'Incline of orbital plane relative to parent');
-    /* Speed slider — inverted: low period = fast, slider left = slow, right = fast */
-    const computedPeriod = meta?.orbital?.period ?? 60;
-    const explicitPeriod = body.orbital?.period;
-    const speedVal = explicitPeriod ?? computedPeriod;
-    const speedIsAuto = explicitPeriod == null;
-    const fmtSpeed = v => {
-      if (v <= 5) return 'Dizzying';
-      if (v >= 200) return 'Sluggish';
-      return '';
-    };
-    html += '<div class="gx-ed-field" data-tooltip="How fast the sucker goes round \'n\' round"><label>Rev. Speed</label>';
-    html += '<div class="gx-ed-slider-wrap">';
-    html += '<input type="range" class="gx-ed-slider" id="ed-orbit-speed" min="5" max="200" step="1" value="' + (205 - speedVal) + '">';
-    html += '<span class="gx-ed-slider-val" id="ed-orbit-speed-val">' + (fmtSpeed(speedVal) || '') + '</span>';
-    html += autoBtn('ed-orbit-speed', speedIsAuto);
-    html += '</div></div>';
+    if (lap === null) {
+      /* The slider shows speed but stores a period, so it runs backward */
+      const computedPeriod = meta?.orbital?.period ?? 60;
+      const explicitPeriod = body.orbital?.period;
+      const speedVal = explicitPeriod ?? computedPeriod;
+      const speedIsAuto = explicitPeriod == null;
+      const fmtSpeed = v => {
+        if (v <= 5) return 'Dizzying';
+        if (v >= 200) return 'Sluggish';
+        return '';
+      };
+      html += '<div class="gx-ed-field" data-tooltip="How fast the sucker goes round \'n\' round"><label>Rev. Speed</label>';
+      html += '<div class="gx-ed-slider-wrap">';
+      html += '<input type="range" class="gx-ed-slider" id="ed-orbit-speed" min="5" max="200" step="1" value="' + (205 - speedVal) + '">';
+      html += '<span class="gx-ed-slider-val" id="ed-orbit-speed-val">' + (fmtSpeed(speedVal) || '') + '</span>';
+      html += autoBtn('ed-orbit-speed', speedIsAuto);
+      html += '</div></div>';
+    }
 
     html += secEnd;
   }
 
-  /* Visuals section */
   html += sec('Visuals', 'visuals');
 
-  /* Size slider — hidden for stars (they use MK spectral radius) */
   if (!isStar) {
     html += '<div class="gx-ed-field" data-tooltip="Display scale from XXXS\u2013XXXL"><label>Size</label>';
     html += '<div class="gx-ed-slider-wrap">';
@@ -479,7 +458,6 @@ function buildEditorPanel(body, id) {
     html += '</div></div>';
   }
 
-  /* Axial tilt — body's spin axis, not orbital (stars don't have per-body spin yet) */
   if (!isStar) {
     const axialTilt = body.axialTilt;
     const computedTilt = meta?.computedAxialTilt;
@@ -493,7 +471,6 @@ function buildEditorPanel(body, id) {
     html += '</div></div>';
   }
 
-  /* Rot. Speed — planets/moons/stations only (stars don't have per-body spin yet) */
   if (!isStar) {
   const computedSpin = meta?.computedSpinSpeed;
   const explicitSpin = vis.spinSpeed;
@@ -512,9 +489,7 @@ function buildEditorPanel(body, id) {
   html += '</div></div>';
   }
 
-  /* Visual parameter sliders — non-stars only */
   if (!isStar) {
-    /* Visual slider helper — continuous range with label showing current value */
     function visSlider(label, elId, val, min, max, step, fmt, tip) {
       const isAuto = val == null;
       const v = isAuto ? (min + max) / 2 : val;
@@ -550,7 +525,6 @@ function buildEditorPanel(body, id) {
       'Metallic sheen; 0 = dirt, 1 = shiny as hell, but WARNING: high values darken the surface!');
   }
 
-  /* Color — stars use MK-derived color (not editable), everything else gets the picker */
   const mkParsedType = isStar ? parseMKDropdown(body.spectralClass || '').type : '';
   const mkColor = mkParsedType ? (MK_DISPLAY_COLORS[mkParsedType] || '') : '';
   if (isStar) {
@@ -574,7 +548,6 @@ function buildEditorPanel(body, id) {
     html += autoBtn('ed-color', !hasExplicitColor);
     html += '</div></div>';
 
-    /* Expandable color picker */
     html += '<div class="gx-ed-color-picker" id="ed-color-picker">';
     html += '<div class="gx-ed-color-picker-inner">';
     html += '<div class="gx-ed-sv-square" id="ed-sv-square"><div class="gx-ed-sv-cursor" id="ed-sv-cursor"></div></div>';
@@ -584,7 +557,6 @@ function buildEditorPanel(body, id) {
     html += '<input class="gx-ed-hex-input" id="ed-hex-input" value="' + pickerColor + '" maxlength="7"></div>';
     html += '</div></div>';
 
-    /* Atmosphere tint color — second picker */
     const atmoColor = vis.atmosphereTint || '';
     const atmoSwatchStyle = atmoColor
       ? 'background:' + escapeHtml(atmoColor)
@@ -608,7 +580,6 @@ function buildEditorPanel(body, id) {
 
   html += secEnd;
 
-  /* Stats section — pop/hab hidden for stars */
   if (!isStar) {
     html += sec('Stats', 'stats');
     html += '<div class="gx-ed-field"><label>Population</label><input type="number" class="gx-ed-number" data-field="stats.population" min="0" value="' + escapeHtml(stats.population != null ? stats.population : '') + '" placeholder="0"></div>';
@@ -621,7 +592,6 @@ function buildEditorPanel(body, id) {
     html += secEnd;
   }
 
-  /* Tags section */
   html += sec('Tags', 'tags');
   html += '<div class="gx-ed-tag-wrap" id="ed-tag-wrap">';
   (body.tags || []).forEach(t => {
@@ -631,13 +601,11 @@ function buildEditorPanel(body, id) {
   html += '<span class="gx-ed-tag-add"><input class="gx-ed-tag-input" id="ed-tag-input" placeholder="+ add tag"></span>';
   html += '</div>';
 
-  /* Checkboxes */
   html += '<div class="gx-ed-checkbox-row">';
   html += '<label><input type="checkbox" data-field="stats.toxic"' + (stats.toxic ? ' checked' : '') + '> Toxic</label>';
   html += '<label><input type="checkbox" data-field="hasFuddruckers"' + (body.hasFuddruckers ? ' checked' : '') + '> Has Fuddruckers</label>';
   html += '</div>' + secEnd;
 
-  /* Text fields — default closed unless body has content */
   const hasText = body.description || body.notes;
   html += '<details class="gx-ed-section gx-ed-details" data-sec="text"' +
     (secOpen('text') || hasText ? ' open' : '') + '>';
@@ -648,7 +616,6 @@ function buildEditorPanel(body, id) {
   html += '<textarea class="gx-ed-textarea" data-field="notes" rows="3">' + escapeHtml(body.notes) + '</textarea></div>';
   html += '</details>';
 
-  /* Actions */
   html += '<div class="gx-ed-actions">';
   html += '<button class="gx-ed-btn gx-ed-btn-danger" id="ed-delete">Delete</button>';
   html += '<span class="spacer"></span>';
@@ -658,7 +625,6 @@ function buildEditorPanel(body, id) {
   return html;
 }
 
-/* Build nothing-selected state for editor mode */
 function buildEditorEmpty() {
   const bodyCount = Object.keys(ctx.galaxyData.bodies).length;
   const factionCount = Object.keys(ctx.galaxyData.factions).length;
@@ -672,7 +638,6 @@ function buildEditorEmpty() {
   return html;
 }
 
-/* HSL ↔ hex conversion for the color picker */
 function hexToHsl(hex) {
   let r = parseInt(hex.slice(1, 3), 16) / 255;
   let g = parseInt(hex.slice(3, 5), 16) / 255;
@@ -711,12 +676,23 @@ function hslToHex(h, s, l) {
   return '#' + toHex(r) + toHex(g) + toHex(b);
 }
 
-/* Wire editor field events after panel HTML is inserted */
+const REAL_ORBIT_FIELD = { planet: { key: 'au', label: 'AU' }, moon: { key: 'km', label: 'km' } };
+
+/* Lap time on the map, or null for a body without a real distance */
+function realLap(body) {
+  const parent = ctx.galaxyData.bodies[body.parentId];
+  const km = realOrbitKm(body, parent);
+  if (km === null) return null;
+  const s = keplerPeriod(km, body, parent);
+  const [n, unit] = s < 120 ? [s, 's'] : s < 7200 ? [s / 60, 'min'] : [s / 3600, 'h'];
+  return n.toLocaleString('en-US', { maximumSignificantDigits: 3 }) + ' ' + unit + ' lap';
+}
+
 function wireEditorEvents(id) {
   const body = ctx.galaxyData.bodies[id];
   if (!body) return;
 
-  /* Capture undo snapshot once per edit burst (1s debounce) */
+  /* One snapshot per burst of edits */
   let undoSnapshotPending = true;
   let undoDebounce = 0;
   function captureUndo() {
@@ -725,9 +701,7 @@ function wireEditorEvents(id) {
     undoDebounce = setTimeout(() => { undoSnapshotPending = true; }, 1000);
   }
 
-  /* autosave() last: a storage quota throw must not take rebuildMarkers/markDirty down with it */
   const save = () => { if (editorSystems) { editorSystems.rebuildMarkers(); markDirty(); editorSystems.autosave(); } };
-  /* Debounced save — writes data immediately but delays expensive rebuildMarkers for spinner hold */
   let saveTimer = 0;
   const debouncedSave = () => {
     if (!editorSystems) return;
@@ -736,10 +710,8 @@ function wireEditorEvents(id) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => editorSystems.rebuildMarkers(), 150);
   };
-  /* Lightweight single-body rebake — updates paramsCache then rebuilds markers to pick up new sizes */
   const rebakeVisuals = () => { if (editorSystems) scheduleRebake(id); };
 
-  /* Star hex — click to copy */
   const starHex = document.getElementById('ed-star-hex');
   if (starHex) {
     starHex.addEventListener('click', () => {
@@ -751,7 +723,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Text + select fields */
   document.querySelectorAll('.gx-ed-input, .gx-ed-select, .gx-ed-textarea, .gx-ed-number').forEach(el => {
     const field = el.dataset.field;
     if (!field) return;
@@ -760,13 +731,12 @@ function wireEditorEvents(id) {
       let val = el.value;
       if (el.type === 'number') val = val === '' ? undefined : Number(val);
 
-      /* Write to the correct nested path */
       if (field.startsWith('stats.')) {
         body.stats = body.stats || {};
         const key = field.slice(6);
         if (val === undefined || val === '') delete body.stats[key];
         else body.stats[key] = val;
-        /* Station subtitles read the top-level `class`; keep both copies in step */
+        /* Station labels read the top-level class first, so keep both copies in step */
         if (key === 'class') {
           if (val === undefined || val === '') delete body.class;
           else body.class = val;
@@ -779,21 +749,18 @@ function wireEditorEvents(id) {
       } else {
         body[field] = (field === 'description' || field === 'notes' || field === 'subtitle') ? val : (val || '');
       }
-      /* Textareas (description/notes) defer save to blur — no visible UI to update mid-type */
+      /* Textareas rebuild the markers on blur, since that hitches mid-type */
       if (el.tagName === 'TEXTAREA') {
         if (editorSystems) { editorSystems.autosave(); markDirty(); }
       } else if (el.type === 'number') debouncedSave();
       else save();
 
-      /* Live-update header for identity fields */
       if (field === 'name' || field === 'subtitle' || field === 'type' || field === 'subtype') {
         updatePanelHeader(body);
       }
 
-      /* Trigger atlas rebake for visual-affecting fields */
       if (field === 'type' || field === 'subtype') rebakeVisuals();
 
-      /* Update subtype dropdown when type changes — clear stale subtype from data model */
       if (field === 'type') {
         const subSel = document.querySelector('[data-field="subtype"]');
         if (subSel) {
@@ -805,15 +772,14 @@ function wireEditorEvents(id) {
           body.subtype = '';
           save();
         }
+        selectBody(id);
       }
     });
-    /* Full rebuild on textarea blur — deferred during typing to avoid hitching */
     if (el.tagName === 'TEXTAREA') {
       el.addEventListener('blur', () => save());
     }
   });
 
-  /* MK spectral class cascading dropdowns */
   const mkType = document.getElementById('ed-mk-type');
   const mkSub = document.getElementById('ed-mk-sub');
   const mkLum = document.getElementById('ed-mk-lum');
@@ -836,7 +802,6 @@ function wireEditorEvents(id) {
     mkLum.addEventListener('change', applyMK);
   }
 
-  /* Size slider */
   const slider = document.querySelector('[data-field="stats.size"]');
   const sizeLabel = document.querySelector('.gx-ed-size-label');
   if (slider) {
@@ -852,7 +817,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Visual parameter sliders — write to body.visual, debounce rebake */
   function wireVisSlider(elId, key, parser, fmt) {
     const el = document.getElementById(elId);
     if (!el) return;
@@ -875,7 +839,7 @@ function wireEditorEvents(id) {
       if (valLabel) valLabel.textContent = '';
       if (editorSystems) { editorSystems.autosave(); markDirty(); }
       rebakeVisuals();
-      /* Re-render panel to pick up new computed defaults */
+      /* Waits out scheduleRebake's 100 ms, so the panel shows the new defaults */
       setTimeout(() => { if (ctx.selectedId === id) selectBody(id); }, 120);
     });
   }
@@ -892,7 +856,6 @@ function wireEditorEvents(id) {
   wireVisSlider('ed-roughness', 'roughness', parseFloat, fmtPct);
   wireVisSlider('ed-metalness', 'metalness', parseFloat, fmtPct);
 
-  /* Checkboxes */
   document.querySelectorAll('.gx-ed-checkbox-row input[type="checkbox"]').forEach(cb => {
     const field = cb.dataset.field;
     if (!field) return;
@@ -909,7 +872,6 @@ function wireEditorEvents(id) {
     });
   });
 
-  /* Color picker toggle */
   const colorToggle = document.getElementById('ed-color-toggle');
   const colorPicker = document.getElementById('ed-color-picker');
   if (colorToggle && colorPicker) {
@@ -921,7 +883,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Color AUTO button */
   const colorAutoEl = document.getElementById('ed-color-auto');
   if (colorAutoEl) {
     colorAutoEl.addEventListener('click', (e) => {
@@ -935,7 +896,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Atmosphere tint picker toggle */
   const atmoToggle = document.getElementById('ed-atmo-toggle');
   const atmoPicker = document.getElementById('ed-atmo-picker');
   let atmoPickerOpen = false;
@@ -953,7 +913,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Atmo Tint AUTO button */
   const atmoAutoEl = document.getElementById('ed-atmo-auto');
   if (atmoAutoEl) {
     atmoAutoEl.addEventListener('click', (e) => {
@@ -967,10 +926,8 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Tag system */
   wireTagEditor(body, id);
 
-  /* Parent body auto-suggest */
   wireParentEditor(body, id);
 
   const orderInput = document.getElementById('ed-orbit-order');
@@ -995,8 +952,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Orbital sliders — Distance, Eccentricity, Tilt */
-  /* Wire orbital slider + AUTO button pair */
   function wireOrbSlider(elId, key, parser, fmt, isAngle) {
     const el = document.getElementById(elId);
     if (!el) return;
@@ -1015,7 +970,6 @@ function wireEditorEvents(id) {
       captureUndo();
       delete (body.orbital || {})[key];
       autoEl.classList.add('active');
-      /* Revert slider to computed value */
       const m = editorSystems?.getBodyMeta(id);
       if (m?.orbital?.[key] != null) {
         const raw = m.orbital[key];
@@ -1030,7 +984,20 @@ function wireEditorEvents(id) {
   wireOrbSlider('ed-orbit-ecc', 'e', parseFloat, v => (+v).toFixed(2));
   wireOrbSlider('ed-orbit-incl', 'incl', parseFloat, v => Math.round(v) + '\u00B0', true);
 
-  /* Habitability slider */
+  const realInput = document.getElementById('ed-orbit-real');
+  if (realInput) {
+    const lapLabel = document.getElementById('ed-orbit-real-lap');
+    realInput.addEventListener('input', () => {
+      const orbital = { ...body.orbital, [REAL_ORBIT_FIELD[body.type].key]: parseFloat(realInput.value) };
+      const lap = realLap({ ...body, orbital });
+      if (lap === null) return;
+      captureUndo();
+      body.orbital = orbital;
+      lapLabel.textContent = lap;
+      debouncedSave();
+    });
+  }
+
   const habSlider = document.getElementById('ed-habitability');
   if (habSlider) {
     const habLabel = document.getElementById('ed-habitability-val');
@@ -1043,7 +1010,6 @@ function wireEditorEvents(id) {
       debouncedSave();
     });
   }
-  /* Speed slider — inverted period */
   const speedSlider = document.getElementById('ed-orbit-speed');
   if (speedSlider) {
     const speedLabel = document.getElementById('ed-orbit-speed-val');
@@ -1074,7 +1040,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Axial tilt slider — body-level property. Rebakes visuals since it affects spin. */
   const tiltSlider = document.getElementById('ed-axial-tilt');
   if (tiltSlider) {
     const tiltLabel = document.getElementById('ed-axial-tilt-val');
@@ -1100,7 +1065,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Rot. Speed slider — stored in body.visual.spinSpeed, rebakes to update spin */
   const spinSlider = document.getElementById('ed-spin-speed');
   if (spinSlider) {
     const spinLabel = document.getElementById('ed-spin-speed-val');
@@ -1131,7 +1095,6 @@ function wireEditorEvents(id) {
     });
   }
 
-  /* Delete button */
   const delBtn = document.getElementById('ed-delete');
   if (delBtn) {
     let confirming = false;
@@ -1148,7 +1111,7 @@ function wireEditorEvents(id) {
         }, 3000);
       } else {
         clearTimeout(deleteTimer);
-        /* Direct push, not captureUndo(): a delete must snapshot even mid-edit-burst */
+        /* Not captureUndo(), which skips the snapshot during a burst of edits */
         if (editorSystems) pushUndoRemoved(editorSystems.removeBody(id));
         deselectBody();
       }
@@ -1165,7 +1128,7 @@ function wireEditorEvents(id) {
   });
 }
 
-/* Color picker interaction — cfg overrides element IDs and visual key for reuse (atmo tint) */
+/* cfg swaps in another picker's element ids and body.visual key */
 function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
   const key = cfg?.key || 'color';
   const svSquare = document.getElementById(cfg?.svId || 'ed-sv-square');
@@ -1181,7 +1144,7 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
   const mkT = !cfg && body.type === 'star' ? parseMKDropdown(body.spectralClass || '').type : '';
   const curColor = body.visual?.[key] || (mkT && MK_DISPLAY_COLORS[mkT]) || '#888888';
   let [hue, sat, light] = hexToHsl(curColor);
-  /* Convert HSL to HSV for the SV square */
+  /* HSL → HSV */
   let sv_s, sv_v;
   { const l = light / 100; const s = sat / 100;
     sv_v = l + s * Math.min(l, 1 - l);
@@ -1195,7 +1158,6 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
 
   function applyColor() {
     if (onBeforeEdit) onBeforeEdit();
-    /* Convert HSV back to HSL */
     const l = sv_v * (1 - sv_s / 2);
     const s = (l === 0 || l === 1) ? 0 : (sv_v - l) / Math.min(l, 1 - l);
     const hex = hslToHex(hue, s * 100, l * 100);
@@ -1215,12 +1177,10 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
   }
 
   updateSvBackground();
-  /* Position cursors */
   hueCursor.style.left = (hue / 360 * 100) + '%';
   svCursor.style.left = (sv_s * 100) + '%';
   svCursor.style.top = ((1 - sv_v) * 100) + '%';
 
-  /* SV square drag */
   function onSvMove(e) {
     const rect = svSquare.getBoundingClientRect();
     sv_s = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -1237,7 +1197,6 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
     svSquare.onpointerup = () => { svSquare.onpointermove = null; };
   };
 
-  /* Hue bar drag */
   function onHueMove(e) {
     const rect = hueBar.getBoundingClientRect();
     hue = Math.max(0, Math.min(360, (e.clientX - rect.left) / rect.width * 360));
@@ -1253,7 +1212,6 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
     hueBar.onpointerup = () => { hueBar.onpointermove = null; };
   };
 
-  /* Hex input */
   if (hexInput) {
     hexInput.addEventListener('change', () => {
       let val = hexInput.value.trim();
@@ -1273,8 +1231,7 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
   }
 }
 
-/* Tag autocomplete system */
-/* Floating autocomplete — appended to body to escape overflow:auto clipping */
+/* Appended to <body> to escape the panel's overflow clipping */
 let floatingDropdown = null;
 function getFloatingDropdown() {
   if (!floatingDropdown) {
@@ -1330,13 +1287,11 @@ function wireTagEditor(body, id) {
     pill.remove();
   }
 
-  /* Wire existing remove buttons */
   wrap.querySelectorAll('.gx-ed-tag-remove').forEach(btn => {
     const pill = btn.closest('.gx-ed-tag-pill');
     btn.addEventListener('click', () => removeTag(pill.dataset.tag, pill));
   });
 
-  /* Show matching tags — called on both focus and input */
   function showTagSuggestions() {
     const val = input.value.trim().toLowerCase();
     const allTags = getAllTags();
@@ -1373,7 +1328,6 @@ function wireTagEditor(body, id) {
   input.addEventListener('blur', () => { setTimeout(closeDropdown, 150); });
 }
 
-/* Parent body auto-suggest — floating dropdown like tag autocomplete */
 let parentDropdown = null;
 function getParentDropdown() {
   if (!parentDropdown) {
@@ -1392,7 +1346,7 @@ function wireParentEditor(body, id) {
 
   function closeDD() { dropdown.classList.remove('open'); dropdown.innerHTML = ''; }
 
-  /* A parent that is this body or one of its descendants makes a cycle, which poisons every root-walk */
+  /* A cycle breaks every walk up to a root */
   function wouldCycle(candidateId) {
     let walk = candidateId, guard = 0;
     while (walk && guard++ < 32) {
@@ -1413,13 +1367,13 @@ function wireParentEditor(body, id) {
     if (!newParentId) body.position = body.position || { x: 0, y: 0, z: 0 };
     save();
     closeDD();
+    selectBody(id);
   }
 
   input.addEventListener('input', () => {
     const q = input.value.trim().toLowerCase();
     if (!q) { closeDD(); return; }
 
-    /* Search all bodies except self — sorted by name match quality */
     const matches = [];
     for (const [bid, b] of Object.entries(ctx.galaxyData.bodies)) {
       if (bid === id) continue;
@@ -1448,7 +1402,6 @@ function wireParentEditor(body, id) {
       dropdown.appendChild(item);
     });
 
-    /* "None" option to make it a root body */
     const noneItem = document.createElement('div');
     noneItem.className = 'gx-ed-autocomplete-item';
     noneItem.innerHTML = '<span style="color:var(--gx-text-muted)">None (root body)</span>';
@@ -1470,7 +1423,6 @@ function wireParentEditor(body, id) {
   input.addEventListener('blur', () => { setTimeout(closeDD, 150); });
 }
 
-/* A picker or tag dropdown must not survive into the next body's panel */
 function resetEditorPopups() {
   colorPickerOpen = false;
   if (floatingDropdown) floatingDropdown.classList.remove('open');
@@ -1490,7 +1442,6 @@ function toggleEditorMode() {
   const navExport = document.getElementById('ed-export-nav');
   if (navExport) navExport.classList.toggle('visible', editorMode);
   updateControlsVisibility();
-  /* Galaxy Forge syncs with editor mode */
   const forgeTitle = document.getElementById('forge-title');
   if (forgeTitle) forgeTitle.classList.toggle('visible', editorMode);
   if (ctx.selectedId) selectBody(ctx.selectedId);
@@ -1498,7 +1449,6 @@ function toggleEditorMode() {
 }
 
 function wireExportNav() {
-  /* Nav export button — wired once, visibility toggled with editor mode */
   const navExport = document.getElementById('ed-export-nav');
   if (navExport) {
     if (editorMode) navExport.classList.add('visible');

@@ -1,5 +1,3 @@
-/* Hybrid 3D and per-archetype impostor quad asteroid belt. */
-
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { uniform, texture, float } from 'three/tsl';
@@ -14,6 +12,7 @@ import { main as asteroidFrag } from './tsl/frag/asteroid.tsl.js';
 import { createRockMaterial, uRockTime } from './tsl/asteroid-rock.tsl.js';
 import { buildBatch } from './rock-worker.js';
 import { createRockGritTexture } from './rock-grit-bake.js';
+import { uploadFirst } from './upload.js';
 
 const PERM = new Uint8Array(512);
 const GRAD3 = [
@@ -102,9 +101,9 @@ const DRIFT_EASE_IN = 0.5;
 const DRIFT_EASE_OUT = 2.0;
 const DRIFT_REBUILD_INTERVAL = 30;
 const COLL_RESTITUTION = 0.65;
-// Must exceed the widest pair contact, 2 × 4.0 × BIG_COLL_R.
+// Must exceed the widest pair contact, 2 × BIGBOI.sizeMax × BIG_COLL_R
 const COLL_GRID_SIZE = 4;
-// Half the neighborhood, so each pair of cells meets once.
+// Half the neighborhood, so each pair of cells meets once
 const COLL_NEIGHBORS = [[0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const COLL_MAX_PER_FRAME = 4;
 const MEGA_COLL_R = 0.47;
@@ -142,9 +141,9 @@ const PROMOTION = {
   lil: { promoR: 55, fullR: 38, sizeLo: 0.016, sizeHi: 0.038, weight: 1.15 },
 };
 const NEARBY_MARGIN = 10;
-const DRIFT_SLACK = 6; // Covers drift and steering between rebuilds
-const BELT_SPEED = 14; // World units per unit of rotation time at the outer edge
-// scale / distance × focal length: a big rock is about 70 and 100 px across at 1440p.
+const DRIFT_SLACK = 6; // covers drift and steering between rebuilds
+const BELT_SPEED = 14; // world units per unit of rotation time, at the outer edge
+// scale ÷ distance × focal length: about 70 and 100 px across at 1440p
 const MID_BELOW = 0.12;
 const FULL_ABOVE = 0.17;
 const LIL_SPARE_PROMO_R = 85;
@@ -566,7 +565,6 @@ function createRockLod({ positions, surface, index }, material, maxInstances) {
 
   const instanced = (name, size) => {
     const attr = new THREE.InstancedBufferAttribute(new Float32Array(maxInstances * size), size);
-    attr.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute(name, attr);
     return attr;
   };
@@ -688,7 +686,7 @@ async function buildAll3D() {
 
     ready3D = true;
     refresh3DPromotion(lastCameraPos, lastRotationTime);
-    // One instance per mesh lets the warm-up frames compile its pipeline; the next update resets the counts.
+    // One instance per mesh, so the warm-up frames compile its pipeline
     for (const { lods } of [...megaEntries, ...bigEntries, ...lilEntries]) {
       for (const lod of lods) {
         lod.geometry.instanceCount = 1;
@@ -762,7 +760,7 @@ export async function init(scene, data, lightmap) {
 
 const worldPos = { x: 0, y: 0, z: 0 };
 
-// Returns one shared object, overwritten by the next call.
+// Returns one shared object, overwritten by the next call
 function worldOf(pop, index, rotationTime) {
   const os = pop.offsetScaleAttr.array;
   const cx = os[index * 4];
@@ -865,7 +863,7 @@ function moveHome(popKey, idx, x, y, z) {
   if (step > STEER_MIN_STEP) writePosition(pop, idx, x, y, z);
 }
 
-// Inner radii orbit faster, so rocks slip past the Megas over time. Homes near one bend around its hull.
+// Inner radii orbit faster, so rocks slip past the Megas
 function steerAroundMega(m, rotationTime) {
   const mega = populations.mega;
   const mx = mega.offsetScaleAttr.getX(m);
@@ -1140,7 +1138,7 @@ function resolveCollisions(now, rotationTime) {
   const inv = 1 / COLL_GRID_SIZE;
   const megaPop = populations.mega;
 
-  // Rocks at different radii only line up as drawn once turned into one shared rotating frame.
+  // Each radius turns at a different speed, so contacts are tested in one shared frame
   const frameSpeed = asteroidAngularSpeed(Math.hypot(lastCameraPos.x, lastCameraPos.z));
   for (const rec of activeSet.values()) {
     const turn = rotationTime * (populations[rec.pop].angSpeedArr[rec.index] - frameSpeed);
@@ -1149,7 +1147,7 @@ function resolveCollisions(now, rotationTime) {
     turnRec(rec, rec.cosT, rec.sinT);
   }
 
-  // Uncapped, so drifting rocks always stay outside the Mega hulls.
+  // No COLL_MAX_PER_FRAME here, so rocks always stay outside the Mega hulls
   for (let m = 0; m < megaPop.count; m++) {
     const turn = rotationTime * (megaPop.angSpeedArr[m] - frameSpeed);
     const cosT = Math.cos(turn);
@@ -1286,7 +1284,7 @@ function syncPopFade(pop, prev, next) {
   }
 }
 
-// Draws the dither range from–to, so meshes given touching ranges fill each other's holes.
+// from–to is a dither range: meshes with touching ranges fill each other's holes
 function writeInstance(lod, sizeScale, pop, idx, from, to) {
   if (lod.count >= lod.maxInstances) return false;
   const slot = lod.count++;
@@ -1310,7 +1308,7 @@ function inView(pop, idx) {
   return aside * viewCos - ahead * viewSin < pop.offsetScaleAttr.getW(idx);
 }
 
-// False only when the instance buffers are full. An off-screen rock counts as placed and keeps its fade.
+// False only when the instance buffers are full; an off-screen rock counts as placed
 function placeRock(entries, pop, idx, fade) {
   if (!inView(pop, idx)) return true;
   const { lods: [full, mid], sizeScale } = entries[pop.archetypeIdx[idx]];
@@ -1330,12 +1328,11 @@ function commitEntries(entries) {
       lod.mesh.visible = lod.count > 0;
       if (lod.count === 0) continue;
       lod.geometry.instanceCount = lod.count;
-      for (const attr of lod.attrs) attr.needsUpdate = true;
+      for (const attr of lod.attrs) uploadFirst(attr, lod.count * attr.itemSize);
     }
   }
 }
 
-// Lists rocks a little past promotion range, reused until the camera or the belt has moved that margin.
 function nearbyRocks(pop, promoR, cameraPos, rotationTime) {
   const { nearby } = pop;
   const moved = nearby.from.distanceTo(cameraPos) + Math.abs(rotationTime - nearby.time) * BELT_SPEED;
@@ -1390,7 +1387,7 @@ function gatherShards(cameraPos, rotationTime, out) {
   }
 }
 
-// Uncapped by the tier limit, so demoted rocks never snap on fast camera pans.
+// Ignores the tier limit, so demoted rocks never snap on fast pans
 function fadeOutRest(entries, pop, prev, next, step) {
   for (const [idx, cur] of prev) {
     const fade = cur - step;
@@ -1489,7 +1486,6 @@ export function update(delta, rotationTime, cameraPos, camera) {
     if (fLen > 1e-6) lastCamFwd.set(-m[8] / fLen, -m[9] / fLen, -m[10] / fLen);
     const p = camera.projectionMatrix.elements;
     lastFocal = p[5];
-    // Half-angle of the cone through the screen corners.
     const corner = Math.atan(Math.hypot(1 / p[0], 1 / p[5]));
     viewCos = Math.cos(corner);
     viewSin = Math.sin(corner);

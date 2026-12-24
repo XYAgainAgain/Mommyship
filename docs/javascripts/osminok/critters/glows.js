@@ -7,7 +7,7 @@ import { pxAt, rngKit, densityOf, lane, bandFade, rot2, quadUV, disc, near, pack
 
 const KIND = { dot: 0, chain: 1, cluster: 2, dash: 3, bell: 4, lure: 5 };
 
-/* The dive's bio layers at the high tier, sizes in CSS px at the text plane and counts per screen */
+/* Sizes in CSS px at the text plane; counts per screen at the high tier */
 const LAYERS = [
   {
     id: 'shallow', band: [250, 400, 800, 1200], marginPx: 260,
@@ -35,7 +35,7 @@ const LAYERS = [
   },
 ];
 
-/* A shade of each hue per layer; WEIGHTS sets how often each shows before the hue knobs scale it */
+/* COLORS and WEIGHTS follow this order */
 const HUES = ['teal', 'blue', 'violet', 'magenta', 'red', 'amber'];
 const rgb = (list) => list.map((c) => c.map((v) => v / 255));
 const COLORS = {
@@ -46,10 +46,10 @@ const COLORS = {
 const WEIGHTS = { shallow: [1, 0.25, 0, 0, 0, 0], twilight: [0, 1.2, 1, 0.4, 0, 0], abyss: [0, 1, 1, 1, 1, 2] };
 
 const frac = (x) => x - Math.floor(x);
-const m = (px) => px / PX_PER_M; // CSS px at the text plane → m there; the shader scales by distance
+const m = (px) => px / PX_PER_M; // CSS px → m at the text plane
 const SLOTS = ['aA', 'aB', 'aC', 'aD', 'aE', 'aF'];
 const WINDOW = 3; // screens the wrap window holds, margins included
-const PUSH = 0.8; // share of the way out of the avoidance radius a glow is pushed
+const PUSH = 0.8; // share of the way out of the avoidance radius
 const BOKEH_T = [0.08, 0.42]; // share of the log distance range: fully blurred below, sharp above
 
 /* aA seed xy, distance share, pulse phase · aB offset xy m, quad m, kind · aC hue roll, shade roll, 0, opacity low
@@ -148,7 +148,6 @@ function buildLayer(L, seed) {
   return { rows, ends };
 }
 
-/* Cumulative hue thresholds (0–1) for a layer; an all-zero mix falls back to the layer's own */
 function hueSteps(id, knobs) {
   let w = WEIGHTS[id].map((x, i) => x * knobs[i]);
   if (w.every((x) => x <= 0)) w = WEIGHTS[id];
@@ -158,7 +157,7 @@ function hueSteps(id, knobs) {
   return out;
 }
 
-/* Screen-space push away from the hunters' bodies (shared.avoid): xy in world m at distance d, z the share of light kept */
+/* xy is the push away from the hunters, in world m at distance d; z is the share of light kept */
 function avoidance(c, d, radius, shared) {
   return Fn(() => {
     const g = c.xy.sub(cameraPosition.xy).div(d).toVar();
@@ -177,14 +176,13 @@ function avoidance(c, d, radius, shared) {
         gap.assign(r.sub(dd));
       });
     });
-    // A glow deep inside goes dark, so it never shows the jump as the body's centerline passes it
+    // Dark deep inside, which hides the jump as the body's centerline passes
     return vec3(dir.mul(gap).mul(d).mul(PUSH), smoothstep(0.55, 0.85, best).oneMinus());
   })();
 }
 
 function layerNodes(L, U, shared, salt) {
   const A = slot('aA'), B = slot('aB'), C = slot('aC'), D = slot('aD'), E = slot('aE'), F = slot('aF');
-  // sqrt leans the crowd toward the far end, so near and blurred glows stay few
   const t = sqrt(A.z);
   const far = U.far.max(U.near.add(1));
   const dist = U.near.mul(pow(far.div(U.near), t));
@@ -197,7 +195,7 @@ function layerNodes(L, U, shared, salt) {
   const pulsePhase = A.w.add(resident.roll(6));
   const angle = resident.roll(7).mul(TAU);
   const detail = resident.roll(8);
-  // Kind stays the slot's: its size and alpha ranges were built for it
+  // Never rolled per resident, since the slot's size and alpha ranges fit this kind
   const kind = B.w;
   const hueRoll = fract(C.x.add(resident.roll(9)));
   const shade = fract(C.y.add(resident.roll(10)));
@@ -236,7 +234,7 @@ function layerNodes(L, U, shared, salt) {
 
   const shape = Fn(() => {
     const p = quadUV().toVar(), r = p.length().toVar(), out = float(0).toVar();
-    // Kind is constant per quad, so the branch is coherent and each pixel pays for one shape
+    // Kind is constant per quad, so each pixel pays for one shape
     If(vKind.greaterThan(KIND.lure - 0.5), () => {
       out.assign(smoothstep(vCore.mul(0.7), vCore, r).oneMinus().add(disc(3, p).mul(0.4)).add(disc(10, p).mul(0.4)));
     }).ElseIf(vKind.greaterThan(KIND.bell - 0.5), () => {
@@ -258,10 +256,10 @@ function layerNodes(L, U, shared, salt) {
 }
 
 const PREY = 8, PREY_PER = 4;
-const EAT = { grab: 0.35, reel: 2.4, flare: 0.45, out: 0.9 }; // s for each step of being eaten
+const EAT = { grab: 0.35, reel: 2.4, flare: 0.45, out: 0.9 }; // s per step
 const ease = (x) => x * x * (3 - 2 * x);
 
-/* Glows the CPU moves near the hunters, so one can wander too close and be caught; the field glows only part around them */
+/* Glows the CPU moves, so a hunter can catch one; the field glows only part around hunters */
 function createPrey(shared, U, seed) {
   const rng = mulberry32(seed);
   const range = (a, b) => a + (b - a) * rng();
@@ -387,7 +385,6 @@ function createPrey(shared, U, seed) {
       const h = shared.hunters[o.h];
       return { mode: o.mode, d: o.mode === 'swim' && h?.active ? Math.sqrt(nearest(h, o.x, o.y, o.z)[1]) : null, a: o.a };
     }),
-    /* Has one swimmer, or a new one beside the first hunter in view, caught at once */
     eat(camera) {
       let o = list.find((x) => x.mode === 'swim' && shared.hunters[x.h]?.active);
       if (!o) {
@@ -429,7 +426,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
     near: uniform(5), far: uniform(160), nearSize: uniform(1.9), farSize: uniform(0.45), falloff: uniform(0.5), blur: uniform(1),
     pulseRate: uniform(1), pulseVar: uniform(0.35), twinkle: uniform(0.3), driftRate: uniform(1), avoid: uniform(8),
     ...Object.fromEntries(HUES.map((k) => [k, uniform(1)])),
-    // Read on the CPU; uniforms only so the lab's sliders can bind them
+    // Read on the CPU only
     count: uniform(0.5), eatChance: uniform(0.35),
   };
   const base = new THREE.PlaneGeometry(1, 1);
@@ -468,7 +465,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, shared 
       }
       live = prey ? prey.update(dt, camera) : 0;
     },
-    /* Lab and test hooks: catch one at once, count the catches, read each prey */
     eat: () => (prey && lastCamera ? prey.eat(lastCamera) : false),
     eats: () => prey?.eats() ?? 0,
     prey: () => prey?.state() ?? [],

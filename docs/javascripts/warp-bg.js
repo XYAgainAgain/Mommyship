@@ -1,5 +1,3 @@
-/* Warp background: WebGPU/TSL port of the hyperspace warp lab. Galacticity slider contract
-   unchanged: 0 hides, opacity and star density scale with it, 100 reveals JUMP. */
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, uniform, varyingProperty, positionLocal, uv, instanceIndex, texture,
@@ -10,13 +8,12 @@ import {
 const TAU = Math.PI * 2;
 const NEBULA_SEED = crypto.getRandomValues(new Uint32Array(1))[0];
 const GALACTICITY_KEY = 'mommyship-galacticity';
-/* Phones default to off (the shader is opt-in there, and finding the slider is half the fun), tablets to 10 */
 const COARSE = matchMedia('(pointer: coarse)').matches;
 const PHONE = COARSE && Math.min(screen.width, screen.height) < 600;
 const GALACTICITY_DEFAULT = PHONE ? 0 : COARSE ? 10 : 40;
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PARAMS = new URLSearchParams(location.search);
-/* ?warpdebug=nostars,nogal,noneb,nodark,nocore hides layers, to find who owns the JUMP frame time */
+/* ?warpdebug=nostars,nogal,noneb,nodark,nocore hides layers */
 const WARP_DEBUG = new Set((PARAMS.get('warpdebug') || '').split(','));
 
 const clampJS = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -47,7 +44,6 @@ const GALAXY_TINTS = [[150, 180, 255], [255, 225, 170], [255, 180, 220], [200, 2
 const LAYER_PAR = [0.7, 1.0, 1.6];
 const LAYER_SIZE = [1.0, 1.5, 2.3];
 
-/* Hand-tuned tastiness fresh from the Warp Lab */
 const C = {
   seed: 6942069,
   starCount: 2500, flySpeed: 0.005, depthExp: 1, starSize: 2, brightness: 1.3,
@@ -63,10 +59,8 @@ const C = {
   coreGlow: 0.06, coreBlend: 'multiply', darkWarpAbsorb: 1,
 };
 if (REDUCED_MOTION) { C.flySpeed = 0; C.galDrift = 0; C.galSpin = 0; C.nebTwistSpeed = 0; }
-/* Phones: fewer nebula cards and galaxies, for fill cost and to leave more OLED black between them */
 if (PHONE) { C.nebCount = 8; C.galCount = 5; }
-/* A narrow screen crowds the JUMP tube into the star blob: phones get a wider twist, bigger clouds, and
-   lighter dark cards, whose grey multiply over that blob was muting the blue */
+/* A narrow screen crowds the JUMP tube into the star blob, where the dark cards' grey multiply mutes the blue */
 if (PHONE) { C.nebTwistFalloff = 1.5; C.nebWarpStretch = 7; C.darkWarpAbsorb = 0.25; }
 const PHONE_JUMP_THIN = 0.75;
 
@@ -80,16 +74,14 @@ const CORE_BLENDS = {
 
 const U = {
   uFly: uniform(0), uGalPhase: uniform(0), uWarp: uniform(0), uNebWarp: uniform(0), uNebOctShift: uniform(0),
-  /* Trig phases accumulate JS-side and stay bounded (wrapped to TAU, or reset at idle for the
-     twist): WGSL only guarantees sin/cos precision below |x| ≈ 65536, over hours as a background */
+  /* Trig phases stay bounded: WGSL only guarantees sin/cos precision below |x| ≈ 65536 */
   uTwinklePhase: uniform(0), uGalSpinPhase: uniform(0), uNebTwistT: uniform(0),
   uMaxR: uniform(800), uDepthExp: uniform(C.depthExp), uGlowDiam: uniform(2000),
 };
 
 const NEB_OCTAVES = 4.25, NEB_CONTRAST = 4.2;
 
-/* Hand-tuned values as literal nodes, not uniforms: WGSL folds them (and the dead math they
-   gate, e.g. condense at 0) out of the shader. Changing one at runtime does nothing. */
+/* Literal nodes, not uniforms: WGSL folds them, and any math they zero out, from the shader */
 const K = {
   starSize: float(C.starSize), bright: float(C.brightness), colorMix: float(C.colorMix),
   twinkle: float(REDUCED_MOTION ? 0 : C.twinkle), plateau: float(C.plateauFade),
@@ -116,18 +108,16 @@ const K = {
   coreGlow: float(C.coreGlow), coreBlendKind: float((CORE_BLENDS[C.coreBlend] || CORE_BLENDS.add).kind),
 };
 
-/* Nebula noise never runs per frame: each card's cloud fields bake once into its own atlas tile
-   (c1, c3, bright density, dark-card density), and JUMP warps the tile lookup instead */
+/* Each card's clouds bake once into an atlas tile (rgba: c1, c3, bright density, dark density); JUMP warps the lookup */
 const NEB_CORE_RES = 512, NEB_PAD_RES = 32, NEB_PAD_SPAN = 0.32;
 const NEB_BAKE_RES = NEB_CORE_RES + 2 * NEB_PAD_RES;
-/* The card's ±1 keeps the 512-texel grid; the pad ring reaches ±1.32, past NEB_REACH, where the
-   edge term is exactly 0 for any c1, so warped reads never need clamping */
+/* The pad ring spans ±1 to ±1.32, past NEB_REACH, so warped reads never need clamping */
 const NEB_TILE_CORE = NEB_CORE_RES / NEB_BAKE_RES, NEB_TILE_PAD = (1 - NEB_TILE_CORE) / NEB_PAD_SPAN;
-const NEB_REACH = 1.28;
+const NEB_REACH = 1.28; // the bakes' edge term is 0 past here for any c1
 const NEB_COLS = Math.ceil(Math.sqrt(C.nebCount)), NEB_ROWS = Math.ceil(C.nebCount / NEB_COLS);
-/* Idle-cost guard only: the warp branch's trig is wasted at rest, where it reduces to the idle fetch */
+/* Below this the warp branch reduces to the idle fetch, so its trig is skipped */
 const NEB_WARP_MIN = 0.0005;
-/* Half float: densities reach ~2, and 8-bit would add a second quantization step to the dim cloud edges */
+/* Densities reach ~2, and 8 bits quantize the dim cloud edges a second time */
 const nebBakeRT = new THREE.RenderTarget(NEB_COLS * NEB_BAKE_RES, NEB_ROWS * NEB_BAKE_RES, {
   type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false,
   minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -153,8 +143,6 @@ const vGPointRad = varyingProperty('float', 'vGPointRad');
 const vGAlpha = varyingProperty('float', 'vGAlpha'), vGColor = varyingProperty('vec3', 'vGColor');
 const vNAlpha = varyingProperty('float', 'vNAlpha'), vNPhase = varyingProperty('float', 'vNPhase');
 const vNTubePos = varyingProperty('vec2', 'vNTubePos');
-/* Per-instance constants hoisted to the vertex stage: cos/sin of the card phase and its
-   color-jitter hash are identical for every fragment of a card */
 const vNCosSin = varyingProperty('vec2', 'vNCosSin'), vNJitter = varyingProperty('float', 'vNJitter');
 const vNTile = varyingProperty('vec2', 'vNTile');
 
@@ -172,12 +160,11 @@ const starVert = Fn(() => {
   const radCore = max(size.mul(K.streakCoreW).mul(0.5), float(0.6));
   let along = positionLocal.x.mul(halfLen.add(radGlow).mul(2));
   let perp = positionLocal.y.mul(radGlow.mul(2));
-  /* Phones: JUMP streaks pile into one white blob there, so PHONE_JUMP_THIN of the field (a golden-ratio
-     index hash, the same stars every jump) fades out on thresholds staggered across warp 0–1 */
+  /* JUMP streaks pile into one white blob on phones, so the same PHONE_JUMP_THIN of the stars fades out every jump */
   const hash = fract(float(instanceIndex).mul(0.6180339887)), thinAt = hash.mul(0.6 / PHONE_JUMP_THIN);
   const thin = PHONE ? select(hash.lessThan(PHONE_JUMP_THIN), smoothstep(thinAt, thinAt.add(0.4), U.uWarp), float(0)) : null;
   if (thin) {
-    /* Fully faded stars collapse to zero area: no fragments, same pixels */
+    /* Fully faded stars collapse to zero area and cost no fragments */
     const keepQuad = select(thin.lessThan(1), float(1), float(0));
     along = along.mul(keepQuad); perp = perp.mul(keepQuad);
   }
@@ -217,7 +204,6 @@ const galVert = Fn(() => {
   const center = gDir.mul(U.uMaxR.mul(gz));
   const gsize = K.galSize.mul(gz.mul(0.7).add(0.3));
   const spin = U.uGalSpinPhase.mul(gSpinDir).add(gPhase);
-  /* Particle polar → cartesian and the per-galaxy rotation are constant, so both are baked CPU-side into g2 */
   const cs = cos(spin), sn = sin(spin), cr = g2.z, sr = g2.w;
   const ax = g2.x, ay = g2.y.mul(gIncl);
   const sx = ax.mul(cs).sub(ay.mul(sn)), sy = ax.mul(sn).add(ay.mul(cs));
@@ -302,7 +288,7 @@ const warpNebulaUv = Fn(([p, tubePos]) => {
   return condensed.add(tubeOffset);
 });
 
-/* Atlas cell for this card; the +0.5 keeps the floor exact under WGSL's approximate division */
+/* The +0.5 keeps the floor exact under WGSL's approximate division */
 const nebulaTile = Fn(() => {
   const idx = float(instanceIndex);
   const row = floor(idx.add(0.5).div(NEB_COLS));
@@ -314,7 +300,6 @@ const nebulaVert = Fn(() => {
   const nz = fract(nz0.add(U.uGalPhase));
   const nebWarp = smoothstep(float(0), float(1), U.uNebWarp);
   const center = baseDir.mul(U.uMaxR.mul(nz));
-  /* Geometric stretch (not blur): cards grow with warp so the twisted tube reaches the screen edges */
   const size = K.nebSize.mul(n1.z).mul(nz.mul(0.7).add(0.3)).mul(mix(float(1), K.nebWarpStretch, nebWarp));
   const streak = K.streakLen.mul(nebWarp).mul(nz.mul(0.85).add(0.15)).mul(K.nebWarpBlur);
   const halfLen = min(streak, length(center)).mul(0.5);
@@ -335,7 +320,7 @@ const nebulaVert = Fn(() => {
   return vec3(pos2.x, pos2.y, float(0));
 });
 
-/* Bake pass: each card instance lands on its own atlas cell under a cell-unit ortho camera */
+/* In atlas-cell units, like bakeNebulae's camera */
 const nebulaBakeVert = Fn(() => {
   vNPhase.assign(n1.x);
   vNCosSin.assign(vec2(cos(n1.x), sin(n1.x)));
@@ -352,8 +337,7 @@ const unrotateCard = Fn(([p]) => {
   return vec2(p.x.mul(cs).add(p.y.mul(sn)), p.y.mul(cs).sub(p.x.mul(sn)));
 });
 
-/* Unrotated card coords (±1 at the card border) and the card-border fade, always from the
-   unwarped fragment */
+/* xy: unrotated card coords, ±1 at the border; z: the border fade */
 const nebulaCard = Fn(() => {
   const p = uv().sub(vec2(0.5)).mul(2);
   const cardRadius = max(abs(p.x), abs(p.y));
@@ -362,8 +346,7 @@ const nebulaCard = Fn(() => {
   return vec3(p, cardGuard);
 });
 
-/* Render-target v runs top-down on both backends (WebGPU convention; GLSL flips to match), so
-   the atlas row is mirrored. Explicit LOD 0 keeps the fetch legal after Discard */
+/* Render-target v runs top-down on both backends; explicit LOD 0 keeps the fetch legal after Discard */
 const nebulaAtlas = Fn(([p]) => {
   const core = clamp(p, vec2(-1), vec2(1));
   const local = core.mul(NEB_TILE_CORE).add(p.sub(core).mul(NEB_TILE_PAD)).mul(0.5).add(0.5);
@@ -371,30 +354,26 @@ const nebulaAtlas = Fn(([p]) => {
   return texture(nebBakeRT.texture, vec2(cell.x, float(1).sub(cell.y)), float(0));
 });
 
-/* JUMP twists in the rotated cloud frame; past NEB_REACH the cloud is exactly empty, so the
-   reject is lossless and keeps every read inside this card's padded tile */
 const nebulaWarpedCard = Fn(([p]) => {
   const rp = warpNebulaUv(rotateCard(p), vNTubePos);
   If(length(rp).greaterThanEqual(float(NEB_REACH)), () => { Discard(); });
   return unrotateCard(rp);
 });
 
-/* uNebOctShift emulates the dropped fine octaves by subtracting their mean. Density is baked as
-   scale·edge²·c2^K, so c2 shifts in its K-th root: exact where edge is 1, rims a touch thinner */
+/* Density is scale·edge²·c2^K, so c2 shifts in its K-th root: exact only where edge is 1 */
 const nebulaShiftDensity = Fn(([d, scale]) => {
   const root = pow(d.div(scale), K.nebContrastInv).sub(U.uNebOctShift);
   return pow(max(root, float(0)), K.nebContrast).mul(scale);
 });
 
-/* Bake pass: tile uv back to card coords, inverting nebulaAtlas's core/pad mapping */
+/* Inverts nebulaAtlas's core/pad mapping */
 const nebulaBakeCard = Fn(() => {
   const t = uv().sub(vec2(0.5)).mul(2);
   const core = clamp(t, vec2(-NEB_TILE_CORE), vec2(NEB_TILE_CORE));
   return rotateCard(core.mul(1 / NEB_TILE_CORE).add(t.sub(core).mul(1 / NEB_TILE_PAD)));
 });
 
-/* Everything that depends only on cloud position, so the twist can warp the lookup. No card
-   fade here: the padded ring lies outside the card */
+/* No card fade here: the padded ring lies outside the card */
 const nebulaBakeFrag = Fn(() => {
   const rp = nebulaBakeCard();
   const pN = vec3(rp.x, rp.y, vNPhase.mul(0.13));
@@ -420,7 +399,7 @@ const nebulaDarkBakeFrag = Fn(() => {
 
 const nebulaRamp = Fn(([c1, c3]) => mix(mix(K.nebColA, K.nebColB, c3), mix(K.nebColC, K.nebColD, c3), c1));
 
-/* Idle: one fetch, the ramp, and the card fade; culls stay under half an 8-bit step */
+/* Discards here and in nebulaWarpFrag stay under half an 8-bit step */
 const nebulaIdleFrag = Fn(() => {
   const card = nebulaCard();
   const f = nebulaAtlas(card.xy);
@@ -435,7 +414,6 @@ const nebulaWarpFrag = Fn(() => {
   const c1 = max(f.r.sub(U.uNebOctShift), float(0)), c3 = max(f.g.sub(U.uNebOctShift), float(0));
   const warpGate = smoothstep(float(0), float(1), U.uNebWarp);
   const strength = nebulaShiftDensity(f.b, float(2)).mul(mix(float(1), K.nebWarpBright, warpGate)).mul(card.z.mul(vNAlpha));
-  /* Screen blend ignores alpha: even after the JUMP saturation boost this stays under half an 8-bit step */
   If(strength.lessThan(float(0.001)), () => { Discard(); });
   const jitter = vNJitter.sub(0.5).mul(0.12);
   const nmsColor = nmsRamp(clamp(c3.mul(0.55).add(c1.mul(0.45)).add(jitter), float(0), float(1)));
@@ -452,7 +430,7 @@ const nebulaFrag = Fn(() => {
   return out;
 });
 
-/* Multiply blend: a tint this close to white is a no-op */
+/* Multiply blend, so white is a no-op */
 const nebulaDarkFrag = Fn(() => {
   const out = vec4(1).toVar();
   const card = nebulaCard();
@@ -479,7 +457,7 @@ const coreFrag = Fn(() => {
   const inten = K.coreGlow.mul(float(0.5).add(U.uWarp.mul(0.5)));
   const s = clamp(fall.mul(fall).mul(inten), float(0), float(1));
   const color = vec3(0.46, 0.5, 0.78);
-  /* kind 0 = alpha blends (add/normal), 1 = premultiplied rgb (screen/subtract), 2 = multiply (white = no-op) */
+  /* kind: 0 alpha blends (add, normal), 1 premultiplied (screen, subtract), 2 multiply */
   const out = vec4(color, s).toVar();
   If(K.coreBlendKind.equal(float(1)), () => { out.assign(vec4(color.mul(s), 1)); });
   If(K.coreBlendKind.equal(float(2)), () => { out.assign(vec4(mix(vec3(1, 1, 1), color, s), 1)); });
@@ -523,7 +501,7 @@ function multiplyQuadMaterial(posNode, fragNode) {
   return m;
 }
 
-/* Plain One/One add: the emission and dark passes write disjoint channels of one cleared atlas */
+/* One/One add: the bright and dark passes write disjoint channels of one cleared atlas */
 function bakeMaterial(fragNode) {
   const m = new THREE.MeshBasicNodeMaterial();
   m.positionNode = nebulaBakeVert();
@@ -547,7 +525,7 @@ function bakeNebulae() {
     new THREE.Mesh(nebulaDarkMesh.geometry, bakeMaterial(nebulaDarkBakeFrag())),
   ];
   for (const m of meshes) { m.frustumCulled = false; bakeScene.add(m); }
-  /* Dark density accumulates in alpha, so the atlas must clear to 0 there, not the canvas's 1 */
+  /* Dark density adds up in alpha, so the atlas clears to 0 there */
   renderer.setClearColor(0x000000, 0);
   renderer.setRenderTarget(nebBakeRT);
   renderer.render(bakeScene, bakeCam);
@@ -567,7 +545,6 @@ function makeInstanced(count, attrs) {
   return geo;
 }
 
-/* Galacticity scales star density: a quarter of the tuned field at the bottom of the slider, all of it at 100 */
 function effectiveStarCount() {
   return Math.round(C.starCount * (0.25 + 0.75 * galacticity / 100));
 }
@@ -627,15 +604,13 @@ function buildNebulaGeometry(seed, count, dark = false) {
   return makeInstanced(N, [['n0', 4, A0], ['n1', 4, A1]]);
 }
 
-/* State */
 let renderer, scene, camera, canvas, starMesh, galaxyMesh, nebulaDarkMesh, nebulaMesh, coreMesh, coreMat;
 let W = 0, H = 0, maxR = 0;
 let flyPhase = 0, galPhase = 0, prev = 0;
 let twinklePhase = 0, galSpinPhase = 0, nebTwistT = 0;
 let nebWarpState = 0;
 
-/* Octave i of the cloud noise averages 0.25/2^i; the atlas bakes every octave, so JUMP subtracts
-   the mean of the ones it would have dropped from each field, instead of re-baking */
+/* The atlas bakes every octave, so JUMP drops octave i by subtracting its mean, 0.25/2^i */
 function nebOctaveShift(w) {
   const oct = Math.max(NEB_OCTAVES - w * C.nebWarpOctDrop, 1);
   let s = 0;
@@ -646,8 +621,7 @@ let initState = 'idle'; // idle | starting | ready | failed
 let running = false;
 let galacticity = GALACTICITY_DEFAULT;
 
-/* Looked up live: the header can be re-rendered under navigation.instant, and extra.js
-   moves both controls into a popover on phones */
+/* Looked up live: navigation.instant can re-render the header */
 const getSlider = () => document.getElementById('galacticity-slider');
 const getJumpBtn = () => document.getElementById('jump-btn');
 
@@ -675,8 +649,6 @@ function envelopeWarp(now) {
   return 1;
 }
 
-/* Depth-curve envelope: snap toward exp 3 at jump start, glide home over the jump,
-   small under-dip through the release window as the streaks retract */
 function depthEnvelope(now) {
   if (!jump.active) return 0;
   const t = (now - jump.t0) / (C.jumpDuration * 1000);
@@ -702,11 +674,10 @@ function endJumpUi() {
   armJump();
 }
 
-/* Startup-only: K.coreBlendKind is baked into the shader, so switching C.coreBlend later
-   would change the GPU blend state but not coreFrag's output packing */
+/* Startup only: coreFrag's output packing has K.coreBlendKind baked in */
 function applyCoreBlend() {
   const b = CORE_BLENDS[C.coreBlend] || CORE_BLENDS.add;
-  /* r184 WebGPU refuses Subtractive/MultiplyBlending unless premultipliedAlpha is set */
+  /* Three.js r188 WebGPU refuses Subtractive/MultiplyBlending without premultipliedAlpha */
   coreMat.premultipliedAlpha = b.pma;
   b.apply(coreMat);
   coreMat.needsUpdate = true;
@@ -714,8 +685,6 @@ function applyCoreBlend() {
 
 function onResize() {
   if (!renderer) return;
-  /* CSS sizes the canvas to the large viewport (100lvh), so a mobile URL bar sliding in or
-     out changes nothing here; reprojecting on every bar toggle is what made the stars hop */
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h || (w === W && h === H)) return;
   W = w; H = h;
@@ -729,8 +698,7 @@ function onResize() {
   renderStill();
 }
 
-/* 120 Hz cap: a decorative background gains nothing from 144–240 Hz panels, and every
-   skipped frame is a full fill-bound pass saved. Animation is dt-based, so pacing is free */
+/* Capped to save fill on 144–240 Hz panels */
 const FRAME_MS = 1000 / 120;
 let lastRender = 0;
 
@@ -738,8 +706,7 @@ function loop(time) {
   const now = time ?? performance.now();
   const sinceRender = now - lastRender;
   if (sinceRender < FRAME_MS - 0.5) return;
-  /* Carry the overshoot so 144 Hz paces to ~120 instead of halving; the slack frames the
-     0.5 ms tolerance lets through must not carry, or the next frame renders again */
+  /* The overshoot carries, or 144 Hz halves to 72; frames inside the 0.5 ms tolerance don't, or the next one renders too */
   lastRender = now - (sinceRender >= FRAME_MS ? sinceRender % FRAME_MS : 0);
   const dt = clampJS((now - prev) / 1000, 0, 0.05);
   prev = now;
@@ -749,12 +716,12 @@ function loop(time) {
   const nebResponse = warp > nebWarpState ? 2.6 : 1.8;
   nebWarpState += (warp - nebWarpState) * (1 - Math.exp(-nebResponse * dt));
   if (Math.abs(warp - nebWarpState) < 0.0001) nebWarpState = warp;
-  // Leave phases unbounded: the per-star par multiplier means modulo-wrapping would shift the field.
+  // Unbounded: each star's par multiplier makes a modulo wrap shift the field
   flyPhase += C.flySpeed * (1 + warp * C.warpSpeedMult) * dt;
   galPhase += C.galDrift * (1 + warp * C.warpSpeedMult) * dt;
   twinklePhase = (twinklePhase + C.twinkleRate * dt) % TAU;
   galSpinPhase = (galSpinPhase + C.galSpin * dt) % TAU;
-  /* Twist drift resets at idle: bounds the trig arg and makes every jump's spiral identical */
+  /* The reset at idle bounds the trig arg and makes every jump's spiral identical */
   nebTwistT = nebWarpState > 0.001 ? nebTwistT + C.nebTwistSpeed * dt : 0;
   U.uFly.value = flyPhase; U.uGalPhase.value = galPhase; U.uWarp.value = warp; U.uNebWarp.value = nebWarpState;
   U.uNebOctShift.value = nebOctaveShift(nebWarpState);
@@ -768,13 +735,12 @@ async function initRenderer() {
   try {
     canvas = document.createElement('canvas');
     canvas.id = 'warp-bg';
-    /* The light-theme fade-out keeps the canvas visible until it ends; park the loop then */
+    /* The light-theme fade keeps the canvas visible until it ends */
     canvas.addEventListener('transitionend', syncActive);
     document.body.prepend(canvas);
 
-    /* Every edge here is analytic soft alpha, so MSAA buys nothing; no material touches depth */
-    /* ?webgl=1 debug override, matching the galaxy map: A/B the WebGL2 backend */
     const forceWebGL = PARAMS.get('webgl') === '1';
+    /* Every edge is soft alpha, so MSAA buys nothing; no material touches depth */
     renderer = new THREE.WebGPURenderer({ canvas, antialias: false, depth: false, alpha: false, forceWebGL });
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     renderer.setClearColor(0x000000, 1);
@@ -804,7 +770,6 @@ async function initRenderer() {
     initState = 'ready';
     applyGalacticity(galacticity, false);
   } catch (e) {
-    /* Neither WebGPU nor its automatic WebGL2 fallback initialized: no background, and the dead controls go away */
     initState = 'failed';
     if (canvas) canvas.remove();
     document.querySelectorAll('.galacticity-control').forEach((el) => { el.style.display = 'none'; });
@@ -831,13 +796,10 @@ function applyGalacticity(val, rebuild) {
   syncActive();
 }
 
-/* Render only while the canvas is actually visible: slider 0, light scheme, homepage,
-   and ocean pages all park the loop via the same CSS-driven check */
 function syncActive() {
   if (initState === 'idle' && wantsBackground()) { initRenderer(); return; }
   if (initState !== 'ready') return;
-  /* navigation.instant morphs the whole body and drops JS-created nodes — re-attach.
-     The element (and its WebGPU context) survives in JS; only the DOM link is lost. */
+  /* navigation.instant drops JS-created nodes; the detached canvas keeps its WebGPU context */
   if (!canvas.isConnected) { document.body.prepend(canvas); onResize(); renderStill(); }
   const visible = galacticity > 0 && canvas.checkVisibility({ visibilityProperty: true });
   if (visible && !running) {
@@ -852,8 +814,7 @@ function syncActive() {
   }
 }
 
-/* Reduced motion zeroes every motion source, so the frame never changes: draw it once
-   and again only when something static (size, star density, page swap) moves */
+/* Under reduced motion the frame changes only with size, star density, or a page swap */
 function renderStill() {
   if (REDUCED_MOTION && running && initState === 'ready') renderer.render(scene, camera);
 }
@@ -867,9 +828,7 @@ function wantsBackground() {
   return true;
 }
 
-/* Wiring */
 galacticity = getGalacticity();
-/* JUMP? (greyed) until the slider hits 100, then JUMP!; reduced motion hides it via CSS */
 function armJump() {
   const jumpBtn = getJumpBtn();
   if (!jumpBtn) return;
@@ -898,8 +857,7 @@ new MutationObserver(syncActive).observe(document.body, {
   attributes: true, attributeFilter: ['data-md-color-scheme'],
 });
 
-/* navigation.instant swaps content without reloading this module — re-check visibility
-   per page. document$ arrives with Material's bundle, which loads after this module. */
+/* document$ comes with the theme's bundle, which loads after this module */
 (function bindDocumentStream() {
   if (window.document$) window.document$.subscribe(() => { syncControls(); syncActive(); });
   else setTimeout(bindDocumentStream, 250);

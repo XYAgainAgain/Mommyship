@@ -1,5 +1,3 @@
-/* Surface-nets 3D asteroid mesh builder and shadow SDF baker. */
-
 import {
   CAVITY_RADIUS,
   FILL,
@@ -14,6 +12,7 @@ import {
 
 export const SHADOW_BAND = 0.3;
 
+// Surface nets
 const buildMesh = (field, n) => {
   const cavity = bakeCavity(field, n, CAVITY_RADIUS * n / 2, 1 / n);
   const n2 = n * n;
@@ -89,7 +88,7 @@ const buildMesh = (field, n) => {
   };
 };
 
-// Merging vertices keeps the full mesh's outline; a rebuild on a coarser grid shifts it by about 10%.
+// Merging vertices keeps the outline; a rebuild on a coarser grid shifts it by about 10%
 const coarsen = ({ positions, surface, index }, n) => {
   const side = n >> 1;
   const slotOf = new Map();

@@ -14,7 +14,6 @@ const SPIRAL_FACTOR = -5.0;
 const CORE_FRACTION = 0.08;
 const INNER_DISK_FRACTION = 0.28;
 
-/* Natural spectral colors — purple/indigo left to nebulae and black hole */
 const PALETTE = {
   warm: [
     { r: 1.0,   g: 1.0,   b: 1.0,   w: 3   },
@@ -56,7 +55,6 @@ const warmTable = buildWeightTable(PALETTE.warm);
 const coolTable = buildWeightTable(PALETTE.cool);
 const dimTable  = buildWeightTable(PALETTE.dim);
 
-/* Module-scoped RNG — set before each generation pass */
 let rng;
 
 function pickFromTable(table) {
@@ -92,7 +90,6 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
-/* Arm definitions: 3 major + 12 minor (shorter, wispier, some with Y-offsets) */
 const arms = [];
 for (let i = 0; i < MAJOR_ARM_COUNT; i++) {
   arms.push({
@@ -105,15 +102,12 @@ for (let i = 0; i < MAJOR_ARM_COUNT; i++) {
 }
 
 const minorDefs = [
-  /* Substantial inter-arm fillers (between the 3 majors) */
   { off: 1.05, w: 0.55, d: 0.45, rMax: 0.60, y:  0 },
   { off: 3.15, w: 0.5,  d: 0.4,  rMax: 0.55, y:  0 },
   { off: 5.25, w: 0.5,  d: 0.42, rMax: 0.58, y:  0 },
-  /* Shorter spurs branching off near arm bases */
   { off: 0.4,  w: 0.4,  d: 0.35, rMax: 0.40, y:  1 },
   { off: 2.5,  w: 0.45, d: 0.35, rMax: 0.45, y: -1 },
   { off: 4.6,  w: 0.4,  d: 0.3,  rMax: 0.38, y:  2 },
-  /* Wispy Y-offset trails — sell the 3D spin */
   { off: 0.7,  w: 0.3,  d: 0.25, rMax: 0.50, y:  5 },
   { off: 1.8,  w: 0.25, d: 0.2,  rMax: 0.42, y: -4 },
   { off: 3.6,  w: 0.3,  d: 0.25, rMax: 0.48, y:  6 },
@@ -152,8 +146,6 @@ function generateDiskParticles() {
     if (r < 35) continue;
     const t = r / GALAXY_RADIUS;
 
-    /* Pre-apply spiral offset so arms are spiral-shaped at t=0.
-       This is the logarithmic spiral angle for this radius. */
     const spiralAngle = SPIRAL_FACTOR * Math.log(r / 10 + 1);
 
     const thetaBase = rng.next() * Math.PI * 2;
@@ -168,7 +160,6 @@ function generateDiskParticles() {
     if (r < coreRadius) {
       density = 1.0;
     } else if (r < innerDiskRadius) {
-      /* Inner disk: smooth transition, arms emerging gently */
       const blend = (r - coreRadius) / (innerDiskRadius - coreRadius);
       const baseDensity = 1.0 - blend * 0.55;
 
@@ -188,7 +179,6 @@ function generateDiskParticles() {
       density = baseDensity + bestArmDensity * blend * 0.3;
       isArm = bestArmDensity > 0.5 && blend > 0.5;
     } else {
-      /* Outer disk: arms are the main structure */
       let bestArmDensity = 0;
       for (const arm of arms) {
         if (t > arm.maxRadius) continue;
@@ -205,20 +195,17 @@ function generateDiskParticles() {
       density = bestArmDensity;
       isArm = bestArmDensity > 0.3;
 
-      /* Flocculent noise */
       const noiseVal = valueNoise(r * 0.012, theta * 0.5);
       const flocculentMask = smoothstep(0.2, 0.6, noiseVal);
       density *= 0.08 + 0.92 * flocculentMask;
 
       density = Math.max(density, 0.008);
 
-      /* Outer edge fade */
       if (t > 0.7) density *= 1.0 - smoothstep(0.7, 1.0, t);
     }
 
     if (rng.next() > density) continue;
 
-    /* Vertical spread: bulge at center, thin at edges, arm Y-offset */
     const bulge = Math.exp(-t * 3.5);
     const sigmaY = 1.2 + 18.0 * bulge;
     const armYShift = (bestArm.yOffset || 0) * t;
@@ -233,7 +220,6 @@ function generateDiskParticles() {
     if (t < CORE_FRACTION) {
       col = pickFromTable(warmTable);
     } else if (t < INNER_DISK_FRACTION) {
-      /* Gradual blend from warm core to cooler arms */
       const blend = (t - CORE_FRACTION) / (INNER_DISK_FRACTION - CORE_FRACTION);
       col = pickFromTable(rng.next() < (1.0 - blend * 0.7) ? warmTable : coolTable);
     } else if (isArm) {
@@ -246,8 +232,6 @@ function generateDiskParticles() {
     const edgeFade = t > 0.6 ? 1.0 - (t - 0.6) * 1.5 : 1.0;
     sizes[placed] = baseSize * Math.max(edgeFade, 0.3);
 
-    /* Size→color correlation: big → cool white-blue, small → warm amber/rose.
-       Stronger bias + per-star jitter for more visual variety. */
     const sizeFrac = (baseSize - 1.0) / 2.0;
     const jitter = (rng.next() - 0.5) * 0.08;
     if (sizeFrac > 0.5) {
@@ -306,6 +290,8 @@ export async function createDisk(scene) {
   mat.depthWrite = false;
   mat.transparent = true;
   mat.side = THREE.DoubleSide;
+  /* Additive blending needs no back-first pass */
+  mat.forceSinglePass = true;
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;

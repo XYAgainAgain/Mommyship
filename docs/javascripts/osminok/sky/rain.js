@@ -11,22 +11,22 @@ import { hash } from './storm.js';
 import { aboveLine, hazeColor, hazeAt, slotLight, softCap } from './common.js';
 import { lineAt } from './surface.js';
 
-// Gunn–Kinzer terminal speed, m/s for diameter in mm
+// m/s, Gunn–Kinzer
 const fallSpeed = (mm) => 9.65 - 10.3 * Math.exp(-0.6 * mm);
-const SMEAR_S = 0.035; // s of motion blur, about two frames
-const CARRY = 0.6; // share of wind speed drops travel at
+const SMEAR_S = 0.035;
+const CARRY = 0.6; // share of wind speed
 const LAMBDA = 2.4; // 1/mm, Marshall–Palmer slope near 10 mm/h
 const DRIFT_WRAP = 2 ** 20; // m; float32 resolves drift to 0.07 m or finer below this
-const SHEET_M = 128; // m per sheet cell; DRIFT_WRAP is a whole number of 64-cell tiles
-const GUST_S = 24; // s per downpour slot
-// Whole number of 64-cell tiles per PERIOD so the veil texture wraps cleanly on uCycle
+const SHEET_M = 128; // m per cell; DRIFT_WRAP is a whole number of 64-cell tiles
+const GUST_S = 24; // s per slot
+// Whole 64-cell tiles per PERIOD, so the veil wraps cleanly on uCycle
 const VEIL_FALL_TILES = Math.round((0.45 * PERIOD) / 64) * 64;
 const POCK_INV_2W2 = -0.5 / (0.036 * 0.036);
 const POCK_SLOPE_K = -0.42 / 0.036;
-const WIND_REF = 72; // m/s, the wind the splash shapes are tuned at
-const BEAM_RAIN = 2; // the beacon field's brightness on lit rain, before its scattering
+const WIND_REF = 72; // m/s
+const BEAM_RAIN = 2;
 
-// Shared with sea.js through rainPocks(), since createSea() runs before createRain()
+// Module-level, since sea.js calls rainPocks() before createRain() runs
 const uPockStrength = uniform(1).setGroup(renderGroup);
 const uMess = uniform(1).setGroup(renderGroup);
 const uSeethe = uniform(1).setGroup(renderGroup);
@@ -54,7 +54,6 @@ export const RAIN_KNOBS = [
   },
 ];
 
-/* 0–1 downpour over steady rain: seeded slots burst for 6–14 s, eased in and out */
 function gustAt(seed, t) {
   let g = 0;
   for (let o = -1; o <= 0; o++) {
@@ -66,18 +65,17 @@ function gustAt(seed, t) {
   return g;
 }
 
-/* -1–1 around a unit direction `n`: two or three uneven lobes, set by a 0–1 seed pair. The sin arguments stay
-   under 10 rad, where phone GPUs keep their precision. */
+/* −1–1; the sin arguments stay under 12 rad, where phone GPUs keep their precision */
 const lobes = (n, s) => sin(dot(n, vec2(3.1, 1.7)).add(s.x.mul(6.283))).mul(0.6)
   .add(sin(dot(n, vec2(-2.3, 4.6)).add(s.y.mul(6.283))).mul(0.4));
 
-/* 0–2.2 share of drops landing, from the gust sheets: seething patches downwind of calm ones */
+/* `k` is the share of drops landing, 0.1–2.2 */
 const clumpOf = (x, dist, blown) => {
   const sheet = smoothstep(0.32, 0.78, tileNoise(vec2(x.sub(blown).div(SHEET_M), dist.div(260)), vec2(64, 64)));
   return { sheet, k: clamp(sheet.sub(0.5).mul(uSeethe.mul(1.6)).add(1), 0.1, 2.2) };
 };
 
-/* Each landing picks a spot and size in the cell; rings stay inside it, so no neighbor loop is needed */
+/* Rings stay inside their cell, so no neighbor loop is needed */
 function pockLayer(xz, cellM, rateHz, gate, fp, fadeLo, fadeHi) {
   const q = xz.div(cellM);
   const id = floor(q);
@@ -90,20 +88,18 @@ function pockLayer(xz, cellM, rateHz, gate, fp, fadeLo, fadeHi) {
   const drop = cell.sub(floor(cell.add(0.5).div(turns)).mul(turns));
   const hit = step(hash31(vec3(id.x, id.y, drop)), gate);
   const k = hash22(id.add(vec2(drop.mul(17), drop.mul(29).add(4099))));
-  // Squeezed across the wind, so the rings run long downwind
   const d = f.sub(vec2(0.28, 0.28).add(k.mul(0.44))).mul(vec2(1, uSpray.mul(0.25).add(1)));
   const r = length(d);
   const dir = d.div(max(r, 1e-4));
   const rad = age.mul(k.y.mul(0.1).add(0.08)).add(0.02);
   const rw = fp ? max(fp.div(cellM).mul(0.75), 0.032) : null;
-  // 0 where the footprint blurs a ring into a disc: its raggedness then reads as a pinwheel, and its light as a dot
+  // 0 where the footprint blurs a ring into a disc, whose raggedness reads as a pinwheel
   const res = rw ? smoothstep(0.6, 1.8, rad.div(rw)) : float(1);
   const mess = uMess.mul(res);
   const rr = r.mul(lobes(dir, k).mul(mess.mul(0.28)).add(1));
   const dr = rr.sub(rad);
   const env = rw ? exp(dr.mul(dr).div(rw.mul(rw).mul(-2))) : exp(dr.mul(dr).mul(POCK_INV_2W2));
   const broken = mix(float(1), smoothstep(-0.5, 0.3, lobes(dir, k.yx)), min(mess, 1).mul(0.7));
-  // The impact's bright pit, gone before the ring has spread
   const pit = exp(r.mul(r).mul(-500)).mul(smoothstep(0, 0.25, age).oneMinus()).mul(res.mul(0.8));
   const edge = smoothstep(0, 0.07, min(min(f.x, f.y), min(f.x.oneMinus(), f.y.oneMinus())));
   const fade = smoothstep(0, 0.08, age).mul(age.oneMinus()).mul(age.oneMinus()).mul(edge).mul(res.mul(0.85).add(0.15));
@@ -113,8 +109,7 @@ function pockLayer(xz, cellM, rateHz, gate, fp, fadeLo, fadeHi) {
   return vec3(dir.x.mul(slope), dir.y.mul(slope), w);
 }
 
-/* Procedural rain pocks on the sea surface at rest `xz` (m) and pixel footprint `fp` (m), with `layers` 1 or 2.
-   Returns vec3(dh/dx, dh/dz, 0–1 ring brightness) for sea.js; call inside a Fn. */
+/* (dh/dx, dh/dz, 0–1 ring brightness) at rest `xz` and pixel footprint `fp` (m); call inside a Fn */
 export const rainPocks = (u, xz, fp = null, layers = 2) => {
   const out = vec3(0).toVar();
   const on = smoothstep(0.02, 0.15, u.rain).mul(uPockStrength);
@@ -125,7 +120,7 @@ export const rainPocks = (u, xz, fp = null, layers = 2) => {
     let sum = pockLayer(xz, 2.8, 1.35, gate, fp, 0.4, 1.5);
     if (layers > 1) sum = sum.add(pockLayer(xz.add(vec2(1.9, 2.3)), 5.4, 0.95, gate.mul(0.85), fp, 0.9, 3.4).mul(vec3(0.8, 0.8, 0.75)));
     if (fp) {
-      // Past what a ring can resolve, the pitting reads as a rough sheen over the seething patches
+      // A sheen stands in for rings too small to resolve
       const far = smoothstep(0.25, 0.9, fp).mul(smoothstep(layers > 1 ? 2.4 : 1.0, layers > 1 ? 3.4 : 1.5, fp).oneMinus());
       const mottle = layers > 1 ? tileNoise(xz.div(3.2).add(vec2(uCycle.mul(64 * 40), 0)), vec2(64, 64)) : float(0.6);
       sum = sum.add(vec3(0, 0, far.mul(clump.sheet).mul(u.rain).mul(mottle).mul(uSeethe.min(1.5)).mul(0.35)));
@@ -135,8 +130,7 @@ export const rainPocks = (u, xz, fp = null, layers = 2) => {
   return out;
 };
 
-/* A crown splash at `pc` (units of its size, base at y = 0, up +y, downwind +x) at life 0–1: a ragged, broken rim,
-   a jet, and droplets thrown out and smeared by the wind. `s` is the landing's 0–1 seed pair. */
+/* `pc` in splash sizes, base at y = 0 and downwind +x; `age` 0–1; `s` a 0–1 seed pair */
 function crownShape(pc, age, s, windK) {
   const blow = uSpray.mul(windK);
   const n = pc.div(max(length(pc), 1e-3));
@@ -157,14 +151,11 @@ function crownShape(pc, age, s, windK) {
     const dd = pc.sub(at).div(vec2(blow.mul(t).mul(1.6).add(1), 1));
     drops = drops.add(exp(dot(dd, dd).mul(-450)).mul(step(-0.05, at.y)));
   }
-  // Spray torn off the rim, a smear running downwind
   const mx = pc.x.sub(rc.mul(0.4).add(age.mul(0.45)).mul(blow)), my = pc.y.sub(rc.mul(0.85));
   const mist = exp(mx.mul(mx).mul(-7).sub(my.mul(my).mul(70))).mul(age).mul(blow).mul(0.35);
   return arc.add(jet.mul(0.6)).add(drops.mul(0.8)).add(mist);
 }
 
-/* The beacon's light at world point `p` (m), all its beams with their reach and spread, scattered toward the eye
-   by a drop: forward-heavy, as rain scatters. Black with no beacon. */
 function beamLight(beacon, response, p) {
   if (!beacon) return vec3(0);
   const fromLamp = normalize(p.sub(beacon.uniforms.lamp).add(vec3(0, 1e-4, 0)));
@@ -177,8 +168,7 @@ function beamLight(beacon, response, p) {
 
 const uni = (x) => ({ get: () => x.value, set: (v) => { x.value = v; } });
 
-/* Multi-depth streaks, sweeping far rain curtains, 3D sea-surface impacts, and cut-line splashes */
-/* `beacon` is the beacon's beam api (lightAt and uniforms), or null */
+/* `beacon` is island.js's `beam`, or null */
 export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   const uNearSize = uniform(1);
   const uStreakLen = uniform(1);
@@ -187,7 +177,7 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   const uGustTilt = uniform(1);
   const uSeaImpacts = uniform(1);
   const uFlashResp = uniform(1);
-  // m blown downwind, integrated on the CPU so a wind change never teleports streaks or sheets
+  // m, integrated on the CPU so a wind change never teleports streaks
   const uBlown = uniform(0).setGroup(renderGroup);
   const uGust = uniform(0).setGroup(renderGroup);
   const uBeamResp = uniform(1);
@@ -215,7 +205,6 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   const s1 = tileNoise(vec2(sxCoord, szCoord), vec2(64, 64));
   const s2 = tileNoise(vec2(sxCoord.mul(2).add(11), A.z.div(110).add(5)), vec2(64, 64));
   const sheet = smoothstep(0.32, 0.78, s1.mul(0.68).add(s2.mul(0.32)));
-  // Gust front runs 0.3 cells ahead of the rain sheet that drives it
   const gustFront = smoothstep(0.4, 0.85, tileNoise(vec2(sxCoord.add(0.3), szCoord), vec2(64, 64)));
   const drift = u.wind.mul(CARRY).mul(gustFront.mul(0.65).add(uGust.mul(0.45)).mul(uGustTilt).add(1));
   const draft = A.w.mul(gustFront.sub(0.3).mul(0.25).mul(uGustTilt).add(1)).max(1.5);
@@ -224,7 +213,7 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   const nearFocus = smoothstep(2.2, 20, A.z).oneMinus();
   const farFade = smoothstep(60, 480, A.z);
   const physW = B.x.mul(0.0025).add(nearFocus.mul(0.032)).mul(uNearSize);
-  // A near-flat streak under about 1 px thick misses pixel centers and breaks into dashes
+  // Under about 1 px, a near-flat streak misses pixel centers and breaks into dashes
   const minPx = mix(float(1.5), float(1.2), farFade);
   const width = max(physW, pxM.mul(minPx));
   const smear = length(vec2(drift, draft)).mul(SMEAR_S).mul(uStreakLen);
@@ -237,7 +226,6 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
     vel.mul(positionLocal.y.mul(len)).add(vec2(vel.y, vel.x.negate()).mul(positionLocal.x.mul(width))),
     0,
   ).mul(live));
-  // A defocused drop spreads the same light over more pixels
   const cover = min(physW.div(pxM.mul(minPx)), 1).mul(0.68).add(0.32).mul(clamp(pxM.mul(1.4).div(width), 0.06, 1));
   const heavy = sheet.mul(0.85).mul(uSheetContrast).add(uGust.mul(0.55)).add(1);
   const hz = hazeAt(u, A.z);
@@ -321,7 +309,6 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   const iCell = floor(iClock);
   const iDrop = iCell.sub(iTurns.mul(floor(iCell.add(0.5).div(iTurns))));
   const iId = floor(IA.x.mul(4096)).add(floor(IA.y.mul(16)));
-  // Per landing: where in the instance's patch it falls, then its seed for size, kind, and shape
   const iSpot = hash22(vec2(iDrop.add(4099), iId));
   const iSeed = hash22(vec2(iDrop.add(8191), iId));
   const iDist = uTextDist.add(IA.y.mul(iSpot.y.mul(0.4).add(0.8)));
@@ -335,7 +322,7 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   const iAge = clamp(iLife.div(iMaxLife), 0, 1);
   // Bent like the sea mesh, which cutWave() is not
   const iRest = waves.displace(ix0, iz0, null, null, true);
-  // Pulled toward the eye along its ray, past the FFT chop that displace() leaves out; the screen spot holds
+  // Pulled toward the eye, clear of the FFT chop that displace() leaves out
   const iP = iRest.add(normalize(cameraPosition.sub(iRest)).mul(iDist.mul(0.015).add(2.5)));
   const isl = waves.slopeParts(ix0, iz0, iDist.mul(0.002), null, true).slope;
   const iNrm = normalize(vec3(isl.x.negate(), isl.z, isl.w.mul(isl.x).sub(isl.y.mul(isl.z))));
@@ -345,10 +332,9 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
     iTx.x.mul(iNrm.z).negate(),
     iTx.x.mul(iNrm.y).sub(iTx.y.mul(iNrm.x)),
   ));
-  // Sizes spread wide, and the seething patches land the big drops
   const iSz = IB.x.mul(iSeed.x.mul(iSeed.x).mul(1.3).add(0.45)).mul(iClump.sheet.mul(0.5).add(0.75))
     .mul(iLands).mul(min(uSeaImpacts, 1.5));
-  const blowM = iLife.mul(u.wind).mul(uSpray).mul(0.12); // m the splash has drifted downwind
+  const blowM = iLife.mul(u.wind).mul(uSpray).mul(0.12); // m
   const ringPos = iP.add(iTx.mul(positionLocal.x.mul(iSz).mul(windK.mul(uSpray).mul(0.35).add(1)).mul(1.9).add(blowM.mul(0.5))))
     .add(iTz.mul(positionLocal.y.mul(iSz).mul(1.9)));
   const crownPos = iP.add(vec3(positionLocal.x.mul(iSz).mul(1.6).add(blowM), positionLocal.y.mul(iSz).mul(1.4).add(iSz.mul(0.55)), 0));
@@ -382,7 +368,7 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   impactMesh.renderOrder = -10;
   impactMesh.name = 'osminok-sky-rain-impacts';
 
-  // index.js adds only (rain.mesh, rain.splashMesh), so new meshes hang from mesh at identity transform
+  // index.js adds only `mesh` and `splashMesh` to the scene
   mesh.add(veilMesh, impactMesh);
 
   // aS = (x 0–1 across view, rate Hz, phase, size m)
@@ -393,8 +379,8 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
   const sx = S.x.sub(0.5).mul(uViewM).mul(uAspect).mul(1.05);
   const turns = round(S.y.mul(PERIOD));
   const clock = uCycle.mul(turns).add(S.z);
-  const life = fract(clock).div(S.y); // s since this cell's last drop
-  // Drop ids wrap with uCycle, so the period's end changes no verdict
+  const life = fract(clock).div(S.y); // s
+  // Wraps with uCycle, so the period's end changes no verdict
   const cell = floor(clock);
   const drop = cell.sub(turns.mul(floor(cell.add(0.5).div(turns))));
   const sGate = u.rain.mul(clumpOf(sx, uTextDist, uBlown).k.mul(0.85).add(uGust.mul(0.25)));
@@ -442,7 +428,6 @@ export function createRain(u, waves, { count, splashes, seed, beacon = null }) {
     mesh,
     splashMesh,
     knobs,
-    /* m blown downwind, so a rebuilt sky's rain carries on where the old one stood */
     get blown() { return uBlown.value; },
     set blown(v) { uBlown.value = v; },
     update(dt, skyOnScreen, t) {

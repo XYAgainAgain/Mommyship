@@ -1,5 +1,4 @@
-/* Shared PWA runtime for the rules site and galaxy.html, loaded once per full page load;
-   instant navigation keeps this instance alive instead of re-running it. */
+/* Shared by the rules site and galaxy.html; instant navigation keeps this instance alive */
 
 const OPEN_PAGE_KEY = 'mommyship-open-page';
 const GALAXY_CACHE = 'mommyship-galaxy';
@@ -33,7 +32,6 @@ export async function requestPersist() {
   return false;
 }
 
-/* Styles for the toast and badge live here so galaxy.html and the site share one look */
 function injectStyles() {
   const css = `
 .pwa-toast{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);z-index:9000;display:flex;gap:.6rem;align-items:center;
@@ -53,7 +51,6 @@ html.pwa-galaxy .pwa-toast{bottom:2.6rem}
   document.head.appendChild(style);
 }
 
-/* Update toast */
 let toastEl = null;
 function showUpdateToast() {
   if (toastEl) return;
@@ -89,9 +86,9 @@ async function fetchGalaxyHashes() {
   return new Map();
 }
 
-/* Updates install silently; the toast shows only when this open map loaded a file that has since changed */
+/* Toasts only when this open map loaded a file that has since changed */
 function watchGalaxyUpdates() {
-  /* The default 250-entry log could drop some of the map's files */
+  /* The default 250-entry log can drop some of the map's files */
   performance.setResourceTimingBufferSize(1000);
   const hashesAtLoad = fetchGalaxyHashes();
   navigator.serviceWorker.addEventListener('message', async (event) => {
@@ -103,7 +100,6 @@ function watchGalaxyUpdates() {
   });
 }
 
-/* Offline badge */
 function bindOfflineBadge() {
   let badge = null;
   const sync = () => {
@@ -112,7 +108,7 @@ function bindOfflineBadge() {
       badge = document.createElement('div');
       badge.className = 'pwa-offline';
       badge.textContent = 'Offline';
-      /* The galaxy's bottom-left corner belongs to the Navicomputer, so ride in its status bar */
+      /* The Navicomputer holds the galaxy's bottom-left corner */
       const controls = isGalaxyPage && document.getElementById('controls-toggle');
       if (controls) controls.after(badge);
       else document.body.appendChild(badge);
@@ -126,7 +122,7 @@ function bindOfflineBadge() {
   sync();
 }
 
-/* Title bar color follows the site's own light/dark toggle, which isn't the OS setting */
+/* Follows the site's light/dark toggle, not the OS setting */
 function bindThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) return;
@@ -142,11 +138,9 @@ function bindThemeColor() {
   sync();
 }
 
-/* Install prompt and the homepage button row. Chromium fires beforeinstallprompt; everything
-   else gets a short how-to panel matched to the detected (or picked) browser. */
 const BROWSER_KEY = 'mommyship-browser';
 const VARIANT_KEY = 'mommyship-icon-variant';
-/* main.html's inline head script reads this key too, so the swap lands before Chromium looks */
+/* main.html's inline head script reads this key too, ahead of Chromium's first manifest read */
 const VARIANT_MANIFEST_KEY = 'mommyship-icon-manifest';
 const DEFAULT_MANIFEST = '/manifest.webmanifest';
 const DEFAULT_THUMB = '/assets/icons/icon-192.png';
@@ -193,12 +187,11 @@ export async function promptInstall() {
     await evt.prompt();
     const choice = await evt.userChoice;
     outcome = choice && choice.outcome;
-  } catch { /* stale event (the manifest changed under it); callers fall back to the how-to */ }
+  } catch { /* stale prompt event */ }
   bindInstallButton();
   return outcome;
 }
 
-/* An event captured before the latest manifest swap is retired; only a newer one can prompt */
 const hasFreshPrompt = () => !!deferredPrompt && promptAt >= manifestSwappedAt;
 
 function waitForPrompt(ms) {
@@ -216,8 +209,7 @@ function detectPlatform() {
   return 'desktop';
 }
 
-/* Brands first (Chromium forks that announce themselves), then UA tokens. Zen, LibreWolf, Tor, and
-   Vivaldi mostly send a stock UA, so they land on Firefox or Chrome until picked by hand. */
+/* Zen, LibreWolf, Tor, and Vivaldi mostly send a stock UA, so they read as Firefox or Chrome until picked by hand */
 function detectBrowser(platform) {
   const ua = navigator.userAgent;
   if (platform === 'ios') {
@@ -256,8 +248,7 @@ function browserLabel(key) {
   return label ? label.textContent.trim() : '';
 }
 
-/* The panel follows the browser shown on the button (picked beats detected); only the device
-   decides between desktop and phone steps, since every iOS browser installs the Safari way */
+/* Every iOS browser installs the Safari way */
 function installFlow(browser, platform) {
   if (platform === 'ios') return 'ios';
   const family = BROWSER_FAMILY[browser] || 'generic';
@@ -267,15 +258,13 @@ function installFlow(browser, platform) {
   return 'generic';
 }
 
-/* Icon variants: every variant manifest shares the root manifest's id, start_url, and scope, so
-   swapping the link only changes which icons the browser installs */
+/* Variant manifests share the root's id, start_url, and scope, so a swap only changes the icons */
 function storedManifest() {
   const m = lsGet(VARIANT_MANIFEST_KEY);
   return m && VARIANT_MANIFEST_RE.test(m) ? m : DEFAULT_MANIFEST;
 }
 
-/* Chromium re-reads a changed manifest link live: it retires the pending install event and fires
-   a fresh beforeinstallprompt once the new manifest checks out (onPanelInstall waits for it) */
+/* On a manifest swap, Chromium retires the pending install event and fires a fresh beforeinstallprompt after a recheck */
 function applyManifest(path) {
   const link = document.querySelector('link[rel="manifest"]');
   if (!link) return;
@@ -296,7 +285,7 @@ function loadVariants() {
         : null))
       .catch(() => null)
       .then((list) => {
-        /* A variant that left the build falls back to the default; a failed fetch (offline) keeps it */
+        /* A null list is a failed fetch, so the stored variant stays */
         const stored = lsGet(VARIANT_KEY);
         if (list && stored && !list.some((v) => v.id === stored)) selectVariant(null);
         variantList = list;
@@ -320,12 +309,11 @@ function selectVariant(v) {
 
 const hasWallpaper = (v) => typeof v.wallpaper === 'string' && WALLPAPER_RE.test(v.wallpaper);
 
-/* The install panel's top section: icon choices before installing, only the wallpapers after */
 function renderVariants(list, landed) {
   const wrap = document.getElementById('icon-variants');
   if (!wrap) return;
   const mode = landed ? 'landed' : 'install';
-  /* Rebuilding on every refresh would drop keyboard focus from the thumbnail just picked */
+  /* A rebuild drops keyboard focus from the thumbnail just picked */
   if (wrap._list === list && wrap.dataset.mode === mode) return;
   wrap._list = list;
   wrap.dataset.mode = mode;
@@ -387,8 +375,6 @@ function syncVariantPressed() {
   });
 }
 
-/* Popovers: the how-to panel and the browser picker, placed under their buttons in page
-   coordinates so they scroll with the card on phones */
 const POP_ANCHORS = {
   'install-help': 'install-app', 'browser-picker': 'browser-picker-toggle', 'pwa-info': 'pwa-info-toggle'
 };
@@ -422,7 +408,7 @@ function positionPop(pop) {
   pop.style.top = (top + window.scrollY) + 'px';
 }
 
-/* toggle fires a task after the popover shows, so hide it until it has been placed */
+/* toggle fires a task after the popover shows, so it stays hidden until placed */
 document.addEventListener('beforetoggle', (e) => {
   if (POP_ANCHORS[e.target.id] && e.newState === 'open') e.target.style.visibility = 'hidden';
 }, true);
@@ -444,7 +430,7 @@ window.addEventListener('resize', () => {
     if (pop) positionPop(pop);
   });
 });
-/* Light-dismiss backstop, same as the header tray: some mobile browsers only close on a real click */
+/* Same light-dismiss backstop as the header tray in extra.js */
 document.addEventListener('pointerdown', (e) => {
   Object.entries(POP_ANCHORS).forEach(([id, anchorId]) => {
     const pop = document.getElementById(id);
@@ -459,7 +445,6 @@ async function onPanelInstall(e) {
   const help = document.getElementById('install-help');
   btn.disabled = true;
   try {
-    /* Right after an icon swap Chromium is still re-checking the new manifest; wait for its fresh event */
     if (!hasFreshPrompt() && promptAt < manifestSwappedAt && Date.now() - manifestSwappedAt < 5000) {
       await waitForPrompt(2000);
     }
@@ -472,7 +457,7 @@ async function onPanelInstall(e) {
   } finally {
     btn.disabled = false;
   }
-  /* A dismissed or retired prompt swaps this button for the address-bar hint; keep focus in the panel */
+  /* A dismissed or retired prompt hides this button, which drops its focus */
   if (btn.closest('[hidden]') && help && isPopOpen(help)) help.focus({ preventScroll: true });
 }
 
@@ -527,7 +512,6 @@ async function copyIconUrl() {
     await navigator.clipboard.writeText(src.textContent);
     status.textContent = 'Copied!';
   } catch {
-    /* No clipboard access (permissions, insecure origin): select it for a manual copy instead */
     const range = document.createRange();
     range.selectNodeContents(src);
     const sel = window.getSelection();
@@ -559,7 +543,7 @@ function bindInstallButton() {
   }
   btn.querySelector('.home-btn__label').textContent = installed ? 'Mommyship Has Landed' : 'Install Mommyship PWA';
   btn.classList.toggle('home-btn--landed', installed);
-  /* Installed, the panel only offers wallpapers, so with none to offer the badge stays inert */
+  /* Once installed, the panel only offers wallpapers */
   btn.disabled = installed && !(variantList && variantList.some(hasWallpaper));
   if (HAS_POPOVER && !btn.disabled) btn.setAttribute('popovertarget', 'install-help');
   else btn.removeAttribute('popovertarget');
@@ -570,13 +554,12 @@ function bindInstallButton() {
     if (help.dataset.mode && help.dataset.mode !== mode) closePop(help);
     help.dataset.mode = mode;
     help.setAttribute('aria-label', installed ? 'Mommyship wallpapers' : 'Install Mommyship');
-    /* A held event (even one retired by an icon swap) gets the Install button, which waits for a fresh one */
+    /* Not hasFreshPrompt(): onPanelInstall waits for the event that replaces a retired one */
     const shown = installed ? '' : deferredPrompt ? 'prompt' : flow;
     help.querySelectorAll('[data-flow]').forEach((el) => { el.hidden = el.dataset.flow !== shown; });
-    /* Zen, LibreWolf, and Tor use the Firefox steps under their own name */
     const foxName = BROWSER_FAMILY[browser] === 'firefox' ? browserLabel(browser) || 'Firefox' : 'Firefox';
     help.querySelectorAll('.home-pop__browser-name').forEach((el) => { el.textContent = foxName; });
-    /* PWAsForFirefox pre-fills from the page's manifest but takes a custom icon via its Icon URL field */
+    /* PWAsForFirefox takes a custom icon only through its Icon URL field */
     const iconBox = help.querySelector('.home-pop__icon-url');
     const stored = lsGet(VARIANT_KEY);
     const vid = stored && /^[\w-]+$/.test(stored) ? stored : null;
@@ -604,7 +587,6 @@ function bindInstallButton() {
   syncVariantPressed();
 }
 
-/* Screen Wake Lock for the map monitor; re-acquired whenever the tab comes back */
 let wakeLock = null;
 export function keepAwake() {
   if (!('wakeLock' in navigator)) return;
@@ -613,14 +595,12 @@ export function keepAwake() {
     try {
       wakeLock = await navigator.wakeLock.request('screen');
       wakeLock.addEventListener('release', () => { wakeLock = null; });
-    } catch { /* denied on battery saver etc.; nothing to do */ }
+    } catch { /* denied on battery saver */ }
   };
   document.addEventListener('visibilitychange', acquire);
   acquire();
 }
 
-/* Galaxy offline download: everything in offline.json that isn't cached or has changed, four at a time.
-   Runs in the page, not the worker, so progress is trivial to report. */
 export async function getGalaxyOfflineStatus() {
   if (!('caches' in window)) return null;
   let list;
@@ -676,7 +656,6 @@ export async function downloadGalaxy(onProgress) {
   return { done, total, failed };
 }
 
-/* Boot */
 injectStyles();
 if (isGalaxyPage) root.classList.add('pwa-galaxy');
 if (isStandalone()) root.classList.add('pwa-standalone');
@@ -686,8 +665,7 @@ syncManifest();
 bindInstallButton();
 registerWorker();
 
-/* Instant navigation swaps the body and diffs the head, which puts the default manifest link
-   back; re-apply the picked icon and rebind the homepage row when it appears */
+/* Instant navigation puts the default manifest link back */
 function syncManifest() {
   applyManifest(storedManifest());
   if (storedManifest() !== DEFAULT_MANIFEST) loadVariants();
@@ -697,7 +675,7 @@ function syncManifest() {
   else if (!isGalaxyPage) setTimeout(bindDocumentStream, 250);
 })();
 
-/* Classic scripts (extra.js) reach the same API through the global */
+/* For extra.js, a classic script */
 window.mommyshipPWA = {
   isStandalone, getOpenPage, setOpenPage, requestPersist, canPromptInstall, promptInstall,
   keepAwake, getGalaxyOfflineStatus, downloadGalaxy

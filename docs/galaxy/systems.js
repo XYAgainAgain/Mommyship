@@ -1,9 +1,7 @@
-/* Galaxy data + interactive layer — JSON persistence, markers, labels, raycasting */
-
 import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { Line2 } from 'three/addons/lines/webgpu/Line2.js';
-import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineSegments2 } from 'three/addons/lines/webgpu/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { NodeMaterial, Line2NodeMaterial, MeshBasicNodeMaterial } from 'three/webgpu';
 import {
   uniform, Fn, float, int, vec3, mat3, uv, abs, mix,
@@ -11,9 +9,9 @@ import {
 } from 'three/tsl';
 import { main as orbitVertFn } from './tsl/vert/orbit.tsl.js';
 import { main as orbitFragFn } from './tsl/frag/orbit.tsl.js';
-import { main as starAtlasVertFn, uVisualScale as starVisualScale } from './tsl/vert/star-atlas.tsl.js';
+import { main as starAtlasVertFn } from './tsl/vert/star-atlas.tsl.js';
 import { main as starAtlasFragFn, uAtlas as starUAtlas } from './tsl/frag/star-atlas.tsl.js';
-import { main as planetAtlasVertFn, uVisualScale as planetVisualScale } from './tsl/vert/planet-atlas.tsl.js';
+import { main as planetAtlasVertFn } from './tsl/vert/planet-atlas.tsl.js';
 import { main as planetAtlasFragFn, uAtlas as planetUAtlas, uTime as planetAtlasUTime } from './tsl/frag/planet-atlas.tsl.js';
 import { main as planetAtlasLiveFragFn, uParamTex as planetParamTex, uQuality as planetAtlasQuality } from './tsl/frag/planet-atlas-live.tsl.js';
 import { main as torusVertFn, uTime as torusVertUTime } from './tsl/vert/pulsar-torus.tsl.js';
@@ -23,39 +21,46 @@ import {
   TWO_PI, ORBIT_RADIUS, nudgeToResonance, generateOrbitalDefaults, solveKepler, orbitMatrix,
   pointSegDist, lineHitsSphere, orbitalOffsetInto, orbitalPointXZ, angularSpeed,
   canonicalToRotatedInto, canonicalToRotated, rotatedToCanonical,
+  compareOrbits, realOrbitKm, keplerPeriod, logSpread, spaceOrbits,
 } from './orbital.js';
 import { bakeStarAtlas } from './star-bake.js';
-import { createStarDetail } from './star-detail.js';
+import { createStarDetail, PULSAR_VISUAL_RADIUS } from './star-detail.js';
 import { parseMK } from './star-params.js';
-import { bakePlanetAtlas, buildParamTexture } from './planet-bake.js';
-import { createPlanetDetail, SIZE_RELEASE as PLANET_SIZE_RELEASE, LOD_REF_RADIUS } from './planet-detail.js';
+import { bakePlanetAtlas, buildParamTexture, rebakePlanetLayers, warmPlanetLayer } from './planet-bake.js';
+import { createTerrainTweak, drawRivers, hasLandmarks, keepRivers } from './terrain.js';
+import { createPlanetDetail, detailSpin, SIZE_RELEASE as PLANET_SIZE_RELEASE, LOD_REF_RADIUS } from './planet-detail.js';
 import { parsePlanetType, findParentStar } from './planet-params.js';
 import { createStationDetail } from './station-detail.js';
+import { uploadFirst } from './upload.js';
+import * as mapFilter from './map-filter.js';
 
 const STORAGE_KEY = 'mommyship-galaxy-data';
-/* Blocked storage throws on every touch — never let that reject createSystems and kill boot */
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { console.error('Galaxy read from localStorage failed:', e); return null; } };
 const lsRemove = (k) => { try { localStorage.removeItem(k); } catch { } };
 const MARKER_RADIUS = 2.5;
-/* 24×16 keeps silhouettes round when the atlas mesh fills the screen mid-crossfade */
+/* Enough to look round when a marker fills the screen mid-crossfade */
 const MARKER_SEGMENTS = 24;
 const MARKER_RINGS = 16;
-/* Detail shell (0.95) over atlas visual scale (0.87) — instance scale lerps this in during fade */
-const DETAIL_ATLAS_RATIO = 0.95 / 0.87;
-/* Faction-to-texture crossfade bands in apparent size (visualRadius/dist):
-   faction color below LOW, surface texture above HIGH. Matched to old distances. */
+/* Textured markers draw at this fraction of their click radius */
+const ATLAS_SHELL = 0.87;
+/* 0.95 mirrors the surface mesh scale in planet-detail.js */
+const DETAIL_ATLAS_RATIO = 0.95 / ATLAS_SHELL;
+/* Apparent size (radius/distance): faction color below LOW, surface texture above HIGH */
 const STAR_CF_LOW = 0.0113, STAR_CF_HIGH = 0.0533;
 const PLANET_CF_LOW = 0.005, PLANET_CF_HIGH = 0.0267;
 const CLICK_THRESHOLD = 5;
-/* [near, far] fade distances indexed by hierarchy depth */
+/* Body labels while faction colors are hidden */
+const PLAIN_LABEL = '#fffaff';
+/* [near, far] by hierarchy depth */
 const LABEL_FADE = [[200, 300], [60, 120], [25, 50]];
 const LABEL_POOL_SIZE = 80;
 const LABEL_REASSIGN_EVERY = 10;
 
-/* Cube sizing: match sphere volume for visual consistency */
 const SPHERE_VOL = (4 / 3) * Math.PI * Math.pow(MARKER_RADIUS, 3);
 const CUBE_SMALL = Math.cbrt(SPHERE_VOL * 2 / 3);
 const CUBE_FULL = Math.cbrt(SPHERE_VOL);
+/* Mirrors stationMarkerRadius in station-detail.js */
+const CUBE_REACH = 0.75;
 
 const LANDMARK_IDS = new Set(['smbh', 'broken-arm-nebula', 'gantropic-gulch']);
 const FULL_SIZE_CUBES = new Set(['gas-n-gripe-alpha', 'gas-n-gripe-premium']);
@@ -64,10 +69,13 @@ function isGasNGripe(id, body) {
   return id.startsWith('gas-n-gripe') && body?.type === 'station';
 }
 
-/* Marker scale per depth: stars 80%, planets 30% of star, moons 25% of planet */
+/* By hierarchy depth */
 const DEPTH_SCALE = [0.8, 0.24, 0.06, 0.015];
 
-/* Quick body radius lookup from T-shirt size for orbital spacing */
+/* For crowded systems: the share of its distance a moon keeps, and the widest drawn eccentricity */
+const MOON_PULL = 0.475;
+const ELLIPSE_MAX = 0.276;
+
 const SIZE_TO_RADIUS = { XXXS: 0.3, XXS: 0.5, XS: 0.7, S: 0.85, M: 1.0, L: 1.3, XL: 1.6, XXL: 2.0, XXXL: 3.0 };
 function getBodyRadius(body) {
   const sz = body.stats?.size ?? body.visual?.size;
@@ -93,18 +101,19 @@ function createEmptyGalaxy() {
   };
 }
 
+/* All three may be null, but then update(), picking, and selection don't work */
 export async function createSystems(scene, camera, renderer) {
 
-  /* CSS2D label renderer */
-  const labelRenderer = new CSS2DRenderer();
-  labelRenderer.setSize(window.innerWidth, window.innerHeight);
-  labelRenderer.domElement.style.position = 'absolute';
-  labelRenderer.domElement.style.top = '0';
-  labelRenderer.domElement.style.left = '0';
-  labelRenderer.domElement.style.pointerEvents = 'none';
-  document.querySelector('.experience').appendChild(labelRenderer.domElement);
+  const labelRenderer = renderer ? new CSS2DRenderer() : null;
+  if (labelRenderer) {
+    labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    labelRenderer.domElement.style.position = 'absolute';
+    labelRenderer.domElement.style.top = '0';
+    labelRenderer.domElement.style.left = '0';
+    labelRenderer.domElement.style.pointerEvents = 'none';
+    document.querySelector('.experience').appendChild(labelRenderer.domElement);
+  }
 
-  /* Zone labels — faction-colored or turquoise, rotate with galaxy */
   const ZONE_FACTIONS = { 'cuck-core': 'cuck', 'neo-gio-core': '#6b8cbf', 'clp': 'comexo' };
   const ZONE_BREAKS = {
     'cuck-core': 'C.U.C.K.\nSpace',
@@ -118,10 +127,9 @@ export async function createSystems(scene, camera, renderer) {
   };
   const zoneLabels = [];
 
-  /* Separate scene for markers — rendered post-compositor with depth occlusion */
+  /* Drawn after the main scene, against its depth */
   const markerScene = new THREE.Scene();
 
-  /* Data state */
   let galaxyData = null;
   let selectedId = null;
   let hoveredId = null;
@@ -132,10 +140,9 @@ export async function createSystems(scene, camera, renderer) {
   let needsLabelRender = false;
   let hlThrottle = 0;
 
-  /* Hyperlane endpoint redirect: star → outermost orbiting station */
+  /* Body id → its outermost station, where its hyperlanes end */
   const preferStation = new Map();
 
-  /* Orbit path lines — visible only when tracking */
   const orbitLines = new Map();
   let orbitGeo = null;
   let wasPhotoMode = false;
@@ -144,6 +151,8 @@ export async function createSystems(scene, camera, renderer) {
   const ORBIT_ATTENUATE = 0.69;
 
   const hyperlaneLines = [];
+  /* One mesh for every lane; the first instanceCount segments are the visible ones */
+  let laneMesh = null;
   const HL_OPACITY = 0.69;
   const HL_ORANGE = vec3(1.0, 0.6, 0.25);
   const HL_YELLOW = vec3(1.0, 0.82, 0.35);
@@ -152,18 +161,14 @@ export async function createSystems(scene, camera, renderer) {
     const gT = float(1.0).sub(abs(alongT));
     return mix(HL_ORANGE, HL_YELLOW, gT);
   })();
-  /* Per-lane material so occlusion fades each lane independently; the shared
-     color node keeps every lane on one compiled pipeline. */
   function makeLaneMaterial() {
-    /* transparent MUST stay false: Line2NodeMaterial forces NoBlending and, when transparent,
-       replaces its output with a composite that samples a copy of the framebuffer. */
+    /* transparent must stay false, or Line2NodeMaterial composites over a sampled copy of the framebuffer */
     const mat = new Line2NodeMaterial({
-      color: 0xffffff, transparent: false, opacity: HL_OPACITY,
+      color: 0xffffff, transparent: false,
       depthWrite: false, worldUnits: true, linewidth: 0.8,
       alphaToCoverage: true
     });
-    /* CustomBlending is the one mode WebGPU honors with transparent false, so the ribbon
-       blends for real instead of overwriting. */
+    /* The one blending mode WebGPURenderer honors when transparent is false */
     mat.blending = THREE.CustomBlending;
     mat.blendEquation = THREE.AddEquation;
     mat.blendSrc = THREE.SrcAlphaFactor;
@@ -171,14 +176,27 @@ export async function createSystems(scene, camera, renderer) {
     mat.blendEquationAlpha = THREE.AddEquation;
     mat.blendSrcAlpha = THREE.OneFactor;
     mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
-    mat.lineColorNode = laneColorNode;
+    mat.colorNode = laneColorNode;
+    mat.opacityNode = attribute('aFade', 'float').mul(HL_OPACITY);
     return mat;
   }
 
-  /* Three InstancedMesh groups: stars (atlas shader), other spheres (basic), cubes (GnGs) */
-  const starGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
-  const sphereGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
-  /* Separate geometry from planetMarkers so per-instance fade buffers match sphereIds.length */
+  const starGeo = new THREE.SphereGeometry(MARKER_RADIUS * ATLAS_SHELL, MARKER_SEGMENTS, MARKER_RINGS);
+  const sphereGeo = new THREE.SphereGeometry(MARKER_RADIUS * ATLAS_SHELL, MARKER_SEGMENTS, MARKER_RINGS);
+  const hitGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
+  /* Rebuilds the bounds per click, since cached ones go stale as the galaxy turns */
+  function raycastFullSize(raycaster, hits) {
+    const { geometry, boundingSphere } = this;
+    this.geometry = hitGeo;
+    this.boundingSphere = null;
+    try {
+      THREE.InstancedMesh.prototype.raycast.call(this, raycaster, hits);
+    } finally {
+      this.geometry = geometry;
+      this.boundingSphere = boundingSphere;
+    }
+  }
+  /* Not shared with planetMarkers: per-instance attributes must match each mesh's count */
   const markerSphereGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
   const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
   const markerMat = new MeshBasicNodeMaterial({ color: 0xffffff });
@@ -192,8 +210,6 @@ export async function createSystems(scene, camera, renderer) {
     return output;
   })();
 
-  /* Muse gravitational color shift: faction markers redden as you pull out, blueshift as you fall
-     in. Snapshot/lerp/restore the instanceColor buffers directly (sphere + cube markers). */
   const MUSE_RED = [0.85, 0.05, 0.05];
   const MUSE_BLUE = [0.45, 0.35, 1.0];
   const MUSE_SHIFT_STRENGTH = 0.9;
@@ -222,7 +238,7 @@ export async function createSystems(scene, camera, renderer) {
   }
 
   function restoreMarkerColors() {
-    /* The snapshot outlives edits that change instance count, so clamp like applyMuseShift. */
+    /* An edit can change the instance count after the snapshot */
     const put = (mesh, base) => {
       if (!mesh || !mesh.instanceColor || !base) return;
       const arr = mesh.instanceColor.array;
@@ -233,6 +249,41 @@ export async function createSystems(scene, camera, renderer) {
     put(sphereMarkers, museBaseColors.sphere);
     put(cubeMarkers, museBaseColors.cube);
   }
+
+  /* While Muse runs, it derives the drawn colors from its snapshot, so paint that instead */
+  const _steel = new THREE.Color(mapFilter.STEEL);
+  let paintedPlain = 0;
+  function paintMarkers(plain) {
+    paintedPlain = plain;
+    for (const [mesh, ids, key] of [[sphereMarkers, sphereIds, 'sphere'], [cubeMarkers, cubeIds, 'cube']]) {
+      if (!mesh?.instanceColor) continue;
+      const colors = museShiftActive ? museBaseColors[key] : mesh.instanceColor.array;
+      if (!colors) continue;
+      for (let i = 0; i < ids.length; i++) {
+        const body = galaxyData.bodies[ids[i]];
+        if (body) _color.set(getBodyColor(body)).lerp(_steel, plain).toArray(colors, i * 3);
+      }
+      mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  let filterRev = 0;
+  /* radius is the marker's at instanceScale 1 */
+  function markerReveal(id, wp, radius) {
+    if (mapFilter.alpha(id) >= 1) return 1;
+    const { instanceScale, planetRadius = 1 } = bodyMeta.get(id);
+    const dist = Math.hypot(camera.position.x - wp.x, camera.position.y - wp.y, camera.position.z - wp.z) || 1e-6;
+    return mapFilter.reveal(id, radius * instanceScale * planetRadius / dist, mapFilter.BODY_REVEAL);
+  }
+
+  /* Cinema loads detail at any distance, so filtered-out models must shrink like their markers */
+  function revealDetails(container) {
+    if (!mapFilter.isOn() && !mapFilter.animating()) return;
+    for (const { visible, userData, position, scale } of container.children) {
+      if (visible && userData.bodyId) scale.multiplyScalar(markerReveal(userData.bodyId, position, MARKER_RADIUS));
+    }
+  }
+
   let starAtlasMat = null;
   let planetAtlasMat = null;
   let starMarkers = null, sphereMarkers = null, cubeMarkers = null, planetMarkers = null;
@@ -264,14 +315,12 @@ export async function createSystems(scene, camera, renderer) {
   const _invSpin = new THREE.Quaternion();
   const _color = new THREE.Color();
 
-  /* Hierarchy state for depth-ordered orbital computation */
   const bodyMeta = new Map();
   const systemMembers = new Map();
   let hierarchyBodies = null;
   const bodyWorldPos = new Map();
   const depthBuckets = [[], [], [], []];
 
-  /* Label pool — fixed set of CSS2D objects, dynamically assigned to nearest bodies */
   const labelPool = [];
   let labelAssignFrame = 0;
 
@@ -286,7 +335,6 @@ export async function createSystems(scene, camera, renderer) {
     }
   }
 
-  /* Landmark hitboxes (invisible, raycastable) */
   const LANDMARKS = [
     { bodyId: 'smbh', radius: 30 },
     { bodyId: 'gantropic-gulch', radius: 15 }
@@ -295,21 +343,16 @@ export async function createSystems(scene, camera, renderer) {
   const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
   const hitboxes = [];
 
-  /* Raycaster */
   const raycaster = new THREE.Raycaster();
   const _mouse = new THREE.Vector2();
   const _placementPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const _planeHit = new THREE.Vector3();
   const _proj = new THREE.Vector3();
 
-  /* Click detection state */
   let pointerDownPos = null;
   let clickDisabled = false;
 
-  /* Data loading */
-
-  /* Swap contents, never the object: galaxy-ui, ships, and asteroids each captured
-     this reference at init, so rebinding it would orphan all of them */
+  /* Swaps the contents, because galaxy-ui, ships, and asteroids hold this object */
   function adoptData(next) {
     if (!galaxyData) { galaxyData = next; return; }
     for (const k of Object.keys(galaxyData)) delete galaxyData[k];
@@ -321,7 +364,7 @@ export async function createSystems(scene, camera, renderer) {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        /* Detect garbled UTF-8 (double/triple encoded) — discard and re-fetch */
+        /* Matches double-encoded UTF-8 */
         if (!/\u00c3[\u0080-\u00bf]/.test(saved)) {
           if (parsed?.bodies) { adoptData(parsed); return; }
           console.error('Saved galaxy has no bodies — discarding it, re-fetching galaxy.json');
@@ -339,8 +382,7 @@ export async function createSystems(scene, camera, renderer) {
     adoptData(createEmptyGalaxy());
   }
 
-  /* Every edit path ends in autosave() and/or rebuildMarkers(), so both announce the change
-     to views with their own caches (the 2D map) */
+  /* Every edit ends in autosave() or rebuildMarkers(), so both must notify */
   const dataListeners = [];
   function notifyDataChanged() {
     for (const fn of dataListeners) fn();
@@ -348,7 +390,6 @@ export async function createSystems(scene, camera, renderer) {
 
   function autosave() {
     galaxyData.meta.lastModified = new Date().toISOString();
-    /* A quota or blocked-storage throw must not break the caller's edit chain */
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(galaxyData)); }
     catch (e) { console.error('Galaxy autosave to localStorage failed:', e); }
     notifyDataChanged();
@@ -392,8 +433,7 @@ export async function createSystems(scene, camera, renderer) {
 
   let planetAtlasLive = false;
 
-  /* Idempotent baked→live frag swap — callable from init AND rebakes, so a
-     failed first bake can still upgrade once params exist */
+  /* Rebakes call this too, so a failed first bake can recover */
   function enableLivePlanetAtlas() {
     if (planetAtlasLive || !planetAtlasMat) return;
     if (!planetAtlasData?.paramsCache?.size || !planetAtlasData?.layerMap?.size) return;
@@ -403,7 +443,6 @@ export async function createSystems(scene, camera, renderer) {
     planetAtlasLive = true;
   }
 
-  /* (Re)build the live-atlas param texture from paramsCache, in layer order */
   function refreshPlanetParamTexture() {
     const lm = planetAtlasData?.layerMap;
     const pc = planetAtlasData?.paramsCache;
@@ -424,6 +463,7 @@ export async function createSystems(scene, camera, renderer) {
         planetAtlasData = newData;
         planetUAtlas.value = newData.atlas;
         if (oldAtlas) oldAtlas.dispose();
+        keepRivers(new Set([...newData.paramsCache.values()].map(p => p.seed)));
         planetDetailActiveIds = new Map();
         if (planetDetail) {
           planetDetail.invalidateCaches();
@@ -431,14 +471,13 @@ export async function createSystems(scene, camera, renderer) {
         }
         refreshPlanetParamTexture();
         enableLivePlanetAtlas();
+        addRivers(terrainWorlds());
       }
     } catch (e) {
       console.warn('Planet atlas re-bake failed:', e);
     }
   }
 
-  /* Lightweight single-body rebake — invalidates detail mesh so it re-reads fresh params.
-     Skips the full atlas rebuild (8–12s), detail mesh re-activates in ~1 frame. */
   function rebakeSinglePlanet(bodyId) {
     const body = galaxyData.bodies[bodyId];
     if (!body) return;
@@ -449,12 +488,50 @@ export async function createSystems(scene, camera, renderer) {
     if (!planetDetail) return;
     const parentStar = findParentStar(bodyId, galaxyData.bodies);
     const params = parsePlanetType(body, bodyId, parentStar, galaxyData.bodies);
-    /* Invalidate FIRST (deletes old cache entry), then write fresh params */
+    const old = planetAtlasData?.paramsCache?.get(bodyId);
+    /* Deletes the old cache entry, so it must run before the write */
     planetDetail.invalidateBody(bodyId);
     if (planetAtlasData?.paramsCache) planetAtlasData.paramsCache.set(bodyId, params);
     if (planetAtlasData?.churnMap) planetAtlasData.churnMap.set(bodyId, params.churn || 0);
-    refreshPlanetParamTexture();
+    if (hasLandmarks(old) || hasLandmarks(params)) redrawLayers([bodyId]);
+    else refreshPlanetParamTexture();
   }
+
+  const terrainWorlds = () => [...planetAtlasData?.layerMap?.keys() ?? []].filter(id => hasLandmarks(planetAtlasData.paramsCache.get(id)));
+
+  async function redrawLayers(ids) {
+    if (!planetAtlasData?.target) return;
+    for (const id of ids) planetDetail?.refreshTerrain(id);
+    const modes = new Set(ids.map(id => planetAtlasData.paramsCache.get(id)).filter(Boolean).map(p => p.mode));
+    await Promise.all([...modes].map(mode => warmPlanetLayer(renderer, planetAtlasData.target, mode)));
+    const { target, layerMap, paramsCache } = planetAtlasData;
+    rebakePlanetLayers(renderer, target, ids.filter(id => layerMap.has(id)).map(id => [layerMap.get(id), paramsCache.get(id)]));
+    refreshPlanetParamTexture();
+    /* A paused map skips clean frames */
+    stationsDirty = true;
+    addRivers(ids);
+  }
+
+  let riversOpen = false;
+  function addRivers(ids) {
+    if (!riversOpen) return;
+    for (const id of ids) {
+      const p = planetAtlasData.paramsCache.get(id);
+      if (p) drawRivers(p, { redraw: () => redrawLayers([id]), shown: map => planetDetail?.showsMap(map) });
+    }
+  }
+
+  /* A river map that lands in the first seconds on screen stalls Firefox for a second */
+  function startRivers() {
+    if (planetAtlasData?.target) setTimeout(() => { riversOpen = true; addRivers(terrainWorlds()); }, 4000);
+  }
+
+  window.terrainTweak = createTerrainTweak({
+    worlds: terrainWorlds,
+    params: id => planetAtlasData?.paramsCache?.get(id),
+    apply: redrawLayers,
+    touch: id => { planetDetail?.refreshTerrain(id); stationsDirty = true; }
+  });
 
   function rebakeSingleStation(bodyId) {
     if (!stationDetail) return;
@@ -462,7 +539,6 @@ export async function createSystems(scene, camera, renderer) {
     stationsDirty = true;
   }
 
-  /* Lightweight single-star rebake — same pattern as planets */
   function rebakeSingleStar(bodyId) {
     if (!starDetail) return;
     starDetail.invalidateBody(bodyId);
@@ -471,8 +547,7 @@ export async function createSystems(scene, camera, renderer) {
   async function rebakeStarAtlas() {
     if (!starAtlasMat) return;
     try {
-      /* Bake before swapping: markers keep sampling the old atlas across the
-         bake's awaits, and a failed bake leaves it intact. */
+      /* Markers sample the old atlas until the bake finishes, and keep it if the bake fails */
       const newData = await bakeStarAtlas(renderer, galaxyData.bodies);
       if (newData.atlas) {
         const oldAtlas = starAtlasData?.atlas;
@@ -505,7 +580,6 @@ export async function createSystems(scene, camera, renderer) {
     return '#ffffff';
   }
 
-  /* Orbit color: faction color, walking up the parent chain if needed */
   const _orbitHSL = {};
   function getOrbitColor(id, body) {
     let hex;
@@ -518,14 +592,12 @@ export async function createSystems(scene, camera, renderer) {
       cur = cur.parentId ? galaxyData.bodies[cur.parentId] : null;
     }
     if (!hex) hex = body.visual?.color || '#c0c0c8';
-    /* Floor brightness so dark factions stay readable against deep space */
     _color.set(hex);
     _color.getHSL(_orbitHSL);
     if (_orbitHSL.l < 0.35) _color.setHSL(_orbitHSL.h, _orbitHSL.s, 0.35);
     return '#' + _color.getHexString();
   }
 
-  /* White for GnGs + independents, lightened faction color for everyone else */
   function getLabelColor(id, body) {
     if (isGasNGripe(id, body)) return '#ffffff';
     if (body.factionId === 'independent') return '#ffffff';
@@ -539,13 +611,90 @@ export async function createSystems(scene, camera, renderer) {
     return '#' + _color.getHexString();
   }
 
+  const _mixTo = new THREE.Color();
+  const mixHex = (hex, to, t) => t <= 0 ? hex : t >= 1 ? to
+    : '#' + _color.set(hex).lerp(_mixTo.set(to), t).getHexString();
+
   function darkenHex(hex, factor) {
     _color.set(hex);
     _color.multiplyScalar(factor);
     return '#' + _color.getHexString();
   }
 
-  /* Resolve parent→child chains, generate deterministic orbital params */
+  /* A cube counts to its corners */
+  function drawnRadius(id) {
+    const body = galaxyData.bodies[id];
+    const { instanceScale } = bodyMeta.get(id);
+    if (isGasNGripe(id, body)) return instanceScale * Math.sqrt(3) / 2;
+    if (body.type === 'star') return MARKER_RADIUS * instanceScale * parseMK(body.spectralClass, body.visual?.size).radius;
+    return MARKER_RADIUS * instanceScale * (body.type === 'station' ? 1 : getBodyRadius(body));
+  }
+
+  /* Deepest first, so planets make room for their moons */
+  function placeRealOrbits(childrenOf) {
+    const bodies = galaxyData.bodies;
+    const reach = new Map();
+    for (let depth = 3; depth > 0; depth--) {
+      for (const parentId of depthBuckets[depth - 1]) {
+        const { orbitScale } = bodies[bodyMeta.get(parentId).rootId];
+        const crowded = orbitScale > 0;
+        const scale = !crowded ? 1 : depth > 1 ? MOON_PULL : orbitScale;
+        const margin = MARKER_RADIUS * DEPTH_SCALE[depth] * (crowded && depth === 1 ? Math.max(0.5, scale) : 0.5);
+        const parentRadius = drawnRadius(parentId);
+        const family = (childrenOf.get(parentId) || []).map(id => {
+          const { orbital } = bodyMeta.get(id);
+          const km = realOrbitKm(bodies[id], bodies[parentId]);
+          const { a, e } = bodies[id].orbital ?? {};
+          /* A hand-set distance may lie inside the parent, as Amary's does */
+          const inside = a != null && a < parentRadius + drawnRadius(id);
+          const fixed = inside || (km === null && !crowded);
+          const wanted = e ?? generateOrbitalDefaults(id, depth).e;
+          return { id, orbital, km, inside, fixed, a: orbital.a, wide: crowded && e != null,
+            radius: Math.max(drawnRadius(id), reach.get(id) ?? 0),
+            e: fixed ? orbital.e : crowded ? Math.min(wanted, ELLIPSE_MAX) : wanted };
+        });
+        for (const o of family) {
+          if (o.km !== null) o.orbital.period = keplerPeriod(o.km, bodies[o.id], bodies[parentId]);
+        }
+        const real = family.filter(o => o.km !== null);
+        if (real.length || (crowded && family.length)) {
+          const layout = real.map(o => o.a);
+          const lo = Math.min(...layout) * (depth > 1 ? (1 + scale) / 2 : scale);
+          const spread = logSpread(real.map(o => o.km), lo, Math.max(lo, Math.max(...layout) * scale));
+          for (const o of family) {
+            if (!o.fixed) o.a = o.km === null ? o.a * scale : spread[real.indexOf(o)];
+          }
+          family.sort((x, y) => x.a - y.a);
+
+          /* Hand-set ellipses get room, except in a big swarm of moons, whose orbits may cross */
+          const swarm = depth > 1 && family.filter(o => o.wide).length > 3;
+          const row = o => ({ a: o.a, fixed: o.fixed, size: o.radius + (o.fixed || (o.wide && !swarm) ? o.a * o.e : 0) });
+          const rows = family.map(row);
+          if (!family[0].inside) rows.unshift({ a: 0, size: parentRadius, fixed: true });
+          const first = rows.length - family.length;
+          let placed;
+          /* A kept ellipse widens with distance, so the spacing has to iterate */
+          for (let pass = crowded ? 40 : 1; pass > 0; pass--) {
+            placed = spaceOrbits(rows, margin);
+            family.forEach((o, i) => { rows[i + first].size = row({ ...o, a: placed[i + first] }).size; });
+          }
+
+          family.forEach((o, i) => {
+            if (o.fixed) return;
+            const at = i + first;
+            /* Neighbors split the free space between them */
+            const room = j => (Math.abs(placed[at] - placed[j]) - rows[at].size - rows[j].size - margin / 2) / 2;
+            const free = Math.min(at > 0 ? room(at - 1) : Infinity, at < rows.length - 1 ? room(at + 1) : Infinity);
+            o.orbital.e = o.wide ? o.e : Math.max(0, Math.min(o.e, free / placed[at]));
+            o.orbital.a = placed[at];
+          });
+          family.forEach((o, i) => { bodyMeta.get(o.id).computedOrder = i + 1; });
+        }
+        reach.set(parentId, Math.max(0, ...family.map(o => o.orbital.a * (1 + o.orbital.e) + o.radius)));
+      }
+    }
+  }
+
   function resolveHierarchy() {
     bodyMeta.clear();
     bodyWorldPos.clear();
@@ -560,7 +709,6 @@ export async function createSystems(scene, camera, renderer) {
       }
     }
 
-    /* Depth 0: root bodies with galactic positions (skip bodies with parents — they orbit) */
     for (const [id, body] of Object.entries(galaxyData.bodies)) {
       if (!body.position || body.parentId) continue;
       const instanceScale = isGasNGripe(id, body)
@@ -572,21 +720,18 @@ export async function createSystems(scene, camera, renderer) {
       bodyWorldPos.set(id, { x: 0, y: 0, z: 0 });
     }
 
-    /* BFS: scatter children with collision-free 3D orbits */
     preferStation.clear();
     for (let depth = 1; depth < 4; depth++) {
       for (const parentId of depthBuckets[depth - 1]) {
         const childIds = (childrenOf.get(parentId) || []).filter(id => galaxyData.bodies[id]);
         if (childIds.length === 0) continue;
 
-        /* Compute max child radius for spacing — larger bodies need more room */
         let maxChildRadius = 1.0;
         for (const cid of childIds) {
           const r = getBodyRadius(galaxyData.bodies[cid]);
           if (r > maxChildRadius) maxChildRadius = r;
         }
-        /* Visual diameter in world units = MARKER_RADIUS × DEPTH_SCALE × radius × 2.
-           Add 40% breathing room so orbits don't visually overlap. */
+        /* 2.8 is the diameter plus 40% */
         const radiusPadding = MARKER_RADIUS * DEPTH_SCALE[Math.min(depth, 3)] * maxChildRadius * 2.8;
 
         let minR, spacing;
@@ -600,23 +745,13 @@ export async function createSystems(scene, camera, renderer) {
           spacing = Math.max(radiusPadding, 0.15, (maxR - minR) / Math.max(childIds.length, 1));
         }
 
-        /* Generate params; non-GnG sort by radius first, GnGs always outermost */
         const orbitals = childIds.map(id => {
           const body = galaxyData.bodies[id];
           const defaults = generateOrbitalDefaults(id, depth);
           return { id, orbital: body.orbital ? { ...defaults, ...body.orbital } : defaults };
         });
-        /* Sort: explicit order → random a, stations always outermost */
-        orbitals.sort((a, b) => {
-          const aS = galaxyData.bodies[a.id]?.type === 'station' ? 1 : 0;
-          const bS = galaxyData.bodies[b.id]?.type === 'station' ? 1 : 0;
-          if (aS !== bS) return aS - bS;
-          const aO = galaxyData.bodies[a.id]?.orbital?.order ?? a.orbital.a;
-          const bO = galaxyData.bodies[b.id]?.orbital?.order ?? b.orbital.a;
-          return aO - bO;
-        });
+        orbitals.sort(compareOrbits(bodies));
 
-        /* Even spacing with eccentricity cap — preserve explicit JSON overrides */
         for (let i = 0; i < orbitals.length; i++) {
           const src = galaxyData.bodies[orbitals[i].id]?.orbital;
           const hasExplicitA = src?.a != null;
@@ -626,8 +761,7 @@ export async function createSystems(scene, camera, renderer) {
             orbitals[i].orbital.e = Math.min(orbitals[i].orbital.e, spacing / (2 * a + spacing));
         }
 
-        /* Nudge adjacent period ratios toward integer resonances (Kepler T ∝ a^1.5).
-           Weaker strength for crowded systems so compounding doesn't blow out outer orbits */
+        /* Weaker in big families, because the nudges compound outward */
         const resStrength = orbitals.length <= 4 ? 0.6 : 0.3;
         for (let i = 1; i < orbitals.length; i++) {
           if (galaxyData.bodies[orbitals[i].id]?.orbital?.a != null) continue;
@@ -637,7 +771,6 @@ export async function createSystems(scene, camera, renderer) {
           const resRng = createRng(hashString(orbitals[i].id) + 314);
           const nudged = nudgeToResonance(ratio, resRng, resStrength);
           if (nudged === ratio) continue;
-          /* Clamp so nudging can't push beyond 1.5× the original spacing */
           const maxA = minR + (i + 0.5) * spacing * 1.5;
           const newA = Math.min(inner * Math.pow(nudged, 2 / 3), maxA);
           orbitals[i].orbital.a = newA;
@@ -646,8 +779,7 @@ export async function createSystems(scene, camera, renderer) {
               spacing / (2 * newA + spacing));
         }
 
-        /* Hyperlane endpoints redirect to the outermost station, so this has to
-           run after explicit-a overrides and resonance nudging settle the radii */
+        /* Must run after the nudges above settle the radii */
         let outerStation = null, outerA = -Infinity;
         for (const o of orbitals) {
           if (galaxyData.bodies[o.id]?.type !== 'station') continue;
@@ -656,7 +788,6 @@ export async function createSystems(scene, camera, renderer) {
         if (outerStation) preferStation.set(parentId, outerStation);
 
         if (depth >= 2) {
-          /* Moons: inherit parent's orbital plane + planet's own axial tilt */
           const parentOrb = bodyMeta.get(parentId)?.orbital;
           const poleRng = createRng(hashString(parentId) + 84);
           const baseTilt = (parentOrb?.incl || 0) + (10 + poleRng.next() * 20) * (Math.PI / 180);
@@ -678,7 +809,6 @@ export async function createSystems(scene, camera, renderer) {
               orbitals[i].orbital.M0 = src.M0 * (Math.PI / 180);
           }
         } else {
-          /* Planets: shared orbital plane from star's pole axis (overridable via poleAngle) */
           const poleRng = createRng(hashString(parentId) + 42);
           const parentBody = galaxyData.bodies[parentId];
           const poleTilt = parentBody?.poleAngle != null
@@ -723,12 +853,14 @@ export async function createSystems(scene, camera, renderer) {
       }
     }
 
+    placeRealOrbits(childrenOf);
+
     const starFamilies = new Map();
     for (const [id, meta] of bodyMeta) {
       if (bodies[id].type !== 'star') continue;
       const rootId = meta.starRootId;
       if (!starFamilies.has(rootId)) {
-        // Pool priority follows breadth-first JSON order, including stars beyond the render depth.
+        // Breadth-first JSON order sets pool priority, even for stars past the render depth
         const family = [rootId];
         for (let i = 0; i < family.length; i++) {
           for (const childId of childrenOf.get(family[i]) || []) {
@@ -741,7 +873,7 @@ export async function createSystems(scene, camera, renderer) {
     }
 
     systemMembers.clear();
-    // Ship spawning depends on JSON body order and includes unpositioned bodies.
+    // Ship spawning depends on JSON order and needs unpositioned bodies too
     for (const id in bodies) {
       const meta = bodyMeta.get(id);
       let rootId = meta?.rootId ?? id;
@@ -755,7 +887,6 @@ export async function createSystems(scene, camera, renderer) {
     for (const ids of systemMembers.values()) Object.freeze(ids);
     hierarchyBodies = bodies;
 
-    /* Only four depth buckets exist, so anything nested deeper silently never renders */
     const orphaned = depthBuckets[3].flatMap(id => childrenOf.get(id) || []);
     if (orphaned.length) {
       console.warn('Galaxy hierarchy deeper than 3 levels; not rendered: ' + orphaned.join(', '));
@@ -786,10 +917,12 @@ export async function createSystems(scene, camera, renderer) {
     planetLightDirAttr = null;
     planetIds = [];
     planetSpins = [];
+    paintedPlain = 0;
     hitboxes.forEach(hb => { if (hb.parent) hb.removeFromParent(); });
     hitboxes.length = 0;
 
     resolveHierarchy();
+    if (!renderer) { notifyDataChanged(); return; }
 
     starIds = [];
     sphereIds = [];
@@ -805,13 +938,11 @@ export async function createSystems(scene, camera, renderer) {
       else sphereIds.push(id);
     }
 
-    /* Star InstancedMesh (textured via atlas shader) */
     if (starIds.length > 0 && starAtlasMat && starAtlasData) {
       starMarkers = new THREE.InstancedMesh(starGeo, starAtlasMat, starIds.length);
-      starMarkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      starMarkers.raycast = raycastFullSize;
       starMarkers.renderOrder = 5;
-      /* Instances span the whole galaxy but the bounding sphere sits at the origin —
-         culling the shared bounds blanks every body when the core leaves the frustum */
+      /* Culling uses cached bounds, which go stale as the instances move */
       starMarkers.frustumCulled = false;
 
       const layers = new Float32Array(starIds.length);
@@ -823,6 +954,8 @@ export async function createSystems(scene, camera, renderer) {
         const meta = bodyMeta.get(id);
         const mkParams = parseMK(body.spectralClass, body.visual?.size);
         meta.mkRadius = mkParams.radius;
+        meta.revealRadius = Math.max(MARKER_RADIUS * meta.instanceScale * mkParams.radius, mkParams.isPulsar ? PULSAR_VISUAL_RADIUS : 0);
+        meta.revealBand = mkParams.isPulsar ? mapFilter.PULSAR_REVEAL : mapFilter.STAR_REVEAL;
         const pos = body.position || { x: 0, y: 0, z: 0 };
         _dummy.position.set(pos.x, pos.y || 0, pos.z);
         _dummy.scale.setScalar(meta.instanceScale * mkParams.radius);
@@ -836,9 +969,7 @@ export async function createSystems(scene, camera, renderer) {
 
       const layerAttr = new THREE.InstancedBufferAttribute(layers, 1);
       crossfadeAttr = new THREE.InstancedBufferAttribute(crossfades, 1);
-      crossfadeAttr.setUsage(THREE.DynamicDrawUsage);
       starFadeAttr = new THREE.InstancedBufferAttribute(new Float32Array(starIds.length), 1);
-      starFadeAttr.setUsage(THREE.DynamicDrawUsage);
       starMarkers.geometry.setAttribute('aLayer', layerAttr);
       starMarkers.geometry.setAttribute('aCrossfade', crossfadeAttr);
       starMarkers.geometry.setAttribute('aDetailFade', starFadeAttr);
@@ -847,7 +978,6 @@ export async function createSystems(scene, camera, renderer) {
       if (starMarkers.instanceColor) starMarkers.instanceColor.needsUpdate = true;
       markerScene.add(starMarkers);
 
-      /* Pulsar far-LOD: low-poly torus with same TSL shader, crossfades to detail mesh */
       if (pulsarTorusGeoFar) {
         for (const id of starIds) {
           const body = galaxyData.bodies[id];
@@ -865,6 +995,7 @@ export async function createSystems(scene, camera, renderer) {
           mat.depthWrite = false;
           mat.transparent = true;
           mat.side = THREE.DoubleSide;
+          mat.forceSinglePass = true;
           const mesh = new THREE.Mesh(pulsarTorusGeoFar, mat);
           mesh.rotation.x = Math.PI / 2;
           mesh.visible = false;
@@ -874,15 +1005,12 @@ export async function createSystems(scene, camera, renderer) {
         }
       }
     } else if (starIds.length > 0) {
-      /* Fallback if atlas hasn't baked yet — use basic material */
       sphereIds = starIds.concat(sphereIds);
       starIds = [];
     }
 
-    /* Non-star sphere InstancedMesh (planets, moons, stations) */
     if (sphereIds.length > 0) {
       sphereMarkers = new THREE.InstancedMesh(markerSphereGeo, markerMat, sphereIds.length);
-      sphereMarkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       sphereMarkers.renderOrder = 5;
       sphereMarkers.frustumCulled = false;
 
@@ -899,17 +1027,15 @@ export async function createSystems(scene, camera, renderer) {
         sphereMarkers.setColorAt(i, _color);
       }
       sphereFadeAttr = new THREE.InstancedBufferAttribute(new Float32Array(sphereIds.length), 1);
-      sphereFadeAttr.setUsage(THREE.DynamicDrawUsage);
       sphereMarkers.geometry.setAttribute('aDetailFade', sphereFadeAttr);
       sphereMarkers.instanceMatrix.needsUpdate = true;
       if (sphereMarkers.instanceColor) sphereMarkers.instanceColor.needsUpdate = true;
       markerScene.add(sphereMarkers);
     }
 
-    /* Planet/moon InstancedMesh (textured via planet atlas shader) */
     if (planetIds.length > 0 && planetAtlasMat && planetAtlasData) {
       planetMarkers = new THREE.InstancedMesh(sphereGeo, planetAtlasMat, planetIds.length);
-      planetMarkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      planetMarkers.raycast = raycastFullSize;
       planetMarkers.renderOrder = 5;
       planetMarkers.frustumCulled = false;
 
@@ -923,7 +1049,6 @@ export async function createSystems(scene, camera, renderer) {
         const body = galaxyData.bodies[id];
         const meta = bodyMeta.get(id);
         const pcache = planetAtlasData.paramsCache?.get(id);
-        /* Store planet radius on meta so detail mesh and render loop use the same scale */
         meta.planetRadius = pcache?.radius ?? 1;
         const pos = body.position || { x: 0, y: 0, z: 0 };
         _dummy.position.set(pos.x, pos.y || 0, pos.z);
@@ -934,11 +1059,9 @@ export async function createSystems(scene, camera, renderer) {
         planetMarkers.setColorAt(i, _color);
         pLayers[i] = planetAtlasData.layerMap.get(id) ?? 0;
         pCrossfades[i] = 0;
-        /* Default light dir — updated per frame */
         pLightDirs[i * 3] = 1; pLightDirs[i * 3 + 1] = 0.3; pLightDirs[i * 3 + 2] = 0;
         pChurns[i] = planetAtlasData.churnMap?.get(id) ?? 0;
 
-        /* Axial rotation — body.axialTilt overrides random tilt when set */
         const spinRng = createRng(hashString(id) + 333);
         const bodyObj = galaxyData.bodies[id];
         const tiltRad = bodyObj?.axialTilt != null
@@ -950,13 +1073,14 @@ export async function createSystems(scene, camera, renderer) {
         ).normalize();
         const autoSpinSpeed = (0.08 + spinRng.next() * 0.12) * (spinRng.next() > 0.5 ? 1 : -1);
         const spinSpeed = bodyObj?.visual?.spinSpeed ?? autoSpinSpeed;
-        planetSpins.push({ axis: spinAxis, speed: spinSpeed });
-        /* Store computed values for editor display */
-        meta.computedAxialTilt = +(tiltRad * 180 / Math.PI).toFixed(1);
-        meta.computedSpinSpeed = +autoSpinSpeed.toFixed(3);
+        const spin = hasLandmarks(pcache) ? detailSpin(pcache) : { axis: spinAxis, speed: spinSpeed, autoTilt: tiltRad * 180 / Math.PI, autoSpeed: autoSpinSpeed };
+        planetSpins.push(spin);
+        /* Shown by the editor */
+        meta.computedAxialTilt = +spin.autoTilt.toFixed(1);
+        meta.computedSpinSpeed = +spin.autoSpeed.toFixed(3);
       }
 
-      /* Pack layer/crossfade/churn/detailFade into one vec4 — WebGPU maxVertexBuffers = 8 */
+      /* [layer, crossfade, churn, detail fade], packed because WebGPU guarantees only 8 vertex buffers */
       const packedInfo = new Float32Array(planetIds.length * 4);
       for (let i = 0; i < planetIds.length; i++) {
         packedInfo[i * 4]     = pLayers[i];
@@ -965,9 +1089,7 @@ export async function createSystems(scene, camera, renderer) {
         packedInfo[i * 4 + 3] = 0;
       }
       planetPackedAttr = new THREE.InstancedBufferAttribute(packedInfo, 4);
-      planetPackedAttr.setUsage(THREE.DynamicDrawUsage);
       planetLightDirAttr = new THREE.InstancedBufferAttribute(pLightDirs, 3);
-      planetLightDirAttr.setUsage(THREE.DynamicDrawUsage);
       planetMarkers.geometry.setAttribute('aPackedInfo', planetPackedAttr);
       planetMarkers.geometry.setAttribute('aLightDir', planetLightDirAttr);
 
@@ -975,15 +1097,12 @@ export async function createSystems(scene, camera, renderer) {
       if (planetMarkers.instanceColor) planetMarkers.instanceColor.needsUpdate = true;
       markerScene.add(planetMarkers);
     } else if (planetIds.length > 0) {
-      /* Fallback — put planets back into sphereIds for basic rendering */
       sphereIds = sphereIds.concat(planetIds);
       planetIds = [];
     }
 
-    /* Cube InstancedMesh (Gas-n-Gripes) */
     if (cubeIds.length > 0) {
       cubeMarkers = new THREE.InstancedMesh(cubeGeo, markerMat, cubeIds.length);
-      cubeMarkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       cubeMarkers.renderOrder = 5;
       cubeMarkers.frustumCulled = false;
 
@@ -999,7 +1118,6 @@ export async function createSystems(scene, camera, renderer) {
         _color.set(getBodyColor(body));
         cubeMarkers.setColorAt(i, _color);
 
-        /* GnG spin: random axis tilt, core cubes spin faster */
         const spinRng = createRng(hashString(id) + 777);
         const tilt = 0.15;
         const axis = new THREE.Vector3(
@@ -1011,14 +1129,12 @@ export async function createSystems(scene, camera, renderer) {
         cubeSpins.push({ axis, speed });
       }
       cubeFadeAttr = new THREE.InstancedBufferAttribute(new Float32Array(cubeIds.length), 1);
-      cubeFadeAttr.setUsage(THREE.DynamicDrawUsage);
       cubeMarkers.geometry.setAttribute('aDetailFade', cubeFadeAttr);
       cubeMarkers.instanceMatrix.needsUpdate = true;
       if (cubeMarkers.instanceColor) cubeMarkers.instanceColor.needsUpdate = true;
       markerScene.add(cubeMarkers);
     }
 
-    /* Landmark hitboxes (invisible geometry, still raycastable) */
     for (const lm of LANDMARKS) {
       const body = galaxyData.bodies[lm.bodyId];
       if (!body || !body.position) continue;
@@ -1029,13 +1145,10 @@ export async function createSystems(scene, camera, renderer) {
       hitboxes.push(mesh);
     }
 
-    /* Orbit path lines — GPU-computed Keplerian ellipses */
     for (const [, ol] of orbitLines) { markerScene.remove(ol.line); ol.mat.dispose(); }
     orbitLines.clear();
     if (!orbitGeo) {
-      /* Shared parametric geometry: position.x = t ∈ [0, 511/512) */
-      /* +1 vertex to close the loop — WebGPU has no line-loop primitive,
-         so we use line-strip with a duplicate first point at the end */
+      /* position.x is the curve parameter; the last vertex repeats the first, since WebGPU has no line loop */
       const ORBIT_VERTS = 512;
       const totalVerts = ORBIT_VERTS + 1;
       const verts = new Float32Array(totalVerts * 3);
@@ -1056,7 +1169,6 @@ export async function createSystems(scene, camera, renderer) {
       const body = galaxyData.bodies[id];
       const color = getOrbitColor(id, body);
 
-      /* Per-orbit uniform nodes */
       const pA = uniform(float(meta.orbital.a));
       const pE = uniform(float(meta.orbital.e));
       const pOrbitMat = uniform(mat3(orbitMatrix(meta.orbital.omega, meta.orbital.Omega, meta.orbital.incl)));
@@ -1087,33 +1199,33 @@ export async function createSystems(scene, camera, renderer) {
       });
     }
 
-    /* Hyperlane lines (thick Line2 with orange→yellow→orange gradient) */
-    for (const hl of hyperlaneLines) {
-      markerScene.remove(hl.line);
-      hl.line.geometry.dispose();
-      hl.line.material.dispose();
+    if (laneMesh) {
+      markerScene.remove(laneMesh);
+      laneMesh.geometry.dispose();
+      laneMesh.material.dispose();
+      laneMesh = null;
     }
     hyperlaneLines.length = 0;
     for (const [, hl] of Object.entries(galaxyData.hyperlanes)) {
       if (!bodyMeta.has(hl.fromId) || !bodyMeta.has(hl.toId)) continue;
-      const geo = new LineGeometry();
-      geo.setPositions([0,0,0, 0,0,0]);
-      const line = new Line2(geo, makeLaneMaterial());
-      line.renderOrder = 6;
-      line.frustumCulled = false;
-      markerScene.add(line);
-      const posBuffer = line.geometry.getAttribute('instanceStart').data;
-      hyperlaneLines.push({ line, fromId: hl.fromId, toId: hl.toId, posBuffer, fade: 0, targetFade: 1 });
+      hyperlaneLines.push({ fromId: hl.fromId, toId: hl.toId, fade: 0, targetFade: 1 });
+    }
+    if (hyperlaneLines.length > 0) {
+      const geo = new LineSegmentsGeometry();
+      geo.setPositions(new Float32Array(hyperlaneLines.length * 6));
+      geo.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(hyperlaneLines.length), 1));
+      laneMesh = new LineSegments2(geo, makeLaneMaterial());
+      laneMesh.renderOrder = 6;
+      laneMesh.frustumCulled = false;
+      markerScene.add(laneMesh);
     }
 
     labelAssignFrame = LABEL_REASSIGN_EVERY;
-    /* Pool only repaints a slot when its body changes, so force it — otherwise a
-       rename/subtitle/destroyed edit never reaches the label */
+    /* A slot repaints only when its body changes, so clear them for renames and the like */
     for (const entry of labelPool) entry.bodyId = null;
     labelsDirty = true;
 
-    /* Every add/remove/edit funnels through here, so this is the one place the
-       star caches must drop (a deleted star otherwise crashes the render loop) */
+    /* A deleted star left in the cache crashes the render loop */
     if (starDetail) starDetail.invalidateCaches();
     if (stationDetail) {
       stationDetail.invalidateCaches();
@@ -1121,12 +1233,10 @@ export async function createSystems(scene, camera, renderer) {
       stationsDirty = true;
     }
 
-    /* Restore orbit visibility if a body was being tracked */
     if (trackedOrbitId) showOrbitsForBody(trackedOrbitId);
     notifyDataChanged();
   }
 
-  /* Show orbit paths for a tracked body's entire system */
   function showOrbitsForBody(bodyId) {
     trackedOrbitId = bodyId;
     const trackedRoot = bodyMeta.get(bodyId)?.rootId ?? bodyId;
@@ -1141,7 +1251,6 @@ export async function createSystems(scene, camera, renderer) {
     for (const [, ol] of orbitLines) ol.line.visible = false;
   }
 
-  /* Assign pool labels to the nearest/most important bodies */
   function reassignLabels() {
     if (museActive) {
       for (const entry of labelPool) entry.css2d.visible = false;
@@ -1153,14 +1262,13 @@ export async function createSystems(scene, camera, renderer) {
 
     for (const id of allPositionedIds) {
       const body = galaxyData.bodies[id];
-      if (!body) continue;
+      if (!body || mapFilter.alpha(id) <= 0) continue;
 
       const wp = bodyWorldPos.get(id);
       if (!wp) continue;
       const dx = camPos.x - wp.x, dy = camPos.y - wp.y, dz = camPos.z - wp.z;
       const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-      /* Landmarks: skip if camera is very close to them */
       if (body.tags?.includes('landmark') && id !== selectedId && id !== hoveredId) {
         if (dist < (id === 'smbh' ? 100 : 60)) continue;
       }
@@ -1173,7 +1281,6 @@ export async function createSystems(scene, camera, renderer) {
       scored.push({ id, dist, tier });
     }
 
-    /* Tier 1 first (landmarks, selected, hovered), then tier 2 by distance */
     scored.sort((a, b) => {
       if (a.tier !== b.tier) return a.tier - b.tier;
       return a.dist - b.dist;
@@ -1192,7 +1299,7 @@ export async function createSystems(scene, camera, renderer) {
           nameSpan.textContent = body.name || id;
           if (isDestroyed) nameSpan.style.textDecoration = 'line-through';
           entry.el.appendChild(nameSpan);
-          /* Class lives top-level on most stations but only under stats on some */
+          /* Some stations carry it only under stats */
           const stationClass = body.class ?? body.stats?.class;
           if (body.type === 'station' && stationClass) {
             const sub = document.createElement('div');
@@ -1216,9 +1323,9 @@ export async function createSystems(scene, camera, renderer) {
     }
   }
 
-  /* Per-frame pool update: positions, opacity, selected styling */
   function updatePool(rotationTime, bhNdcX, bhNdcY, bhScreenR) {
     const camPos = camera.position;
+    const plain = mapFilter.plain();
     for (const entry of labelPool) {
       if (!entry.bodyId || !entry.css2d.visible) continue;
       const wp = bodyWorldPos.get(entry.bodyId);
@@ -1234,13 +1341,13 @@ export async function createSystems(scene, camera, renderer) {
 
       if (isSelected) {
         el.style.color = '#ffffff';
-        const dark = darkenHex(entry.factionColor, 0.55);
+        const dark = mixHex(darkenHex(entry.factionColor, 0.55), '#000000', plain);
         el.style.textShadow = '0 0 10px ' + dark + ', 0 0 20px ' + dark;
         el.classList.add('selected');
         el.classList.remove('label-landmark');
         opacity = 1;
       } else {
-        el.style.color = entry.labelColor;
+        el.style.color = mixHex(entry.labelColor, PLAIN_LABEL, plain);
         el.style.textShadow = '';
         el.classList.remove('selected');
 
@@ -1266,21 +1373,19 @@ export async function createSystems(scene, camera, renderer) {
         }
       }
 
-      /* Fade ALL labels (including selected) that overlap the BH's lensed disc */
       if (bhScreenR > 0) {
         _proj.set(wp.x, wp.y, wp.z).project(camera);
         const d = Math.hypot(_proj.x - bhNdcX, _proj.y - bhNdcY);
         opacity *= smoothstep(bhScreenR * 0.5, bhScreenR, d);
       }
 
-      el.style.opacity = String(opacity);
+      el.style.opacity = String(opacity * mapFilter.alpha(entry.bodyId));
     }
   }
 
-  /* Cached BH screen-space values for label occlusion (persist across idle frames) */
+  /* Kept for idle frames, which only refresh the labels */
   let cachedBhNdcX = 0, cachedBhNdcY = 0, cachedBhScreenR = 0;
 
-  /* Per-frame update: rotate markers + labels to match galactic disk */
   function update(delta, rotationTime, lodFactor, worldDirty, trackedId, cinemaMode, camPos) {
     lastRotationTime = rotationTime;
     const hasStars = starMarkers && starIds.length > 0;
@@ -1290,8 +1395,16 @@ export async function createSystems(scene, camera, renderer) {
 
     if (!hasStars && !hasSpheres && !hasCubes) return;
 
-    /* When nothing has moved, only refresh label styling if selection/hover changed */
-    if (!worldDirty && !stationsDirty) {
+    const rev = mapFilter.step();
+    const filterMoved = rev !== filterRev;
+    if (filterMoved) {
+      filterRev = rev;
+      labelAssignFrame = LABEL_REASSIGN_EVERY;
+      needsLabelRender = true;
+    }
+
+    const photoMode = document.body.classList.contains('screenshot-active');
+    if (!worldDirty && !stationsDirty && !filterMoved && photoMode === wasPhotoMode) {
       if (labelsDirty) {
         labelsDirty = false;
         needsLabelRender = true;
@@ -1301,8 +1414,9 @@ export async function createSystems(scene, camera, renderer) {
       return;
     }
     stationsDirty = false;
+    const plain = mapFilter.plain();
+    if (plain !== paintedPlain) paintMarkers(plain);
 
-    /* Compute world positions in depth order */
     for (const id of depthBuckets[0]) {
       const body = galaxyData.bodies[id];
       if (!body?.position) continue;
@@ -1320,9 +1434,8 @@ export async function createSystems(scene, camera, renderer) {
       }
     }
 
-    /* Write star instance matrices + crossfade from faction color to atlas texture */
     if (hasStars) {
-      /* Detail pool updates FIRST so the instance loop writes matching dither fades. */
+      /* Detail updates first, so the markers get matching dither fades */
       if (starDetail) {
         const bodies = galaxyData.bodies;
         const hierarchyCurrent = hierarchyBodies === bodies;
@@ -1353,21 +1466,23 @@ export async function createSystems(scene, camera, renderer) {
           starFadeAttr.array[i] = fade;
           fadeDirty = true;
         }
-        /* Fully-faded stars must stay at scale 0 every frame to avoid one-frame ghost */
+        /* Written every frame, or a faded-out marker ghosts for one */
         if (fade >= 1) {
           _dummy.scale.setScalar(0); _dummy.updateMatrix();
           starMarkers.setMatrixAt(i, _dummy.matrix); continue;
         }
         const meta = bodyMeta.get(id);
         const wp = bodyWorldPos.get(id);
-        _dummy.position.set(wp.x, wp.y, wp.z);
-        _dummy.scale.setScalar(meta.instanceScale * (meta.mkRadius || 1));
-        _dummy.updateMatrix();
-        starMarkers.setMatrixAt(i, _dummy.matrix);
         const dx = viewPos.x - wp.x, dy = viewPos.y - wp.y, dz = viewPos.z - wp.z;
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+        _dummy.position.set(wp.x, wp.y, wp.z);
+        _dummy.scale.setScalar(meta.instanceScale * (meta.mkRadius || 1)
+          * mapFilter.reveal(id, meta.revealRadius / dist, meta.revealBand));
+        _dummy.updateMatrix();
+        starMarkers.setMatrixAt(i, _dummy.matrix);
         const appSize = MARKER_RADIUS * meta.instanceScale * (meta.mkRadius || 1) / dist;
-        const cf = smoothstep(STAR_CF_LOW, STAR_CF_HIGH, appSize);
+        /* A filtered-out body has no faction marker, so whatever shows of it is surface */
+        const cf = Math.max(smoothstep(STAR_CF_LOW, STAR_CF_HIGH, appSize), plain, 1 - mapFilter.alpha(id));
         if (crossfadeAttr.array[i] !== cf) {
           crossfadeAttr.array[i] = cf;
           cfDirty = true;
@@ -1378,8 +1493,6 @@ export async function createSystems(scene, camera, renderer) {
       if (fadeDirty) starFadeAttr.needsUpdate = true;
     }
 
-    /* Pulsar far-LOD tori: same shader as detail, crossfading as detail takes over.
-       uTime is module-level shared — set once outside the loop (torusVertUTime/torusFragUTime). */
     torusVertUTime.value = rotationTime;
     torusFragUTime.value = rotationTime;
     if (pulsarFarTori.length > 0) {
@@ -1389,14 +1502,15 @@ export async function createSystems(scene, camera, renderer) {
         const ptFade = detailActiveIds.has(pt.id) ? (starDetail?.fades.get(pt.id) ?? 1) : 0;
         if (ptFade >= 1) { pt.mesh.visible = false; continue; }
         pt.mesh.position.set(wp.x, wp.y, wp.z);
-        /* Complementary to the detail torus's 2.0 × fade — the additive sum stays constant */
+        /* Sums to a constant with the 2.0 × fade in star-detail.js, whose wobble this mirrors too */
         pt.pIntensity.value = 2.0 * (1 - ptFade);
-        /* Match detail torus orientation — gentle wobble, no mesh spin
-           (the shader's time-based animation provides all the visual motion) */
         const wobble = Math.sin(rotationTime * 0.25) * 0.08;
         pt.mesh.rotation.set(Math.PI / 2, wobble, 0);
-        /* Fixed world-space scale — torus geometry is already the right size */
-        pt.mesh.visible = true;
+        /* The geometry is at world size, so only the filter scales it */
+        const { revealRadius, revealBand } = bodyMeta.get(pt.id);
+        const size = mapFilter.reveal(pt.id, revealRadius / camera.position.distanceTo(pt.mesh.position), revealBand);
+        pt.mesh.scale.setScalar(size);
+        pt.mesh.visible = size > 0;
       }
     }
 
@@ -1405,19 +1519,19 @@ export async function createSystems(scene, camera, renderer) {
         trackedId || null, camera.position, bodyWorldPos, galaxyData,
         rotationTime, bodyMeta, cinemaMode, camera
       );
+      revealDetails(stationDetail.container);
     }
-    /* Only the detail model zeroes a marker's scale; the far LOD dithers it out at full size, so picking still lands on it. */
+    /* Only the detail model zeroes a marker; under the far LOD it keeps full size, so clicks land */
     const hasStationFades = stationDetailActiveIds.size > 0;
     const stationDetailFades = stationDetail?.detailFades;
 
-    /* Write non-star sphere instance matrices */
     if (hasSpheres) {
       _dummy.quaternion.identity();
       if (!hasStationFades && !hadStationSphereFades) {
         for (let i = 0; i < sphereIds.length; i++) {
           const wp = bodyWorldPos.get(sphereIds[i]);
           _dummy.position.set(wp.x, wp.y, wp.z);
-          _dummy.scale.setScalar(bodyMeta.get(sphereIds[i]).instanceScale);
+          _dummy.scale.setScalar(bodyMeta.get(sphereIds[i]).instanceScale * markerReveal(sphereIds[i], wp, MARKER_RADIUS));
           _dummy.updateMatrix();
           sphereMarkers.setMatrixAt(i, _dummy.matrix);
         }
@@ -1438,7 +1552,7 @@ export async function createSystems(scene, camera, renderer) {
           }
           const wp = bodyWorldPos.get(id);
           _dummy.position.set(wp.x, wp.y, wp.z);
-          _dummy.scale.setScalar(bodyMeta.get(id).instanceScale);
+          _dummy.scale.setScalar(bodyMeta.get(id).instanceScale * markerReveal(id, wp, MARKER_RADIUS));
           _dummy.updateMatrix();
           sphereMarkers.setMatrixAt(i, _dummy.matrix);
         }
@@ -1448,17 +1562,16 @@ export async function createSystems(scene, camera, renderer) {
       sphereMarkers.instanceMatrix.needsUpdate = true;
     }
 
-    /* Write planet/moon instance matrices + crossfade + light direction */
     planetAtlasUTime.value = rotationTime;
     if (hasPlanets) {
       const viewPos = camera.position;
 
-      /* Detail update FIRST so planetDetailActiveIds is current before the instance loop */
       if (planetDetail) {
         planetDetailActiveIds = planetDetail.update(
           trackedId || null, viewPos, bodyWorldPos, galaxyData,
           rotationTime, bodyMeta, cinemaMode
         );
+        revealDetails(planetDetail.container);
       }
 
       let pcfDirty = false, pldDirty = false;
@@ -1480,26 +1593,23 @@ export async function createSystems(scene, camera, renderer) {
         const meta = bodyMeta.get(id);
         const fadeW = detailFade === undefined ? 0 : Math.min(1, detailFade);
         _dummy.position.set(wp.x, wp.y, wp.z);
-        /* Grow toward the detail shell during the fade so the dither dissolves
-           between coincident silhouettes instead of mismatched radii */
+        const dx = viewPos.x - wp.x, dy = viewPos.y - wp.y, dz = viewPos.z - wp.z;
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+        const visualRadius = MARKER_RADIUS * meta.instanceScale * (meta.planetRadius || 1);
+        const appSize = visualRadius / dist;
+        /* Grows to the detail shell's size, so the silhouettes match while dithering */
         _dummy.scale.setScalar(meta.instanceScale * (meta.planetRadius || 1)
-          * (1 + (DETAIL_ATLAS_RATIO - 1) * fadeW));
+          * (1 + (DETAIL_ATLAS_RATIO - 1) * fadeW) * mapFilter.reveal(id, appSize, mapFilter.BODY_REVEAL));
         const spin = planetSpins[i];
         if (spin) _dummy.quaternion.setFromAxisAngle(spin.axis, spin.speed * rotationTime);
         else _dummy.quaternion.identity();
         _dummy.updateMatrix();
         planetMarkers.setMatrixAt(i, _dummy.matrix);
 
-        /* Crossfade: big on screen = atlas texture, small = faction color */
-        const dx = viewPos.x - wp.x, dy = viewPos.y - wp.y, dz = viewPos.z - wp.z;
-        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
-        const visualRadius = MARKER_RADIUS * meta.instanceScale * (meta.planetRadius || 1);
-        const appSize = visualRadius / dist;
-        /* Only visually significant bodies pull the live-atlas quality ramp, measured in the same
-           size-normalized distance as the detail LOD so a giant isn't starved of octaves */
+        /* The detail LOD's size-normalized distance, so giants get their octaves in time */
         const lodDist = dist * (LOD_REF_RADIUS / visualRadius);
         if (appSize > PLANET_SIZE_RELEASE && lodDist < minPlanetDist) minPlanetDist = lodDist;
-        const cf = smoothstep(PLANET_CF_LOW, PLANET_CF_HIGH, appSize);
+        const cf = Math.max(smoothstep(PLANET_CF_LOW, PLANET_CF_HIGH, appSize), plain, 1 - mapFilter.alpha(id));
         if (planetPackedAttr.array[i * 4 + 1] !== cf) {
           planetPackedAttr.array[i * 4 + 1] = cf;
           pcfDirty = true;
@@ -1513,8 +1623,7 @@ export async function createSystems(scene, camera, renderer) {
         if (starId) {
           const starWp = bodyWorldPos.get(starId);
           if (starWp) {
-            /* Light dir pre-rotated into instance-local space (inverse spin) so the
-               atlas frag lights the local sphere normal without matrix work */
+            /* In instance-local space, because the atlas shader lights the unrotated normal */
             _lightLocal.set(starWp.x - wp.x, starWp.y - wp.y, starWp.z - wp.z).normalize();
             if (spin) _lightLocal.applyQuaternion(_invSpin.copy(_dummy.quaternion).invert());
             const idx3 = i * 3;
@@ -1531,7 +1640,6 @@ export async function createSystems(scene, camera, renderer) {
       if (pcfDirty) planetPackedAttr.needsUpdate = true;
       if (pldDirty) planetLightDirAttr.needsUpdate = true;
 
-      /* Live-atlas quality: full octaves at activation range, 2 octaves at map scale */
       planetAtlasQuality.value = 1 - smoothstep(27, 147, minPlanetDist);
     }
 
@@ -1540,7 +1648,7 @@ export async function createSystems(scene, camera, renderer) {
         for (let i = 0; i < cubeIds.length; i++) {
           const wp = bodyWorldPos.get(cubeIds[i]);
           _dummy.position.set(wp.x, wp.y, wp.z);
-          _dummy.scale.setScalar(bodyMeta.get(cubeIds[i]).instanceScale);
+          _dummy.scale.setScalar(bodyMeta.get(cubeIds[i]).instanceScale * markerReveal(cubeIds[i], wp, CUBE_REACH));
           const spin = cubeSpins[i];
           if (spin) _dummy.quaternion.setFromAxisAngle(spin.axis, spin.speed * rotationTime);
           _dummy.updateMatrix();
@@ -1563,7 +1671,7 @@ export async function createSystems(scene, camera, renderer) {
           }
           const wp = bodyWorldPos.get(id);
           _dummy.position.set(wp.x, wp.y, wp.z);
-          _dummy.scale.setScalar(bodyMeta.get(id).instanceScale);
+          _dummy.scale.setScalar(bodyMeta.get(id).instanceScale * markerReveal(id, wp, CUBE_REACH));
           const spin = cubeSpins[i];
           if (spin) _dummy.quaternion.setFromAxisAngle(spin.axis, spin.speed * rotationTime);
           _dummy.updateMatrix();
@@ -1575,16 +1683,13 @@ export async function createSystems(scene, camera, renderer) {
       cubeMarkers.instanceMatrix.needsUpdate = true;
     }
 
-    /* Hitboxes not in any scene — update matrices manually for raycasting */
+    /* In no scene, so nothing else updates their matrices */
     for (const hb of hitboxes) {
       const wp = bodyWorldPos.get(hb.userData.landmarkId);
       if (!wp) continue;
       hb.position.set(wp.x, wp.y, wp.z);
       hb.updateMatrixWorld(true);
     }
-
-    /* Photo Mode (F2) — hide orbits and hyperlanes for clean captures */
-    const photoMode = document.body.classList.contains('screenshot-active');
 
     if (photoMode) {
       for (const [, ol] of orbitLines) ol.line.visible = false;
@@ -1601,26 +1706,26 @@ export async function createSystems(scene, camera, renderer) {
       const M = orb.M0 + (TWO_PI / orb.period) * rotationTime;
       const E = solveKepler(M, orb.e);
       ol.pTrailStart.value = ((E % TWO_PI) + TWO_PI) % TWO_PI / TWO_PI;
-      /* Highlight tracked and/or selected orbit (no double-up if both) */
       const highlighted = id === trackedOrbitId || id === selectedId;
       ol.pTracked.value = highlighted ? 1.0 : 0.0;
       ol.pAttenuate.value = highlighted ? ORBIT_ATTENUATE * 0.5 : ORBIT_ATTENUATE;
-      ol.pLucency.value = highlighted ? ORBIT_LUCENCY * 2.0 : ORBIT_LUCENCY;
+      ol.pLucency.value = (highlighted ? ORBIT_LUCENCY * 2.0 : ORBIT_LUCENCY) * mapFilter.alpha(id);
     }
 
-    /* Hyperlane endpoints + throttled occlusion checks (eased fade, no snap) */
     const runOcclusion = (++hlThrottle % 4) === 0;
     const laneFadeK = 1 - Math.exp(-delta * 6);
+    const laneEnds = laneMesh?.geometry.attributes.instanceStart.data;
+    const laneFades = laneMesh?.geometry.attributes.aFade;
+    let lanesDrawn = 0;
     for (const hl of hyperlaneLines) {
-      if (photoMode || museActive) { hl.fade = 0; hl.line.visible = false; continue; }
+      if (photoMode || museActive) { hl.fade = 0; continue; }
       const fromId = preferStation.get(hl.fromId) || hl.fromId;
       const toId = preferStation.get(hl.toId) || hl.toId;
       const from = bodyWorldPos.get(fromId);
       const to = bodyWorldPos.get(toId);
-      if (!from || !to) { hl.fade = 0; hl.line.visible = false; continue; }
+      if (!from || !to) { hl.fade = 0; continue; }
 
-      /* Occlusion: check if lane passes through any body (throttled to every 4 frames). Only
-         the RESOLVED endpoints are exempt now — a lane's root star must still fade it, or stationless-system lanes beam straight through their sun; stars use the same avoidance-sphere factor as ship traffic. */
+      /* Only the resolved endpoints are exempt, so a lane fades where it crosses its root star */
       if (runOcclusion) {
         let blocked = false;
         for (const bid of depthBuckets[0]) {
@@ -1635,7 +1740,6 @@ export async function createSystems(scene, camera, renderer) {
         }
         hl.targetFade = blocked ? 0 : 1;
       }
-      // Camera proximity fades the lane out gradually, replacing hard near-plane truncation.
       if (camPos) {
         const dCam = pointSegDist(camPos, from, to);
         if (dCam < 25) hl.targetFade = Math.min(hl.targetFade, Math.max(0, (dCam - 8) / 17));
@@ -1643,13 +1747,17 @@ export async function createSystems(scene, camera, renderer) {
 
       hl.fade += (hl.targetFade - hl.fade) * laneFadeK;
       if (Math.abs(hl.targetFade - hl.fade) < 0.02) hl.fade = hl.targetFade;
-      hl.line.visible = hl.fade > 0.02;
-      if (!hl.line.visible) continue;
-      hl.line.material.opacity = HL_OPACITY * hl.fade;
-      const arr = hl.posBuffer.array;
-      arr[0] = from.x; arr[1] = from.y; arr[2] = from.z;
-      arr[3] = to.x; arr[4] = to.y; arr[5] = to.z;
-      hl.posBuffer.needsUpdate = true;
+      if (hl.fade <= 0.02) continue;
+      const arr = laneEnds.array, o = lanesDrawn * 6;
+      arr[o] = from.x; arr[o + 1] = from.y; arr[o + 2] = from.z;
+      arr[o + 3] = to.x; arr[o + 4] = to.y; arr[o + 5] = to.z;
+      laneFades.array[lanesDrawn++] = hl.fade;
+    }
+    if (laneMesh) {
+      laneMesh.visible = lanesDrawn > 0;
+      laneMesh.geometry.instanceCount = lanesDrawn;
+      uploadFirst(laneEnds, lanesDrawn * 6);
+      uploadFirst(laneFades, lanesDrawn);
     }
 
     if (museActive) {
@@ -1666,7 +1774,6 @@ export async function createSystems(scene, camera, renderer) {
       museShiftActive = false;
     }
 
-    /* Screen-space BH disc radius for hiding labels behind the lensing */
     cachedBhNdcX = 0; cachedBhNdcY = 0; cachedBhScreenR = 0;
     if (lodFactor > 0) {
       _proj.set(0, 0, 0).project(camera);
@@ -1676,7 +1783,6 @@ export async function createSystems(scene, camera, renderer) {
       cachedBhScreenR = Math.hypot(_proj.x - cachedBhNdcX, _proj.y - cachedBhNdcY);
     }
 
-    /* Zone labels rotate with galaxy, fade when close */
     const camDist = camera.position.length();
     const zoneFade = smoothstep(150, 350, camDist);
     for (const zl of zoneLabels) {
@@ -1691,7 +1797,6 @@ export async function createSystems(scene, camera, renderer) {
       zl.el.style.opacity = String(opacity);
     }
 
-    /* Label pool: reassign every N frames, update positions every frame */
     if (++labelAssignFrame >= LABEL_REASSIGN_EVERY) {
       labelAssignFrame = 0;
       reassignLabels();
@@ -1700,8 +1805,7 @@ export async function createSystems(scene, camera, renderer) {
     updatePool(rotationTime, cachedBhNdcX, cachedBhNdcY, cachedBhScreenR);
   }
 
-  /* Canonical-frame XZ for the 2D map: depth 0 skips galactic rotation (it can't turn the lightmap bitmap),
-     and child offsets are unrotated in 3D too. Rewrites the caller's Map in place, so no per-frame garbage. */
+  /* Roots skip galactic rotation, since the 2D map can't turn its lightmap. Reuses out's entries. */
   function flattenPositionsInto(out, rotationTime) {
     for (const id of depthBuckets[0]) {
       const p = galaxyData.bodies[id]?.position;
@@ -1724,7 +1828,7 @@ export async function createSystems(scene, camera, renderer) {
 
   const flattenPositions = (rotationTime) => flattenPositionsInto(new Map(), rotationTime);
 
-  /* Closed XZ orbit polyline relative to the parent — rings pass through bodies by construction */
+  /* A closed loop of [x, z] pairs relative to the parent */
   function sampleOrbitXZ(id, count = 64) {
     const orb = bodyMeta.get(id)?.orbital;
     if (!orb) return null;
@@ -1745,7 +1849,6 @@ export async function createSystems(scene, camera, renderer) {
     return 2;
   }
 
-  /* Click/selection handling */
   function handleClick(event, mode) {
     _mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
@@ -1753,33 +1856,30 @@ export async function createSystems(scene, camera, renderer) {
     );
     raycaster.setFromCamera(_mouse, camera);
 
-    /* Bounding spheres are cached from first raycast — stale after rotation */
-    if (starMarkers) starMarkers.computeBoundingSphere();
     if (sphereMarkers) sphereMarkers.computeBoundingSphere();
     if (cubeMarkers) cubeMarkers.computeBoundingSphere();
-    if (planetMarkers) planetMarkers.computeBoundingSphere();
 
     if (mode === 'select' || mode === 'track' || !mode) {
       const allHits = [];
-      /* Detail meshes cover stars — raycast all active pool entries */
+      /* Tracking preloads detail meshes at zero fade; the markers take those clicks */
+      const isDrawn = (fades, id) => fades.get(id) > 0.01;
       if (detailActiveIds.size > 0 && starDetail) {
         for (const child of starDetail.container.children) {
-          if (!child.visible || !child.userData.bodyId) continue;
+          if (!child.visible || !isDrawn(starDetail.fades, child.userData.bodyId)) continue;
           for (const h of raycaster.intersectObject(child, true))
             allHits.push({ distance: h.distance, bodyId: child.userData.bodyId });
         }
       }
-      /* Planet detail meshes — same pattern */
       if (planetDetailActiveIds.size > 0 && planetDetail) {
         for (const child of planetDetail.container.children) {
-          if (!child.visible || !child.userData.bodyId) continue;
+          if (!child.visible || !isDrawn(planetDetailActiveIds, child.userData.bodyId)) continue;
           for (const h of raycaster.intersectObject(child, true))
             allHits.push({ distance: h.distance, bodyId: child.userData.bodyId });
         }
       }
       if (stationDetailActiveIds.size > 0 && stationDetail) {
         for (const child of stationDetail.container.children) {
-          if (!child.visible || !child.userData.bodyId) continue;
+          if (!child.visible || !isDrawn(stationDetail.detailFades, child.userData.bodyId)) continue;
           for (const h of raycaster.intersectObject(child, true))
             allHits.push({ distance: h.distance, bodyId: child.userData.bodyId });
         }
@@ -1807,9 +1907,8 @@ export async function createSystems(scene, camera, renderer) {
         return { type: 'select', bodyId: hitId, body: galaxyData.bodies[hitId] };
       }
 
-      /* Landmark hitboxes — skip any the camera is inside (they'd swallow all clicks) */
       if (hitboxes.length > 0) {
-        /* Landmarks only clickable from galaxy overview distances */
+        /* Only from far away, because a hitbox around the camera takes every click */
         const farHitboxes = hitboxes.filter(hb => {
           const dx = camera.position.x - hb.position.x;
           const dy = camera.position.y - hb.position.y;
@@ -1838,7 +1937,6 @@ export async function createSystems(scene, camera, renderer) {
     return null;
   }
 
-  /* Pointer tracking for click-vs-drag detection */
   function initClickDetection(canvas, onAction) {
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -1864,11 +1962,10 @@ export async function createSystems(scene, camera, renderer) {
 
   function resize() {
     labelRenderer.setSize(window.innerWidth, window.innerHeight);
-    /* Far-LOD thresholds read drawing-buffer height, so a resize must re-evaluate them. */
+    /* Far-LOD thresholds depend on the drawing buffer's height */
     stationsDirty = true;
   }
 
-  /* Body CRUD (triggers visual rebuild) */
   function addBody(id, body) {
     galaxyData.bodies[id] = body;
     rebuildMarkers();
@@ -1882,9 +1979,8 @@ export async function createSystems(scene, camera, renderer) {
     autosave();
   }
 
+  /* Takes the whole subtree, and returns everything removed so one undo can restore it */
   function removeBody(id) {
-    /* Cascade the whole subtree — orphaned children vanish from the scene but
-       linger in localStorage and exports as unreachable data */
     const doomed = new Set([id]);
     const queue = [id];
     while (queue.length > 0) {
@@ -1893,7 +1989,6 @@ export async function createSystems(scene, camera, renderer) {
         if (body.parentId === parentId && !doomed.has(cid)) { doomed.add(cid); queue.push(cid); }
       }
     }
-    /* Hand back everything removed so one undo entry can reinstate the whole cascade */
     const removed = { bodies: {}, lanes: {} };
     for (const doomedId of doomed) {
       removed.bodies[doomedId] = galaxyData.bodies[doomedId];
@@ -1932,15 +2027,12 @@ export async function createSystems(scene, camera, renderer) {
     }
   }
 
-  /* Init */
   await loadData();
 
-  /* Bake star atlas before first rebuild so stars get the textured material */
-  try {
+  if (renderer) try {
     starAtlasMat = new NodeMaterial();
     starAtlasMat.positionNode = starAtlasVertFn();
     starAtlasMat.fragmentNode = starAtlasFragFn();
-    starVisualScale.value = 0.87;
     starAtlasData = await bakeStarAtlas(renderer, galaxyData.bodies);
     starUAtlas.value = starAtlasData.atlas;
     starDetail = await createStarDetail(renderer);
@@ -1950,29 +2042,23 @@ export async function createSystems(scene, camera, renderer) {
     console.warn('Star atlas bake failed, falling back to basic material:', e);
   }
 
-  /* Orbit TSL modules are statically imported — no runtime shader loading needed */
-
-  /* Planet atlas — same pattern, separate InstancedMesh */
-  try {
+  if (renderer) try {
     planetAtlasMat = new NodeMaterial();
     planetAtlasMat.positionNode = planetAtlasVertFn();
     planetAtlasMat.fragmentNode = planetAtlasFragFn();
-    planetVisualScale.value = 0.87;
     planetAtlasData = await bakePlanetAtlas(renderer, galaxyData.bodies);
     if (planetAtlasData.atlas) {
       planetUAtlas.value = planetAtlasData.atlas;
     }
-    /* Live procedural atlas replaces the baked lookup when params exist;
-       baked frag stays as the fallback path */
     enableLivePlanetAtlas();
-    planetDetail = await createPlanetDetail(renderer);
+    planetDetail = await createPlanetDetail(renderer, id => addRivers([id]));
     if (planetAtlasData.paramsCache) planetDetail.setParamsCache(planetAtlasData.paramsCache);
     markerScene.add(planetDetail.container);
   } catch (e) {
     console.warn('Planet atlas bake failed, falling back to basic material:', e);
   }
 
-  try {
+  if (renderer) try {
     stationDetail = await createStationDetail(renderer, galaxyData.bodies, () => {
       stationsDirty = true;
     });
@@ -1981,8 +2067,10 @@ export async function createSystems(scene, camera, renderer) {
     console.warn('Station detail init failed, falling back to basic markers:', e);
   }
 
-  initLabelPool();
-  initZoneLabels();
+  if (renderer) {
+    initLabelPool();
+    initZoneLabels();
+  }
   rebuildMarkers();
 
   return {
@@ -2006,6 +2094,7 @@ export async function createSystems(scene, camera, renderer) {
     rebuildMarkers,
     autosave,
     rebakePlanetAtlas,
+    startRivers,
     rebakeStarAtlas,
     rebakeSinglePlanet,
     rebakeSingleStar,
@@ -2028,8 +2117,7 @@ export async function createSystems(scene, camera, renderer) {
     onDataChanged: (fn) => { dataListeners.push(fn); },
     sampleOrbitXZ,
     getPreferStation: (id) => preferStation.get(id) || id,
-    /* Ships.js LOD hook: the star id currently anchoring the detail-mesh crossfade
-       (camera-near or tracked), or null when nothing is close. Root-star id in practice. */
+    /* A star whose detail mesh is active, or null */
     getFocusedSystemId: () => { const it = detailActiveIds.values().next(); return it.done ? null : it.value; },
     showOrbitsForBody,
     hideOrbits,
@@ -2037,8 +2125,7 @@ export async function createSystems(scene, camera, renderer) {
     set needsLabelRender(v) { needsLabelRender = v; },
     labelRenderer,
     markerScene,
-    /* Compiles the hidden detail shaders for the canvas and for rtTwin's target */
-    async warmUpShaders(renderer, camera, rtTwin = null) {
+    async warmUpShaders(renderer, camera, target) {
       const targets = [];
       if (planetDetail) {
         for (const child of planetDetail.container.children) {
@@ -2059,33 +2146,22 @@ export async function createSystems(scene, camera, renderer) {
       for (const warm of [stationDetail?.warmMesh, stationDetail?.warmLodMesh, stationDetail?.warmBeamMesh]) {
         if (warm && !warm.visible) { warm.visible = true; targets.push(warm); }
       }
-      /* Orbit lines and pulsar far-tori start hidden — one visible instance per
-         material compiles the pipeline all clones share */
+      /* One visible orbit line compiles the pipeline they all share */
       const firstOrbit = orbitLines.values().next().value;
       if (firstOrbit && !firstOrbit.line.visible) { firstOrbit.line.visible = true; targets.push(firstOrbit.line); }
       for (const pt of pulsarFarTori) {
         if (!pt.mesh.visible) { pt.mesh.visible = true; targets.push(pt.mesh); }
       }
-      const draw = () => {
-        renderer.render(markerScene, camera);
-        if (!rtTwin) return;
-        renderer.setRenderTarget(rtTwin);
+      try {
+        renderer.setRenderTarget(target);
+        const compiled = renderer.compileAsync(markerScene, camera);
+        renderer.setRenderTarget(null);
+        await compiled;
+        /* compileAsync can miss pipelines; a real draw forces the rest */
+        renderer.setRenderTarget(target);
         renderer.render(markerScene, camera);
         renderer.setRenderTarget(null);
-      };
-      const surface = planetDetail?.container.children[0]?.children[0];
-      try {
-        await renderer.compileAsync(markerScene, camera);
-        /* compileAsync builds shader modules only; a real draw compiles the pipeline (PSO) */
-        draw();
-        /* Crystalline surfaces drop depthWrite mid-fade, a separate WebGPU pipeline */
-        if (surface) {
-          for (const t of targets) t.visible = t === surface.parent;
-          surface.material.depthWrite = false;
-          draw();
-        }
       } finally {
-        if (surface) surface.material.depthWrite = true;
         for (const t of targets) t.visible = false;
       }
     }

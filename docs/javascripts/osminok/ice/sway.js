@@ -1,18 +1,18 @@
 import { cos, fract } from 'three/tsl';
 import { CURRENT, cycles, uCycle, PERIOD, TAU } from '../core/index.js';
 
-// Under the ice the swell's orbits flatten: this share of the surge rides up and down
+// Share of the surge that rides up and down; the swell's orbits flatten under the ice
 const SWELL = 0.35;
 
 const phase = (y) => fract(cycles(CURRENT.surgeHz).add(y.div(CURRENT.surgeLen))).mul(TAU);
 
-/* Vertical swell (m) at world height y, a quarter turn off surgeAt, so water traces flat orbits */
+/* m; a quarter turn off surgeAt, so water traces flat orbits */
 export const swellAt = (y) => CURRENT.surge.mul(SWELL).mul(cos(phase(y)));
 
-/* Surge velocity at y as a −1–1 share; a hanging thing trails it */
+/* Surge velocity as a −1–1 share */
 export const surgePull = (y) => cos(phase(y));
 
-/* Mirrors the kit's surgeAt in JS (m along x) at world height y, `ago` s in the past */
+/* Mirrors surgeAt in core/current.js, `ago` s in the past */
 export function surgeJS(y, ago = 0) {
   const turns = Math.round(CURRENT.surgeHz.value * PERIOD);
   const cycle = uCycle.value - ago / PERIOD;

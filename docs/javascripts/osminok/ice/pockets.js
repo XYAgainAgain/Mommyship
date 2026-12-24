@@ -10,18 +10,16 @@ import { ICE_DEFAULTS, ICE_PALETTE, iceFogDepth } from './palette.js';
 import { skyAt, flashAt, knee } from './storm.js';
 import { swellAt } from './sway.js';
 
-// m between ceiling samples when hunting hollows, and how many samples a hollow must out-top on each side
+// m between ceiling samples, and how many samples a hollow must out-top on each side
 const STEP = 1.5;
 const REACH = 2;
-// m below the drawn underside, so a pocket never pokes through the ice; paths must track the ice closer than this
+// m below the drawn underside; paths must track the ice closer than this
 const GAP = 0.05;
-// The lab's default lobe relief, for the sight and slope tests
+// Mirrors keelScale's default in index.js
 const KEEL = 1.15;
 
-/* Hz for a cycle of about `sec` s, rounded to whole turns per clock period so it wraps cleanly */
 const hzOf = (sec) => Math.max(1, Math.round(PERIOD / sec)) / PERIOD;
 
-/* Whether the view from the default camera reaches (x, y, z) under the ice, or a nearer keel hides it */
 function inSight(ceilingAt, x, y, z) {
   const camY = -ICE_DEFAULTS.camDepth;
   for (let f = 0.3; f < 0.97; f += 0.03) {
@@ -30,10 +28,9 @@ function inSight(ceilingAt, x, y, z) {
   return true;
 }
 
-/* Hollows of the drawn underside (local high points, away from the open leads) in sight, nearest first */
+/* Local high points of the underside, nearest first */
 function findHollows(ceilingAt, leads, viewSpread, want) {
   const zs = [];
-  // The default camera first sees the underside about 50 m out
   for (let z = -30; z >= -150; z -= STEP) zs.push(z);
   const halfX = (z) => -z * viewSpread * 0.95 + 6;
   const xMax = halfX(zs[zs.length - 1]);
@@ -61,7 +58,6 @@ function findHollows(ceilingAt, leads, viewSpread, want) {
           rim = Math.min(rim, n);
         }
       }
-      // A plateau holds no pool; the hollow must dip away by a few cm
       if (top && y - rim > 0.04 && inSight(ceilingAt, x, y, z)) found.push({ x, z, y });
     }
   }
@@ -73,11 +69,10 @@ function findHollows(ceilingAt, leads, viewSpread, want) {
   return picked;
 }
 
-// Heights the shader reads along each run, evenly spaced from start to end
+// Heights along each run; aB and aE hold four each
 const POINTS = 8;
 
-/* A straight run along the drawn underside: its POINTS heights, the lowest point on it, and how far the line the
-   shader draws through those heights strays from the ice */
+/* `err` is the most (m) the shader's line through the POINTS heights strays from the ice */
 function survey(ceilingAt, ax, az, bx, bz) {
   const at = (f) => ceilingAt(ax + (bx - ax) * f, az + (bz - az) * f);
   const hs = Array.from({ length: POINTS }, (_, k) => at(k / (POINTS - 1)));
@@ -94,7 +89,6 @@ function survey(ceilingAt, ax, az, bx, bz) {
   return { hs, lowest, err };
 }
 
-/* Loose gas under the ice: pockets crawl up-slope to the high points, pool, and merge, and the surge knocks them back */
 export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, quality = 'desktop', leads, viewSpread = ICE_DEFAULTS.viewSpread }) {
   const rng = mulberry32((seed ^ 0x6A5B0BB1) >>> 0);
   const ceilingAt = surfaces.ceilingAt;
@@ -106,7 +100,6 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
     pockets.push(p);
     return p;
   };
-  // A run gas can climb: never below its start, and close enough to the ice for the shader's four-point line
   const climbable = (ax, az, bx, bz) => {
     const s = survey(ceilingAt, ax, az, bx, bz);
     return s.lowest >= s.hs[0] - 0.03 && s.err < GAP * 0.8 ? s : null;
@@ -121,7 +114,7 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
       const z = hl.z + Math.sin(a) * d * 0.8;
       add(x, z, x, z, still(x, z), 0, 0.35 + 0.6 * rng());
     }
-    // Crawlers start down-slope on runs they can climb all the way; the first feeds the pooled pocket's gulp
+    // The first crawler's cycle times the pooled pocket's gulp
     let fed = false;
     for (let k = 2 + Math.floor(rng() * 2), tries = 0; k > 0 && tries < 12; tries++) {
       const a = rng() * TAU;
@@ -141,7 +134,7 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
   }
   for (const hl of hollows) {
     if (rng() > 0.75) continue;
-    // Hollows part at a lower saddle; the surge can knock gas over a shallow one, and it rises from there
+    // The surge can knock gas over a shallow saddle between hollows
     const next = hollows.filter((o) => o !== hl && o.y >= hl.y - 0.1 && Math.hypot(o.x - hl.x, o.z - hl.z) < 25)
       .map((o) => ({ o, s: survey(ceilingAt, hl.x, hl.z, o.x, o.z) }))
       .filter(({ o, s }) => s.lowest > Math.min(hl.y, o.y) - 0.6 && s.err < GAP * 0.8);
@@ -150,7 +143,7 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
     add(hl.x, hl.z, o.x, o.z, s.hs, 2, 0.5 + 0.5 * rng(), 35 + 40 * rng());
   }
 
-  // aA = path (ax, az, bx, bz) m; aB, aE = the run's unscaled ceiling heights (POINTS)
+  // aA = path (ax, az, bx, bz) m; aB, aE = the run's unscaled ceiling heights
   // aC = (radius m, kind, cycle Hz, phase); aD = (feeder Hz, feeder phase, heading, seed)
   const geo = instancedQuads(Math.max(1, pockets.length), ['aA', 'aB', 'aE', 'aC', 'aD'], (r, row, i) => {
     const p = pockets[i] ?? { ax: 0, az: 0, bx: 0, bz: 0, hs: Array(POINTS).fill(0), r: 0, kind: 0, hz: 0, phase: 0, feedHz: 0, feedPhase: 0 };
@@ -167,7 +160,6 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
   const kind = aC.y;
   const pathLen = max(length(vec2(aA.z.sub(aA.x), aA.w.sub(aA.y))), 0.5);
 
-  // Crawlers climb over 0–0.75 of their cycle and merge by 0.85; escapers wait, slide over 0.1–0.6, merge by 0.72
   const phase = fract(cycles(aC.z).add(aC.w));
   const moving = step(0.5, kind);
   const isEscape = step(1.5, kind);
@@ -177,21 +169,18 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
   const feed = fract(cycles(aD.x).add(aD.y));
   const gulp = smoothstep(0.75, 0.85, feed).mul(smoothstep(0.85, 0.99, feed).oneMinus()).mul(step(0.0001, aD.x)).mul(0.22).add(1);
 
-  // Piecewise-linear through the run's heights, with no branches
   const yAt = (s) => {
     const sp = s.mul(POINTS - 1);
     let h = hs[0];
     for (let k = 1; k < POINTS; k++) h = h.add(hs[k].sub(hs[k - 1]).mul(clamp(sp.sub(k - 1), 0, 1)));
-    // Path error grows with the relief, so the gap grows with it too and the survey's margin holds at any scale
+    // Path error grows with the relief, so the gap does too
     return h.mul(uniforms.keelScale).sub(max(uniforms.keelScale.div(KEEL), 1).mul(GAP));
   };
-  // The surge's push along the run and the swell's lift knock a crawler back down-slope before the climb resumes
   const y0 = yAt(climb);
   const dirX = aA.z.sub(aA.x).div(pathLen);
   const knock = surgeAt(y0).mul(dirX).sub(swellAt(y0).abs().mul(0.8)).mul(0.7).div(pathLen);
   const s = clamp(climb.add(knock.mul(merge.oneMinus())), 0, 1).mul(moving);
   const y = yAt(s);
-  // Held in a hollow a pocket only sways; one on the move rides the surge's share across the slope
   const slide = mix(float(0.12), float(0.3), moving).mul(dirX.abs().oneMinus().mul(moving).add(moving.oneMinus()));
   const shiverX = wave(2.3, aD.w).mul(0.03).add(wave(1.3, aD.w.add(0.31)).mul(0.02));
   const shiverZ = wave(1.7, aD.w.add(0.57)).mul(0.025);
@@ -201,7 +190,6 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
     mix(aA.y, aA.w, s).add(shiverZ),
   );
   const radius = aC.x.mul(life).mul(gulp).mul(wave(0.7, aD.w).mul(0.06).add(1));
-  // The quad runs −0.5–0.5
   const stretch = wave(1.1, aD.w.add(0.21)).mul(0.12);
   const head = aD.z.add(wave(0.23, aD.w).mul(0.4));
   const lx = positionLocal.x.mul(radius).mul(stretch.add(1).mul(2));
@@ -211,7 +199,7 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   mat.positionNode = pos;
 
-  // Irregular outline from cos 3θ and sin 5θ
+  // cos 3θ and sin 5θ, as polynomials
   const p = uv().sub(0.5).mul(2);
   const r = max(length(p), 0.0001);
   const c = p.x.div(r);
@@ -221,7 +209,6 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
     .add(sn.mul(sn).mul(16).sub(20).mul(sn.mul(sn)).add(5).mul(sn).mul(wob.mul(-0.05).add(0.07)));
   const edge = lobes.add(0.84);
   const cover = smoothstep(edge.sub(0.06), edge, r).oneMinus();
-  // Total internal reflection: a bright flat face with a darker meniscus at its edge
   const rimDark = smoothstep(edge.mul(0.72), edge.mul(0.95), r);
   const band = smoothstep(0.0, 0.5, p.y.add(p.x.mul(0.4)).add(wob.mul(0.25)).abs()).oneMinus().mul(0.35);
   const g1 = vec2(wob.mul(0.25).sub(0.3), wave(0.8, aD.w.add(0.4)).mul(0.25).sub(0.2));
@@ -247,7 +234,6 @@ export function createPockets({ surfaces, uniforms, seed = ICE_DEFAULTS.seed, qu
 
   return {
     mesh,
-    // Pockets of each kind, for lab checks
     counts: [0, 1, 2].map((k) => pockets.filter((q) => q.kind === k).length),
     dispose() {
       geo.dispose();

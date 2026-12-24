@@ -19,14 +19,12 @@ export const main = /*@__PURE__*/ Fn( () => {
 	const rel = gA1.xyz, qSize = gA1.w;
 	const axis = gA2.xyz, bright = gA2.w;
 
-	/* Rodrigues rotation of the rest offset around the galaxy's own axis */
 	const ang = uTime.mul( uSpin ).mul( spinRate );
 	const c = cos( ang ), s = sin( ang );
 	const rot = rel.mul( c ).add( cross( axis, rel ).mul( s ) ).add( axis.mul( dot( axis, rel ) ).mul( float( 1 ).sub( c ) ) );
 	const world = center.add( rot );
 
-	/* Mesh follows the camera, so local space IS camera-relative — normalize(world) is the
-	   view direction (same convention as starfield.tsl.js). */
+	/* The mesh follows the camera, so this is the view direction */
 	const forward = normalize( world );
 	const upRef = mix( vec3( 0, 1, 0 ), vec3( 1, 0, 0 ), step( 0.99, abs( forward.y ) ) );
 	const right = normalize( cross( upRef, forward ) );

@@ -1,7 +1,3 @@
-/* Derive shader parameters from planet/moon body data.
-   Shared by planet-bake.js and planet-detail.js for visual consistency.
-   Every returned field maps 1:1 to a shader uniform and is overridable via body.visual. */
-
 import { createRng, hashString } from './rng.js';
 import { PLANET_SUBTYPES } from './planet-subtypes.js';
 
@@ -11,7 +7,7 @@ const SIZE_SCALE = {
   XXXS: 0.3, XXS: 0.5, XS: 0.7, S: 0.85, M: 1.0, L: 1.3, XL: 1.6, XXL: 2.0, XXXL: 3.0,
 };
 
-/* Subtype weights by orbital zone — [rocky, barren, gas, ocean, ice, volcanic, crystalline, fungal] */
+/* [ rocky, barren, gas, ocean, ice, volcanic, crystalline, fungal ] */
 const ZONE_WEIGHTS = {
   inner:     [0.35, 0.25, 0.00, 0.05, 0.00, 0.25, 0.05, 0.05],
   habitable: [0.45, 0.10, 0.10, 0.20, 0.05, 0.02, 0.03, 0.05],
@@ -20,7 +16,6 @@ const ZONE_WEIGHTS = {
 const MOON_WEIGHTS =   [0.10, 0.40, 0.00, 0.05, 0.30, 0.05, 0.05, 0.05];
 const SUBTYPE_NAMES = PLANET_SUBTYPES.map(s => s.name);
 
-/* Walk parentId chain to the ancestor star */
 function findParentStar(bodyId, bodies) {
   let cur = bodies[bodyId]?.parentId;
   while (cur && bodies[cur]) {
@@ -30,13 +25,11 @@ function findParentStar(bodyId, bodies) {
   return null;
 }
 
-/* Terrain topology roll — 0 smooth / 1 fractal / 2 ridged. Barren stays off ridged
-   (its crater field reads as a grid under ridged crests). +137 variety substream. */
+/* 0 smooth, 1 fractal, 2 ridged */
 function rollTerrainType(subtype, rng) {
   const r = rng.next();
   switch (subtype) {
     case 'rocky':    return r < 0.5 ? 1 : r < 0.75 ? 0 : 2;
-    case 'barren':   return r < 0.6 ? 1 : 0;
     case 'evaporite': return r < 0.55 ? 1 : r < 0.85 ? 0 : 2;
     case 'volcanic':
     case 'ice':      return r < 0.6 ? 1 : r < 0.8 ? 2 : 0;
@@ -44,19 +37,125 @@ function rollTerrainType(subtype, rng) {
   }
 }
 
-/* Crack family roll — 0 ridged fissures / 1 hex basalt / 2 shattered plate.
-   Only volcanic consumes it in-shader today; ice/barren rolls are forward-authoring. */
+/* [ share of the globe under water, rockyShape height ], measured over every rocky world */
+const SEA_CURVE = [[0, -0.36], [0.2, -0.1], [0.38, 0.02], [0.5, 0.11], [0.65, 0.25], [0.76, 0.37], [0.9, 0.62]];
+
+function seaHeightFor(share) {
+  const i = Math.max(1, SEA_CURVE.findIndex(([s]) => s >= share)), [s0, h0] = SEA_CURVE[i - 1], [s1, h1] = SEA_CURVE[i];
+  return h0 + (h1 - h0) * (share - s0) / (s1 - s0);
+}
+
+/* [ min, max ]; seaLevel and snowLine are rockyShape heights, which peak near 2 */
+export const TERRAIN_RANGES = {
+  terrainSeed:  [0, 0xFFFFFF],
+  peakHeight:   [0, 0.12], // Planet radii per unit of rockyShape height
+  seaLevel:     [-1.4, 1.2], // Added to the height that oceanLevel sets
+  ridges:       [0, 1],
+  snowLine:     [0.1, 4],
+  groundDetail: [0, 2],
+  cloudShare:   [0, 1], // Share of cloudCover
+  featureScale: [0.5, 2],
+  landScale:    [0.4, 2.4],
+  rangeStretch: [0, 4],
+  rangeWidth:   [0.1, 1.6], // A slow-noise value, not a distance
+  rangeHeight:  [0, 3],
+  gullies:      [0, 1],
+  mesa:         [0, 1],
+  aridity:      [0, 1],
+  rivers:       [0, 1], // 0.4 suits an ordinary wet world
+  waterShade:   [0.3, 1.3]
+};
+
+export const CRATER_RANGES = {
+  terrainSeed:  [0, 0xFFFFFF],
+  craterRelief: [0, 3], // 1 is lifelike
+  craters:      [0, 1],
+  sizeSpread:   [0, 1], // 0 leaves out the basins
+  age:          [0, 1],
+  darkPlains:   [0, 1],
+  rays:         [0, 1],
+  gouges:       [0, 1], // Low-angle impacts
+  cracks:       [0, 1],
+  lumps:        [0, 2], // Past 1 the seed picks a splinter, two lobes, or a bite
+  groundDetail: [0, 2]
+};
+
+export function clampTerrain(key, v) {
+  const [min, max] = TERRAIN_RANGES[key] ?? CRATER_RANGES[key];
+  const clamped = Math.min(max, Math.max(min, v));
+  return key === 'terrainSeed' ? Math.round(clamped) : clamped;
+}
+
+const between = (lo, hi, k) => lo + (hi - lo) * Math.max(0, Math.min(1, k));
+const landSeed = (seed) => Math.imul(seed, 0x9E3779B1) >>> 8; // 24 bits, the most a float uniform carries exactly
+
+/* The +1420 substream keeps these rolls independent of the others */
+function rollTerrain(seed, { oceanLevel, moistureOffset, temperature, terrainType, radius }, gravity) {
+  const rng = createRng(seed + 1420), [form, age, spread, water, snow, height, ground] = Array.from({ length: 7 }, () => rng.next());
+
+  const wet = 0.5 * (oceanLevel - 0.2) / 0.35 + 0.35 * (moistureOffset + 0.3) / 0.6 + 0.15 * water - Math.max(0, temperature - 0.6) * 0.3;
+  const dry = wet < 0.33;
+  const share = dry ? between(0.02, 0.2, water) : between(0.16, 0.84, (wet - 0.33) / 0.5);
+  const sea = seaHeightFor(share);
+  const aridity = dry ? between(1, 0.8, wet / 0.33) : between(0.5, 0, (wet - 0.33) / 0.2);
+
+  const plateau = terrainType === 2 ? form < (dry ? 0.7 : 0.4) : dry && form < 0.4;
+  const folded = terrainType === 2 && !plateau;
+  const young = terrainType === 0 ? between(0, 0.45, age) : between(0.45, 1, age);
+  const rangeStretch = folded ? between(1.4, 3, spread) : 0;
+  const featureScale = Math.max(0.6, Math.min(1.7, Math.sqrt(radius)));
+
+  return {
+    terrainSeed: landSeed(seed),
+    peakHeight: 0.036 * between(0.85, 1.2, height) * Math.max(0.8, Math.min(1.2, gravity ** -0.3)) / Math.max(0.9, featureScale),
+    seaLevel: sea - (oceanLevel * 2 - 1) * 1.4,
+    ridges: between(0.3, 0.98, young),
+    snowLine: temperature > 0.65 ? 3 : Math.max(0.12, 0.728 + (temperature - 0.4) * 3 + (snow - 0.5) * 0.3 + aridity * 0.6 + Math.max(0, -sea)),
+    groundDetail: between(1, 1.7, ground),
+    cloudShare: between(0.85, 0.35, aridity),
+    featureScale,
+    landScale: terrainType === 0 ? between(0.5, 0.85, spread) : folded || plateau ? between(0.7, 1.2, height) : between(0.8, 1.3 + share, spread),
+    rangeStretch,
+    rangeWidth: between(0.38, 0.2, young) * (1 + rangeStretch * 0.35),
+    rangeHeight: plateau ? 0.6 : between(0.75, 1.25, young),
+    gullies: between(0.5, 1, young),
+    mesa: plateau ? between(0.75, 1, age) : 0,
+    aridity,
+    rivers: 0,
+    waterShade: 1
+  };
+}
+
+function rollCraters(seed, { lumpiness, radius }, isMoon) {
+  const rng = createRng(seed + 1420), [height, amount, spread, old, plains, flood, rays, ground, odd, skids, faults] = Array.from({ length: 11 }, () => rng.next());
+  const uneven = isMoon ? Math.min(0.5, lumpiness * 0.5) : lumpiness * 0.15, age = between(0.2, 0.9, old);
+  const loose = isMoon ? between(1, 0, (radius - 0.7) / 0.55) * between(1.1, 0.5, old) : 0;
+
+  return {
+    terrainSeed: landSeed(seed),
+    craterRelief: between(1.2, 1.8, height),
+    craters: between(0.6, 1, amount),
+    sizeSpread: between(0.35, 1, spread),
+    age,
+    darkPlains: plains < 0.55 && uneven < 0.3 ? between(0.45, 0.95, flood) : 0,
+    rays: between(0.1, 0.7, rays) + (1 - age) * 0.3,
+    gouges: skids < 0.2 ? 0 : skids > 0.85 ? between(0.7, 1, (skids - 0.85) / 0.15) : between(0.15, 0.55, (skids - 0.2) / 0.65),
+    cracks: faults < 0.3 ? 0 : faults > 0.85 ? between(0.7, 1, (faults - 0.85) / 0.15) : between(0.25, 0.6, (faults - 0.3) / 0.55),
+    lumps: isMoon ? between(0.1, 2, loose * between(0.85, 1.45, odd)) : uneven,
+    groundDetail: between(0.8, 1.4, ground)
+  };
+}
+
+/* 0 ridged fissures, 1 hex basalt, 2 shattered plate; 3 (molten) comes only from data. Only volcanic's shader reads it. */
 function rollCrackPattern(subtype, rng) {
   const r = rng.next();
   switch (subtype) {
     case 'volcanic': return r < 0.6 ? 0 : r < 0.8 ? 1 : 2;
-    case 'ice':
-    case 'barren':   return r < 0.7 ? 0 : r < 0.85 ? 1 : 2;
+    case 'ice':      return r < 0.7 ? 0 : r < 0.85 ? 1 : 2;
     default:         return 0;
   }
 }
 
-/* Pick a weighted random index */
 function weightedPick(weights, rng) {
   const r = rng.next();
   let sum = 0;
@@ -80,7 +179,6 @@ function hslToHex(h, s, l) {
   return '#' + toHex(f(0)) + toHex(f(8)) + toHex(f(4));
 }
 
-/* Derive a 3-color palette from a hex anchor color — used when visual.color exists */
 function paletteFromAnchorColor(hex, rng, subtype) {
   const r = parseInt(hex.slice(1, 3), 16) / 255;
   const g = parseInt(hex.slice(3, 5), 16) / 255;
@@ -96,8 +194,6 @@ function paletteFromAnchorColor(hex, rng, subtype) {
     else h = ((r - g) / d + 4) / 6;
   }
 
-  /* Tight variations around the anchor — stay within the color family.
-     Vary lightness and saturation more than hue for cohesive look. */
   const hShift = 0.01 + rng.next() * 0.03;
   const sShift = rng.next() * 0.15;
   const lShift = 0.06 + rng.next() * 0.12;
@@ -108,7 +204,6 @@ function paletteFromAnchorColor(hex, rng, subtype) {
   };
 }
 
-/* Subtype-constrained hue ranges keep palettes believable */
 const SUBTYPE_HUE_RANGES = {
   rocky:       [0.0, 1.0],
   barren:      [0.02, 0.12],
@@ -121,19 +216,15 @@ const SUBTYPE_HUE_RANGES = {
   evaporite:   [0.04, 0.13],
 };
 
-/* HSL palette generation — subtype-aware hue constraints */
 function generatePalette(rng, temperature, subtype) {
   const hueRange = SUBTYPE_HUE_RANGES[subtype];
   let baseHue;
   if (subtype === 'gas') {
-    /* Gas giants: wide palette — Jupiter amber, Saturn gold, Neptune teal,
-       Uranus cyan, exotic lavender/sage. Temperature biases but doesn't lock. */
     const gasHues = temperature > 0.5
-      ? [0.02, 0.06, 0.08, 0.12, 0.05, 0.10]   /* warm: red → amber → gold */
-      : [0.48, 0.55, 0.60, 0.65, 0.72, 0.42];   /* cool: teal → blue → lavender → sage */
+      ? [0.02, 0.06, 0.08, 0.12, 0.05, 0.10]
+      : [0.48, 0.55, 0.60, 0.65, 0.72, 0.42];
     baseHue = gasHues[Math.floor(rng.next() * gasHues.length)] + (rng.next() - 0.5) * 0.04;
   } else if (subtype === 'crystalline') {
-    /* Gem families: ruby/garnet, emerald, sapphire, amethyst, citrine, aquamarine */
     const gemHues = [
       0.0, 0.33, 0.6, 0.78, 0.10, 0.48,
       0.85, 0.25, 0.72, 0.08, 0.38, 0.55,
@@ -145,19 +236,16 @@ function generatePalette(rng, temperature, subtype) {
     baseHue = rng.next();
   }
 
-  /* Gas giants need tighter hue spread so bands stay in the same color family.
-     Fungal gets colordodge-style wide rotation for wild splotch variety. */
   const colorAngle = subtype === 'gas'
     ? 0.02 + rng.next() * 0.06
     : subtype === 'fungal'
     ? 0.15 + rng.next() * 0.25
     : subtype === 'crystalline'
     ? (rng.next() < 0.18
-      ? 0.10 + rng.next() * 0.15   /* ~18% fluorite-style multi-hue */
-      : 0.02 + rng.next() * 0.05)  /* typical: tight hue band */
+      ? 0.10 + rng.next() * 0.15
+      : 0.02 + rng.next() * 0.05)
     : 0.04 + rng.next() * 0.12;
 
-  /* Subtype-specific saturation and lightness */
   let baseSat, baseLit;
   switch (subtype) {
     case 'barren':
@@ -177,7 +265,6 @@ function generatePalette(rng, temperature, subtype) {
       baseLit = 0.85 + rng.next() * 0.08;
       break;
     case 'gas':
-      /* Warm = muted amber/cream (Jupiter/Saturn), cold = richer blue-green (Neptune) */
       baseSat = temperature > 0.5
         ? 0.15 + rng.next() * 0.2
         : 0.25 + rng.next() * 0.2;
@@ -187,7 +274,7 @@ function generatePalette(rng, temperature, subtype) {
       break;
     case 'volcanic':
       if (temperature <= 0.5) {
-        /* Cryo volcanic — nearly identical to ice planets, just with glowing cracks */
+        /* Cryovolcanic */
         baseSat = 0.04 + rng.next() * 0.06;
         baseLit = 0.84 + rng.next() * 0.08;
       } else {
@@ -217,12 +304,10 @@ function generatePalette(rng, temperature, subtype) {
   };
 }
 
-/* Infer orbital zone from order + star temperature */
 function inferZone(body, parentStar) {
   const order = body.orbital?.order ?? 3;
   if (!parentStar) return 'habitable';
 
-  /* Hot stars push habitable zone outward */
   const spectral = (parentStar.spectralClass || '').charAt(0);
   const hotStarShift = 'OBA'.includes(spectral) ? 1 : 0;
 
@@ -231,7 +316,6 @@ function inferZone(body, parentStar) {
   return 'outer';
 }
 
-/* Auto-assign subtype when body.subtype is null */
 function inferSubtype(body, parentStar, rng) {
   const isMoon = body.type === 'moon';
   if (isMoon) return SUBTYPE_NAMES[weightedPick(MOON_WEIGHTS, rng)];
@@ -240,29 +324,22 @@ function inferSubtype(body, parentStar, rng) {
   return SUBTYPE_NAMES[weightedPick(ZONE_WEIGHTS[zone], rng)];
 }
 
-/* Star temperature estimate from spectral class for lighting/palette context */
+/* K */
 function starTemperatureEstimate(parentStar) {
   if (!parentStar?.spectralClass) return 5500;
   const letter = parentStar.spectralClass.charAt(0).toUpperCase();
   return { O: 35000, B: 20000, A: 8500, F: 6500, G: 5500, K: 4500, M: 3000, L: 1800 }[letter] || 5500;
 }
 
-/**
- * @param {Object} body — body entry from galaxy.json
- * @param {Object|null} parentStar — nearest ancestor star (found via findParentStar)
- * @param {Object} bodies — full bodies map
- * @returns {Object} flat uniform set for bake + detail shaders
- */
 export function parsePlanetType(body, bodyId, parentStar, bodies) {
   const seed = hashString(bodyId || '');
   const rng = createRng(seed);
   const vis = body.visual || {};
 
-  /* Subtype: explicit or auto-inferred */
-  const subtype = body.subtype || inferSubtype(body, parentStar, rng);
-  const mode = MODE_MAP[subtype] ?? 0;
+  const named = body.subtype || inferSubtype(body, parentStar, rng);
+  const subtype = Object.hasOwn(MODE_MAP, named) ? named : 'rocky';
+  const mode = MODE_MAP[subtype];
 
-  /* Size: stats.size (T-shirt from XLSX) takes priority, then visual.size */
   let radius = 1.0;
   const sizeVal = body.stats?.size ?? vis.size;
   if (sizeVal && typeof sizeVal === 'string') {
@@ -271,8 +348,7 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     radius = sizeVal;
   }
 
-  /* Temperature context — 0 = frozen, 1 = molten.
-     Inner orbits are always hot; outer orbits scale with star luminosity. */
+  /* Planet temperature: 0 frozen, 1 molten */
   const starTemp = starTemperatureEstimate(parentStar);
   const orbitalOrder = body.orbital?.order ?? 3;
   const starFactor = (starTemp - 3000) / 7000;
@@ -280,7 +356,6 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
   const baseTemp = Math.max(0, Math.min(1,
     0.85 - distanceCooling + starFactor * 0.2 + rng.next() * 0.1
   ));
-  /* For gas giants with a visual.color, infer temperature from color warmth */
   let inferredTemp = baseTemp;
   if (subtype === 'gas' && vis.color && !vis.temperature) {
     const cr = parseInt(vis.color.slice(1, 3), 16) / 255;
@@ -289,8 +364,6 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
   }
   const temperature = vis.temperature ?? inferredTemp;
 
-  /* Generate palette — if visual.color exists, anchor the palette to it;
-     otherwise auto-generate from seed + temperature + subtype */
   let palette;
   if (vis.color) {
     palette = paletteFromAnchorColor(vis.color, createRng(seed + 42), subtype);
@@ -298,16 +371,13 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     palette = generatePalette(createRng(seed + 42), temperature, subtype);
   }
 
-  /* Subtype-specific defaults */
   const subtypeDefaults = getSubtypeDefaults(subtype, rng, temperature);
 
-  /* Terrain topology + crack family — independent +137 substream so tuning these
-     rolls never cascade-shifts the palette/param rolls above (which use seed / seed+42) */
+  /* A substream, so tuning these rolls never shifts the ones above */
   const varietyRng = createRng(seed + 137);
   const terrainType = vis.terrainType ?? rollTerrainType(subtype, varietyRng);
   const crackPattern = vis.crackPattern ?? rollCrackPattern(subtype, varietyRng);
 
-  /* Merge: subtype defaults → palette → visual overrides (overrides win) */
   const result = {
     mode,
     seed,
@@ -322,6 +392,7 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     specular:            vis.specular ?? subtypeDefaults.specular,
     displacementAmp:     vis.displacementAmp ?? subtypeDefaults.displacementAmp,
     lumpiness:           vis.lumpiness ?? subtypeDefaults.lumpiness ?? 0.0,
+    wobble:              vis.wobble ?? 0,
 
     baseColor1:          vis.baseColor1 ?? palette.color1,
     baseColor2:          vis.baseColor2 ?? palette.color2,
@@ -334,12 +405,10 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     cloudColor:          vis.cloudColor ?? subtypeDefaults.cloudColor,
     storminess:          vis.storminess ?? subtypeDefaults.storminess,
 
-    /* Gas giant params */
     bandCount:           vis.bandCount ?? subtypeDefaults.bandCount,
     warpStrength:        vis.warpStrength ?? subtypeDefaults.warpStrength,
     stormSize:           vis.stormSize ?? subtypeDefaults.stormSize,
 
-    /* Exotic params */
     crackScale:          vis.crackScale ?? subtypeDefaults.crackScale,
     subsurfaceColor:     vis.subsurfaceColor ?? subtypeDefaults.subsurfaceColor,
     emissiveIntensity:   vis.emissiveIntensity ?? subtypeDefaults.emissiveIntensity,
@@ -356,16 +425,21 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     opacity:             vis.opacity ?? -1.0,
   };
 
-  /* Toxicity tints the atmosphere */
   if (result.toxic) {
     result.atmosphereTint = vis.atmosphereTint ?? '#88cc22';
     result.atmosphereIntensity = Math.max(result.atmosphereIntensity, 0.4);
   }
 
-  /* Barren moons get lumpier shapes — farther orbital order = wobblier */
   if (subtype === 'barren' && body.type === 'moon' && vis.lumpiness == null) {
     const order = body.orbital?.order ?? 3;
     result.lumpiness = 0.18 + order * 0.07 + rng.next() * 0.15;
+  }
+
+  const ground = subtype === 'rocky' ? rollTerrain(seed, result, body.surfaceGravity ?? 1) : subtype === 'barren' ? rollCraters(seed, result, body.type === 'moon') : null;
+  if (ground) {
+    for (const key in ground) result[key] = clampTerrain(key, Number.isFinite(vis[key]) ? vis[key] : ground[key]);
+    result.axialTilt = body.axialTilt;
+    result.spinSpeed = vis.spinSpeed;
   }
 
   return result;
@@ -385,7 +459,6 @@ function getSubtypeDefaults(subtype, rng, temperature) {
 
   switch (subtype) {
     case 'rocky': {
-      /* Cloud variety — wet worlds get heavier coverage, dry worlds get wispy */
       const moist = rng.next();
       const cloudRoll = rng.next();
       const cloudHeavy = cloudRoll > 0.7;
@@ -393,7 +466,6 @@ function getSubtypeDefaults(subtype, rng, temperature) {
       const cc = cloudHeavy ? 0.45 + rng.next() * 0.2
                : cloudLight ? 0.05 + rng.next() * 0.15
                : 0.20 + rng.next() * 0.25;
-      /* Cloud color varies: warm worlds get amber tint, cold get blue-grey */
       const cloudHue = temperature > 0.6 ? 0.08 + rng.next() * 0.05
                      : temperature < 0.35 ? 0.58 + rng.next() * 0.05
                      : 0.55 + rng.next() * 0.1;
@@ -428,11 +500,10 @@ function getSubtypeDefaults(subtype, rng, temperature) {
         roughness: 0.8 + rng.next() * 0.15,
       };
 
-    /* Shallow displacement: the vertex noise ignores the basins */
     case 'evaporite':
       return { ...base,
         slopeness: 0.8 + rng.next() * 0.5,
-        displacementAmp: 0.01 + rng.next() * 0.015,
+        displacementAmp: 0.01 + rng.next() * 0.015, // Shallow: the vertex noise ignores the basins
         specular: 0.5 + rng.next() * 0.3,
         atmosphereTint: '#b09070',
         atmosphereIntensity: 0.06 + rng.next() * 0.1,
@@ -440,16 +511,14 @@ function getSubtypeDefaults(subtype, rng, temperature) {
       };
 
     case 'gas': {
-      /* Storm variety — some giants have many small storms, some have one big one */
       const stormRoll = rng.next();
-      const stSize = stormRoll < 0.15 ? 0.0                    /* 15%: no storms */
-                   : stormRoll < 0.40 ? 0.2 + rng.next() * 0.3 /* 25%: small storms */
-                   : stormRoll < 0.75 ? 0.4 + rng.next() * 0.4 /* 35%: medium storms */
-                   : 0.7 + rng.next() * 0.3;                   /* 25%: Great Red Spot scale */
-      /* Cloud color from the palette hue rather than binary */
+      const stSize = stormRoll < 0.15 ? 0.0
+                   : stormRoll < 0.40 ? 0.2 + rng.next() * 0.3
+                   : stormRoll < 0.75 ? 0.4 + rng.next() * 0.4
+                   : 0.7 + rng.next() * 0.3;
       const gasCloudHue = temperature > 0.5
-        ? 0.06 + rng.next() * 0.06   /* warm: cream/amber */
-        : 0.55 + rng.next() * 0.1;   /* cool: blue-grey */
+        ? 0.06 + rng.next() * 0.06
+        : 0.55 + rng.next() * 0.1;
       const gasCloudSat = 0.05 + rng.next() * 0.15;
       const gasCloudLit = 0.82 + rng.next() * 0.12;
       return { ...base,
@@ -500,9 +569,7 @@ function getSubtypeDefaults(subtype, rng, temperature) {
       };
 
     case 'volcanic': {
-      /* Real lava hues: 0.0 = deep red (700C), 0.05 = orange (1000C), 0.1 = yellow (1200C) */
-      /* Hot: deep red (0.0) → orange (0.05) → yellow (0.08)
-         Cryo: teal (0.48) → cyan (0.50) → aquamarine (0.53) */
+      /* Real lava: hue 0 at 700 °C, 0.05 at 1000 °C, 0.1 at 1200 °C */
       const lavaHue = temperature > 0.5
         ? 0.0 + rng.next() * 0.08
         : 0.47 + rng.next() * 0.07;
@@ -534,7 +601,7 @@ function getSubtypeDefaults(subtype, rng, temperature) {
     }
 
     case 'crystalline': {
-      /* 0 = euclidean (round), 1 = manhattan (star), 2 = chebyshev (square), 3 = triangular (hex) */
+      /* 0 Euclidean, 1 Manhattan, 2 Chebyshev, 3 triangular */
       const metric = Math.floor(rng.next() * 4);
       const subHue = rng.next();
       const subColor = hslToHex(subHue, 0.5 + rng.next() * 0.3, 0.55 + rng.next() * 0.2);
@@ -583,5 +650,9 @@ function getSubtypeDefaults(subtype, rng, temperature) {
   }
 }
 
-/* Utility for external callers to find the parent star */
+export function surfaceColor(id, bodies) {
+  const p = parsePlanetType(bodies[id], id, findParentStar(id, bodies), bodies);
+  return p.subtype === 'volcanic' ? p.emissiveColor : p.baseColor2;
+}
+
 export { findParentStar, hashString };

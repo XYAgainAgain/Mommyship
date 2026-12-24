@@ -27,7 +27,7 @@ Mommyship was created by 2 big nerds, **Jaz** & **Sam**, to fill some gaps in th
 
 ***CONTENT ADVISORY:** Mommyship is a horror game for mature audiences. It contains violence, foul language, body horror, some sexual content, drug use, and depictions of mental illness, trauma, stress, panic, and capitalistic abuse which may not be suitable for all audiences. Please enjoy responsibly.*
 
-<p class="homepage-disclaimer">Mommyship is an independent, non-commercial homebrew project and is not affiliated with or endorsed by Tuesday Knight Games. <b>MOTHERSHIP®</b> is a registered trademark of Tuesday Knight Games. All rights reserved. &#x2B50; Original Mommyship content (rules text, custom CSS/JS, site design, spacer sheets) is licensed under <b>CC BY-NC-SA 4.0</b>. That license does <b>not</b> extend to anything derived from or reproduced from Mothership RPG, which remains the property of TKG.</p>
+<p class="homepage-disclaimer">Mommyship is an independent, non-commercial homebrew project and is not affiliated with or endorsed by Tuesday Knight Games. <b>MOTHERSHIP®</b> is a registered trademark of Tuesday Knight Games. All rights reserved. &#x2B50; Original Mommyship writing (rules text, lore, spacer sheets) is licensed under <b>CC BY-NC-SA 4.0</b>. That license does <b>not</b> extend to anything derived from or reproduced from Mothership RPG, which remains the property of TKG. The code and visuals (the galaxy map, the starfield, the site design) are <b>MIT</b>.</p>
 
 
 </div>

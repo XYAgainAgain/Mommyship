@@ -1,7 +1,7 @@
 import { uniform, renderGroup, vec3, floor, fract, exp, dot, sin, smoothstep, screenSize } from 'three/tsl';
 import { uViewM, uTextDist, cycles, hash33, TAU } from '../core/index.js';
 
-/* Mirrors the galaxy map's twinkle field (docs/galaxy/background.js), drawn per pixel so the far quad's clouds cover it */
+/* Mirrors the twinkle field in docs/galaxy/background.js, drawn per pixel so clouds cover it */
 export const STARS = {
   bright: uniform(1).setGroup(renderGroup),
 };
@@ -14,7 +14,7 @@ const PALETTE = [
 const TOTAL = PALETTE.reduce((s, c) => s + c[3], 0);
 const CUTS = PALETTE.map((_, i) => PALETTE.slice(0, i + 1).reduce((s, c) => s + c[3], 0) / TOTAL);
 
-/* `cell` in direction units (rise per m ahead), `odds` the share of cells holding a star, `px` its core radius range */
+/* `cell` in rise per m ahead, `odds` per cell, `px` a core radius range in device px */
 const LAYERS = [
   { cell: 0.008, odds: 0.16, px: [0.5, 1.0], gain: 0.5, seed: 3 },
   { cell: 0.03, odds: 0.3, px: [0.8, 1.8], gain: 1.2, seed: 7 },
@@ -22,7 +22,7 @@ const LAYERS = [
 
 /* `v` is a ray scaled so z is −1 (rayDir) */
 export function starsAt(v) {
-  // Direction units per device pixel on the text plane
+  // `cell` units per device px
   const pxDir = uViewM.div(uTextDist).div(screenSize.y);
   let sum = vec3(0);
   for (const L of LAYERS) {

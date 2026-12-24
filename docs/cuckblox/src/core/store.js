@@ -1,5 +1,4 @@
-// Per-browser CUCKBLOX data: settings, personal bests, and the credits wallet (themes, paints, and tunes owned).
-// Storage can be missing or throw (private windows, blocked site data), so every access is guarded.
+// localStorage can be missing or throw (private windows, blocked site data), so every access is guarded.
 import { practiceMaxStartLevel, MODES } from './engine.js';
 import { ZONES } from '../themes/themes.js';
 
@@ -23,7 +22,6 @@ const bool = (v, d) => (typeof v === 'boolean' ? v : d);
 const int = (v, d, lo = 0, hi = Number.MAX_SAFE_INTEGER) => (Number.isInteger(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 
-/** Every field checked against its expected shape; anything malformed falls back to its default instead of crashing boot. */
 function normalize(raw) {
   const d = obj(raw);
   const s = obj(d.settings);
@@ -44,7 +42,7 @@ function normalize(raw) {
       ghost: bool(s.ghost, D.ghost),
       fps: bool(s.fps, D.fps),
       sfx: bool(s.sfx, D.sfx),
-      // A legacy boolean maps to the default volume (on) or 0 (off)
+      // Older saves hold a boolean
       music: typeof s.music === 'boolean' ? (s.music ? D.music : 0) : int(s.music, D.music, 0, 10),
       tune: typeof s.tune === 'string' ? s.tune : D.tune,
       shuffle: bool(s.shuffle, D.shuffle),
@@ -53,12 +51,12 @@ function normalize(raw) {
       theme: typeof s.theme === 'string' ? s.theme : D.theme,
       customColors: ZONE_KEYS.every((k) => HEX.test(colors[k])) ? Object.fromEntries(ZONE_KEYS.map((k) => [k, colors[k]])) : null,
       touch: {
-        // A legacy drag distance in px maps to the nearest size step
+        // Older saves hold a drag distance in px
         size: int(t.size, Number.isInteger(t.threshold) ? Math.min(MAX_PAD_SIZE, Math.max(1, Math.round(t.threshold / 5))) : D.touch.size, 1, MAX_PAD_SIZE),
         invert: bool(t.invert, D.touch.invert),
         swipeUp: oneOf(t.swipeUp, SWIPES, D.touch.swipeUp),
         haptics: bool(t.haptics, D.touch.haptics),
-        // A legacy single switch covered both, so a saved off keeps the gesture buzz off too
+        // Older saves hold one switch for both
         buzz: bool(t.buzz, bool(t.haptics, D.touch.buzz)),
         guide: bool(t.guide, D.touch.guide),
         holdButton: bool(t.holdButton, D.touch.holdButton),
@@ -73,7 +71,7 @@ function normalize(raw) {
       practiceRotation: oneOf(l.practiceRotation, ['practiceClassic', 'practiceModern'], DEFAULTS.last.practiceRotation),
       levels,
     },
-    // ensureWallet (credits.js) opens a fresh wallet when this is null; a missing tune list reads as empty
+    // null makes ensureWallet (credits.js) open a new one
     wallet: Number.isInteger(w.cr) && Array.isArray(w.themes) && Array.isArray(w.paints)
       ? {
         cr: w.cr,
@@ -93,7 +91,7 @@ function readRaw() {
   }
 }
 
-// What this tab last read from or wrote to storage; another tab's changes are whatever differs from it now
+// What this tab last read or wrote, the baseline for merging another tab's changes
 let synced = null;
 const clone = (d) => JSON.parse(JSON.stringify(d));
 
@@ -105,7 +103,7 @@ export function loadData() {
 
 const isPracticeBoard = (board) => board.startsWith('practice');
 
-/** The better of two records for a board, by the same rule recordRun uses; lines always keep the max. */
+/** Mirrors recordRun's rule. */
 function betterBest(board, a, b) {
   if (!a) return b;
   if (!b) return a;
@@ -116,13 +114,13 @@ function betterBest(board, a, b) {
     : { score: Math.max(a.score, b.score), blocks: Math.max(a.blocks, b.blocks), lines: Math.max(a.lines, b.lines) };
 }
 
-/** Folds another tab's saved progress into `data` in place (credits, purchases, better bests); settings stay this tab's. */
+/** Merges into `data` in place; settings stay this tab's. */
 function mergeStored(data, stored) {
   const ours = data.wallet;
   const theirs = stored.wallet;
   if (theirs && ours) {
     const delta = ours.cr - (synced?.wallet?.cr ?? ours.cr);
-    // A wallet another tab opened first wins over this tab's fresh one; its dividend was already paid there
+    // A wallet another tab opened first wins, so the signing dividend pays once
     ours.cr = Math.max(0, theirs.cr + (synced?.wallet ? delta : 0));
     ours.themes = [...new Set([...theirs.themes, ...ours.themes])];
     ours.paints = [...new Set([...theirs.paints, ...ours.paints])];
@@ -136,19 +134,18 @@ function mergeStored(data, stored) {
   data.maxCombo = Math.max(data.maxCombo, stored.maxCombo);
 }
 
-/** Saves after merging in whatever another open tab saved since this one last synced, so neither erases the other. */
 export function saveData(data) {
   const raw = readRaw();
   if (raw) mergeStored(data, normalize(raw));
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
   } catch {
-    // Unsaved bests are better than a crash
+    // Unsaved beats crashing
   }
   synced = clone(data);
 }
 
-/** Pulls another tab's saved progress into this tab (call on the storage event, and before spending). */
+/** Call on the storage event and before spending. */
 export function syncData(data) {
   const raw = readRaw();
   if (!raw) return;
@@ -156,19 +153,18 @@ export function syncData(data) {
   synced = clone(data);
 }
 
-/** Runs a spend under a lock every tab shares: the merge sums changes, so two unlocked debits could overdraw. */
+/** Every tab shares the lock, since the merge sums changes and two unlocked debits could overdraw. */
 export function withWallet(fn) {
   const locks = globalThis.navigator?.locks;
   return locks ? locks.request('cuckblox-wallet', fn) : Promise.resolve().then(fn);
 }
 
-/** Saves an unfinished run (snapshot between engine ticks) with what it banked and the last block milestone it paid,
- *  so a resumed run's game-over card and bonuses carry on correctly. */
+/** Call between engine ticks. */
 export function saveRun(game, earned = 0, bonusAt = 0) {
   try {
     localStorage.setItem(RUN_KEY, JSON.stringify({ v: RUN_VERSION, savedAt: Date.now(), snapshot: game.serialize(), earned, bonusAt }));
   } catch {
-    // Without storage the run just isn't resumable
+    // Not resumable, then
   }
 }
 
@@ -181,38 +177,34 @@ function readRun() {
   }
 }
 
-/** The saved run's engine snapshot, or null when there is none or it can't be read. */
 export function loadRun() {
   return readRun()?.snapshot ?? null;
 }
 
-/** Credits the saved run had banked (0 when the save doesn't record them). */
 export function loadRunEarned() {
   return int(readRun()?.earned, 0);
 }
 
-/** The last block count the saved run's bonus paid for (0 when the save doesn't record it). */
 export function loadRunBonus() {
   return int(readRun()?.bonusAt, 0);
 }
 
 const sameRun = (run, game) => !!run && run.snapshot.seed === game.seed && run.snapshot.mode === game.mode.id;
 
-/** The last milestone this run's save says was paid, which another tab playing the same save may have moved on. */
+/** The last block count paid, which another tab playing the same save may have raised. */
 export function savedRunBonus(game) {
   const run = readRun();
   return sameRun(run, game) ? int(run.bonusAt, 0) : 0;
 }
 
-/** Marks a mid-run bonus on that run's older save, so resuming it (after a crash, or in a second tab) can't pay the
- *  same milestone twice and its earned total still counts the bonus. */
+/** Resuming the older save, after a crash or in a second tab, must not pay the same bonus twice. */
 export function markRunBonus(game, bonusAt, cr = 0) {
   const run = readRun();
   if (!sameRun(run, game) || int(run.bonusAt, 0) >= bonusAt) return;
   try {
     localStorage.setItem(RUN_KEY, JSON.stringify({ ...run, bonusAt, earned: int(run.earned, 0) + cr }));
   } catch {
-    // Without storage there is no older save to protect
+    // No save to protect
   }
 }
 
@@ -226,7 +218,6 @@ export function clearRun() {
 
 const INITIALS_KEY = 'cuckblox-initials';
 
-/** The last initials this browser entered, so the next top-10 run starts from them (null when none or unreadable). */
 export function loadInitials() {
   try {
     const v = localStorage.getItem(INITIALS_KEY);
@@ -240,11 +231,10 @@ export function saveInitials(initials) {
   try {
     localStorage.setItem(INITIALS_KEY, initials);
   } catch {
-    // The next entry just starts from AAA
+    // Falls back to AAA
   }
 }
 
-/** Leaderboard-style board id: Practice splits into three speed bands. */
 export function boardId(mode, startLevel) {
   if (!mode.startsWith('practice')) return mode;
   const band = startLevel <= 9 ? '0-9' : startLevel <= 15 ? '10-15' : '16-19';
@@ -262,15 +252,14 @@ export function maxStartLevel(data, mode) {
   return practiceMaxStartLevel(lines);
 }
 
-/** Records a finished (or abandoned) run; returns true when it beat the board's stored best. */
 export function recordRun(data, game) {
   const id = boardId(game.mode.id, game.startLevel);
   const old = data.bests[id] ?? { score: 0, blocks: 0, lines: 0 };
-  // Practice ranks by blocks with score as the tiebreaker, like the global boards
+  // Practice ranks as the global boards do
   const improved = game.mode.practice
     ? game.blocks > old.blocks || (game.blocks === old.blocks && game.score > old.score)
     : game.score > old.score;
-  // A Practice record keeps one run's blocks and score together so the tiebreaker stays honest
+  // Practice keeps one run's blocks and score together, since score breaks its ties
   data.bests[id] = game.mode.practice
     ? { ...(improved ? { score: game.score, blocks: game.blocks } : { score: old.score, blocks: old.blocks }), lines: Math.max(old.lines, game.lines) }
     : { score: Math.max(old.score, game.score), blocks: Math.max(old.blocks, game.blocks), lines: Math.max(old.lines, game.lines) };

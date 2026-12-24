@@ -1,6 +1,4 @@
-/* CPU echo of the 3D firmament for the 2D map underlay: colordodge nebula
-   (skybox.tsl.js math + preset) and the same 24 distant spirals as background.js.
-   Prerendered once to offscreen canvases, composited with parallax in map2d. */
+/* Mirrors the nebula in skybox.tsl.js and the distant galaxies in background.js */
 import { createRng } from './rng.js';
 import { FIRMAMENT_GAL_SEED, GAL, GAL_HUE_FAMILIES } from './firmament-config.js';
 import { perlin3d, buildPermutationTable } from './volume-bake.js';
@@ -9,16 +7,14 @@ const NEB_RES = 512;
 const GAL_RES = 2048;
 const ROWS_PER_TICK = 32;
 
-/* Skybox preset params (seed rerolls per load) — keep in sync with skybox.tsl.js */
 const NEB = {
   res1: 1.75, res2: 1.45, resMix: 1.0, warp: 0.3,
-  octaves: 4.25, contrast: 4.2, intensity: 0.63,   /* preset 0.42 × 1.5 — reads through the vignette */
+  octaves: 4.25, contrast: 4.2, intensity: 0.63,   /* 1.5× the skybox's 0.42, to read through the vignette */
   colA: [13, 13, 26], colB: [70, 22, 169], colC: [217, 67, 140], colD: [31, 89, 128]
 };
 
 const GAL_BRIGHT = 0.85;
 
-/* Twinkly boiz — weighted like the 3D STAR_PALETTE, drawn live so they can twinkle */
 const STAR_SEED = 6969;
 const STAR_COUNT = 2400;
 const STAR_COLORS = [
@@ -26,18 +22,16 @@ const STAR_COLORS = [
   ['#fff4e8', 2], ['#ffed97', 1.5], ['#ffc46b', 1], ['#ff9a5c', 0.5]
 ];
 
-/* Canvas filters let the layer blur/grade bake into the raster instead of running as CSS
-   filters in the compositor every frame; older engines keep the CSS path */
+/* Without canvas filters, the layers keep their CSS ones, a compositor pass every frame */
 export const CANVAS_FILTER = (() => {
   const c = document.createElement('canvas').getContext('2d');
   if (!c || !('filter' in c)) return false;
   c.filter = 'blur(1px)';
   return c.filter === 'blur(1px)';
 })();
-/* Sprite blur standing in for the stars layer's CSS blur(0.6px): canvas blur reads slightly
-   crisper than WebRender's, and fractional-position draws add a little bilinear softening */
+/* CSS px; matches blur(0.6px) on .gx-m2-stars, since canvas blur reads crisper than Firefox's CSS one */
 const STAR_BLUR = 0.65;
-/* The background layer's CSS blur(0.5px), baked in at repaint instead */
+/* CSS px; mirrors .gx-m2-bg in galaxy.css */
 const BG_BLUR = 0.5;
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -51,12 +45,11 @@ function hslToRgb(h, s, l) {
   return [f(0), f(8), f(4)];
 }
 
-/* cloudCD: sin(noise(p + seed) · 7) · 0.5 + 0.5 */
 function cloudCD(x, y, z, seed, perm) {
   return Math.sin(perlin3d(x + seed, y + seed, z + seed, perm) * 7) * 0.5 + 0.5;
 }
 
-/* Fixed 8-iteration stack, fractional octaves fade the tail (mirrors cloudNoiseCD) */
+/* Fractional octaves fade the last one in */
 function cloudNoise(x, y, z, frq, seed, octaves, perm) {
   let n = 0, gain = 1;
   for (let i = 0; i < 8; i++) {
@@ -79,7 +72,7 @@ function renderGalaxies() {
   const pxPerWorld = GAL_RES / 2;
 
   for (let gi = 0; gi < GAL.count; gi++) {
-    /* Same draw order as buildGalaxyGeometry so every galaxy keeps its 3D identity */
+    /* Rolls in buildGalaxyGeometry's order, so each galaxy matches its 3D twin */
     const theta = Math.acos(2 * rng.next() - 1);
     const phi = rng.next() * TAU;
     const dist = lerp(GAL.distMin, GAL.distMax, rng.next());
@@ -90,9 +83,9 @@ function renderGalaxies() {
     const arms = rng.next() < 0.45 ? 2 : 1 + Math.floor(rng.next() * GAL.maxArms);
     const turns = lerp(GAL.turnsMin, GAL.turnsMax, rng.next());
     const flatten = 1 - GAL.flatten * rng.next();
-    rng.next(); rng.next();                       // spinRate (two draws) — static here
+    rng.next(); rng.next();                       // spinRate
     const ax = rng.gauss(), ay = rng.gauss();
-    rng.gauss();                                  // az — 2D keeps only an orientation angle
+    rng.gauss();                                  // az
     const orient = Math.atan2(ay, ax);
     const co = Math.cos(orient), so = Math.sin(orient);
     const baseHue = GAL_HUE_FAMILIES[(rng.next() * GAL_HUE_FAMILIES.length) | 0];
@@ -107,7 +100,7 @@ function renderGalaxies() {
       const angle = t * turns * TAU + arm * (TAU / arms) + (rng.next() - 0.5) * 0.4 * (1 - t);
       const radius = (Math.pow(t, 0.85) * 0.95 + rng.next() * 0.05) * sizePx;
       const core = clamp01(1 - t / 0.32);
-      rng.gauss();                                // pz scatter — flat in 2D
+      rng.gauss();                                // pz
       const lx = Math.cos(angle) * radius, ly = Math.sin(angle) * radius * flatten;
       const px = gx + lx * co - ly * so;
       const py = gy + lx * so + ly * co;
@@ -142,7 +135,6 @@ function buildStars() {
       phase: rng.next() * Math.PI * 2,
       rate: 0.8 + rng.next() * 1.4,
       color,
-      /* Every 3rd star twinkles live; the rest bake static into the bg layer */
       live: i % 3 === 0
     });
   }
@@ -150,7 +142,6 @@ function buildStars() {
 }
 
 export function createFirmament(onReady) {
-  /* Fresh sky every visit — the nebula rerolls, galaxies and stars stay put */
   const nebSeed = 10000 + Math.floor(Math.random() * 900000);
   const nebCanvas = document.createElement('canvas');
   nebCanvas.width = nebCanvas.height = NEB_RES;
@@ -168,7 +159,7 @@ export function createFirmament(onReady) {
       const py = (row / NEB_RES) * 2.2 - 1.1;
       for (let i = 0; i < NEB_RES; i++) {
         const px = (i / NEB_RES) * 2.2 - 1.1;
-        const pz = 0.35;   /* fixed slice through the 3D noise field */
+        const pz = 0.35;
         const c1 = cloudNoise(px, py, pz, NEB.res1, nebSeed, NEB.octaves, perm);
         const w = c1 * NEB.warp;
         const c2 = cloudNoise(px + w, py + w, pz + w, NEB.res2, nebSeed + 310.4, NEB.octaves, perm);
@@ -201,8 +192,6 @@ export function createFirmament(onReady) {
   const stars = buildStars();
   const liveStars = stars.filter(s => s.live);
 
-  /* With canvas filters the twinklers draw from one atlas of pre-blurred sprites, so the stars
-     layer (redrawn every frame) needs no CSS blur pass in the compositor */
   const SPR_PAD = 3;
   let atlas = null, atlasDpr = 0, cell = 0;
   function buildAtlas(dpr) {
@@ -223,24 +212,21 @@ export function createFirmament(onReady) {
     atlasDpr = dpr;
   }
 
-  /* Unblurred paint target for paintBase, sized only while a repaint runs */
+  /* Sized only while a repaint runs */
   let flat = null;
 
-  /* Paints nebula + galaxies + static stars into the bg DOM layer at `side` CSS px.
-     map2d.js CSS-transforms that layer for parallax; this only reruns on zoom-tier drift. */
+  /* side is in CSS px */
   function paintBase(canvas, side, dpr) {
     if (!ready) return false;
     const s = Math.ceil(side);
     const px = Math.round(s * dpr);
     const bctx = canvas.getContext('2d', { alpha: false });
-    /* Reassigning the size reallocates the backing store even when it's unchanged */
     if (canvas.width !== px || canvas.height !== px) canvas.width = canvas.height = px;
     if (canvas.style.width !== s + 'px') canvas.style.width = canvas.style.height = s + 'px';
     bctx.setTransform(1, 0, 0, 1, 0, 0);
     bctx.fillStyle = '#000';
     bctx.fillRect(0, 0, px, px);
-    /* With canvas filters the layer paints flat, then lands in one blurred draw: a filter on each
-       star draw would cost a blur pass apiece */
+    /* Paints flat, then lands in one blurred draw: a filter per star costs a blur pass each */
     let c = bctx;
     if (CANVAS_FILTER) {
       if (!flat) flat = document.createElement('canvas');
@@ -266,7 +252,7 @@ export function createFirmament(onReady) {
     c.globalCompositeOperation = 'source-over';
     c.globalAlpha = 1;
     if (c !== bctx) {
-      /* Canvas filter lengths are backing-store px, so ×dpr matches the old CSS-px blur */
+      /* Canvas filter lengths are backing-store px */
       bctx.filter = 'blur(' + BG_BLUR * dpr + 'px)';
       bctx.drawImage(flat, 0, 0);
       bctx.filter = 'none';
@@ -275,8 +261,7 @@ export function createFirmament(onReady) {
     return true;
   }
 
-  /* Live twinklers ride rotationTime, so Pause freezes the sky too.
-     dx/dz/side map firmament space → screen, matching the bg layer's CSS transform. */
+  /* time is rotationTime, so Pause freezes the twinkle too */
   function drawStars(ctx, dx, dz, side, viewW, viewH, time, dpr) {
     if (!ready) return;
     const scale = side / GAL_RES;

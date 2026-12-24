@@ -9,12 +9,12 @@ var IR_PATHS = [
   'assets/audio/ir/EchoBounce.ogg'
 ];
 
-/* Matches Muse Mode zoom range (0.5–40) */
+/* Mirrors the Muse Mode zoom range in camera.js */
 var IR_NEAR = 0.5;
 var IR_FAR = 40;
 var MAX_WET = 0.85;
 
-/* Preload element — browser caches the file so loop track loads instantly */
+/* Only warms the browser cache for the loop track */
 var preloadEl = new Audio();
 preloadEl.preload = 'auto';
 
@@ -77,7 +77,6 @@ export function createMuseAudio() {
   function stop() {
     if (!playing || !ctx) return;
     playing = false;
-    /* Quick fade out so it doesn't pop */
     masterGain.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
     setTimeout(function() {
       if (!playing && loopTrack) loopTrack.pause();
@@ -97,12 +96,10 @@ export function createMuseAudio() {
     var now = ctx.currentTime;
     var smooth = 0.08;
 
-    /* Far = echoey (several light years out), close = crisp (at the singularity) */
     var t = Math.max(0, Math.min(1, (dist - IR_NEAR) / (IR_FAR - IR_NEAR)));
     var wet = t * MAX_WET;
 
-    /* Additive send: dry stays constant, reverb layers on top — avoids
-       volume drops when IRs are still loading or wet is high */
+    /* The dry level stays constant, so volume holds while the IRs load */
     var pos = t * 3;
     var lo = Math.min(Math.floor(pos), 3);
     var hi = Math.min(lo + 1, 3);
@@ -119,7 +116,7 @@ export function createMuseAudio() {
   return { start, stop, setVolume, updateDistance };
 }
 
-/* A/B crossfade loop — same pattern as audio.js */
+/* Same A/B crossfade as audio.js */
 function createLoopTrack(ctx, src, outputNode) {
   var elA = new Audio();
   var elB = new Audio();
@@ -194,7 +191,7 @@ function createLoopTrack(ctx, src, outputNode) {
       if (xfadeTimer) { clearTimeout(xfadeTimer); xfadeTimer = null; }
       crossfading = false;
     },
-    /* Tap POST-crossfade — off srcA/srcB the wet path doubles for XFADE at every loop point */
+    /* Taps after the crossfade: off srcA/srcB the wet path doubles at every loop point */
     connectSource: function(node) {
       gainA.connect(node);
       gainB.connect(node);

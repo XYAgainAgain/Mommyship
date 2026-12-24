@@ -2,72 +2,71 @@ import * as THREE from 'three/webgpu';
 import { uniform, renderGroup, screenUV, smoothstep, vec3, exp, dot, mix, clamp, color } from 'three/tsl';
 import { uViewM, uAspect, uTextDist, uCamDepth, depthAtScreen, swatch, mulberry32, PX_PER_M, LIGHTNING_HUES } from '../core/index.js';
 
-/* m on the text plane, where the reader sees the sea cut side-on */
+/* m on the text plane */
 export const textX = () => screenUV.x.sub(0.5).mul(uViewM).mul(uAspect);
 export const textY = () => depthAtScreen().negate();
 
-/* 1 above the wave line, 0 below, blended over a CSS pixel */
+/* 1 above the wave line, 0 below */
 export const aboveLine = (cutY) => smoothstep(-0.5 / PX_PER_M, 0.5 / PX_PER_M, textY().sub(cutY));
 
-/* Through this fragment from the camera, scaled so z is −1 */
+/* Scaled so z is −1 */
 export const rayDir = () => vec3(textX().div(uTextDist), textY().add(uCamDepth).div(uTextDist), -1);
 
-/* `lights` slots: the first `channels` follow bolts and crawlers, the rest in-cloud flashes. Each slot is
-   a = (x, y, z world m, flash), b = (radius m, sea foot x m, sea flash, 0), and c its color. */
+/* Each light: a = (x, y, z world m, flash), b = (radius m, sea foot x m, sea flash, 0), c = color */
 export function createSkyUniforms(lights = 1) {
   const u = {
     zenith: uniform(swatch(0x090a10)),
-    horizon: uniform(swatch(0x3e2a1e)), // copper: the K-star's light through the storm
+    horizon: uniform(swatch(0x3e2a1e)),
     cloudLit: uniform(swatch(0x55505c)),
     cloudDark: uniform(swatch(0x07080c)),
     flashTint: uniform(swatch(0xd4e6ff)),
     seaTop: uniform(swatch(0x050d12)),
-    seaGlow: uniform(swatch(0x1d6458)), // light through thin crests
-    foam: uniform(swatch(0x998e7d)), // warm grey albedo: it takes the color of whatever light reaches it
+    seaGlow: uniform(swatch(0x1d6458)),
+    foam: uniform(swatch(0x998e7d)),
     flash: uniform(0), // all strike light, soft-capped
-    channel: uniform(0), // brightest bolt channel 0–1
-    strike: uniform(new THREE.Vector3(0, 600, -2000)), // brightest light, world m
-    seaHit: uniform(new THREE.Vector4(0, 0, -2000, 0)), // brightest sea strike: xyz world m, w its light
+    channel: uniform(0), // 0–1, the brightest
+    strike: uniform(new THREE.Vector3(0, 600, -2000)), // world m, the brightest
+    seaHit: uniform(new THREE.Vector4(0, 0, -2000, 0)), // the brightest: xyz world m, w light
     lights: Array.from({ length: lights }, () => ({ a: uniform(new THREE.Vector4()), b: uniform(new THREE.Vector4(1, 0, 0, 0)), c: uniform(swatch(0xd4fcff)) })),
     storm: uniform(0.9),
     cover: uniform(0.9),
     rain: uniform(0.9),
     wind: uniform(56), // m/s along +x
     spindrift: uniform(1),
-    stormLight: uniform(0.2), // daylight left under the storm, 0–1; index.js sets it
-    ambient: uniform(0.5), // light on foam and spray, flashes included
+    stormLight: uniform(0.2), // 0–1 daylight left under the storm
+    ambient: uniform(0.5),
     aurora: uniform(0),
     godRays: uniform(1),
     caustics: uniform(1),
-    window: uniform(0.5), // Snell's window tilt 0–1, following the slope over the camera
+    window: uniform(0.5), // 0–1 tilt of Snell's window
     silver: uniform(1),
-    ceiling: uniform(1), // underside opacity, fading out with depth
-    skyOn: uniform(1), // 0 once no row of the view can be above the wave line
-    lineOn: uniform(1), // 0 once the line buffer stops rendering
-    hazeStrength: uniform(1.3), // 0 clear to 2 thick
-    hazeStart: uniform(250), // m from the camera before the haze begins
-    driftA: uniform(new THREE.Vector4()), // tiles drifted: towers (x) mod 1, aurora folds (y) mod 64, rays (z) mod 256
-    driftB: uniform(new THREE.Vector4()), // tiles drifted by sea foam (z) and face foam (w), mod 1
-    driftC: uniform(new THREE.Vector4()), // m drifted by foam streaks (x), fresh churn (y), and lace (z); w turns breaking patches
-    seaFoam: uniform(0.6), // 0–1 sea state, Beaufort 10 to 12: how many crests break and how long their foam lasts
-    foamLife: uniform(10), // s for old foam to fade to 1/e
-    foamFresh: uniform(1), // gains on the foam's ages: fresh breaks, wind streaks, lace, and the Beaufort 12 sheet
+    ceiling: uniform(1), // underside opacity
+    skyOn: uniform(1), // 0 when no row can be above the wave line
+    lineOn: uniform(1), // 0 when the line buffer stops rendering
+    hazeStrength: uniform(1.3), // 0–2
+    hazeStart: uniform(250), // m
+    driftA: uniform(new THREE.Vector4()), // tiles: towers (x) mod 1, aurora folds (y) mod 64, rays (z) mod 256
+    driftB: uniform(new THREE.Vector4()), // tiles, mod 1: sea foam (z) and face foam (w)
+    driftC: uniform(new THREE.Vector4()), // m: foam streaks (x), churn (y), and lace (z); w turns breaking patches
+    seaFoam: uniform(0.6), // 0–1, Beaufort 10–12
+    foamLife: uniform(10), // s to 1/e
+    foamFresh: uniform(1),
     foamStreak: uniform(1),
     foamLace: uniform(1),
     foamSheet: uniform(1),
-    streakSpace: uniform(1), // multiple of the wind streaks' spacing across the wind
-    streakWidth: uniform(1.8), // m, a streak's typical half-width before a Beaufort 12 sea doubles it
-    streakLength: uniform(70), // m, a streak patch's typical length along the wind
+    streakSpace: uniform(1),
+    streakWidth: uniform(1.8), // m, half-width
+    streakLength: uniform(70), // m
     auroraLow: uniform(swatch(0xff5a2a)),
     auroraMid: uniform(swatch(0xd8243c)),
     auroraHigh: uniform(swatch(0x8a3cd8)),
     auroraNa: uniform(swatch(0xffa424)), // Na D, 589 nm
-    auroraPink: uniform(swatch(0xff3d8a)), // N2 first positive band, the lower fringe
+    auroraPink: uniform(swatch(0xff3d8a)), // N2 first positive band
     auroraTeal: uniform(swatch(0x1fc8d0)), // H-β, 486 nm
-    auroraCycle: uniform(0), // a separate 0–1 aurora clock, wrapping every PERIOD; it runs slow behind the Dive! overlay
+    auroraCycle: uniform(0), // 0–1 per PERIOD, on a separate clock that runs slow behind the Dive! overlay
     auroraGain: uniform(1),
     starGain: uniform(1),
-    preludeCover: uniform(0), // the prelude quad's black over the scene, 0–1; the engine sets it before each frame
+    preludeCover: uniform(0), // 0–1, set by the engine
   };
   for (const v of Object.values(u)) {
     if (Array.isArray(v)) for (const slot of v) for (const x of Object.values(slot)) x.setGroup(renderGroup);
@@ -76,7 +75,7 @@ export function createSkyUniforms(lights = 1) {
   return u;
 }
 
-/* Tiling RGBA8 from the seed: r billows, g detail, b ridged streaks, a rounded lobes (inverted Worley) */
+/* Tiling RGBA8: r billows, g detail, b ridged streaks, a lobes (inverted Worley) */
 export function bakeCloudNoise(seed, size) {
   const rng = mulberry32(seed);
   const lattice = (n) => Float32Array.from({ length: n * n }, () => rng());
@@ -135,30 +134,29 @@ export function bakeCloudNoise(seed, size) {
   return tex;
 }
 
-/* The storm's haze of spray, rain, and mist. The far sea, the far cloud, and the horizon fade into this one
-   color, so no line shows where they meet; it carries the storm's light and the strikes'. */
+/* The far sea, clouds, and horizon all fade to this, so no line shows where they meet */
 export const hazeColor = (u) => mix(u.horizon.mul(0.45).add(u.cloudLit.mul(0.25)), u.foam.mul(u.ambient).mul(0.3), u.storm.mul(u.spindrift).mul(0.3))
   .add(u.flashTint.mul(u.flash.mul(0.08)));
 
-/* 0–1 share of haze over `dist` m, thicker in heavy rain and a white sea's spray */
+/* 0–1 over `dist` m */
 export const hazeAt = (u, dist) => exp(dist.sub(u.hazeStart).max(0).mul(u.hazeStrength).mul(u.rain.mul(0.5).add(0.5)).mul(u.seaFoam.mul(0.5).add(0.75)).div(-1400)).oneMinus();
 
-/* 0–1 crest foam from dx/dx0: the window opens wider as the storm rises; spray launches on the same gate */
+/* 0–1 crest foam from dx/dx0; spray launches on the same gate */
 export const foamOf = (u, jac) => {
   const hi = u.storm.mul(0.4).add(0.52);
   return smoothstep(hi.sub(0.3), hi, jac).oneMinus();
 };
 
-/* Soft ceiling: grows like x for small sums and never passes `cap`, so stacked flashes never wash to white */
+/* Near x for small sums, never past `cap` */
 export const softCap = (x, cap) => exp(x.div(-cap)).oneMinus().mul(cap);
 
-/* Mirrors the kit's lightningColor for a node `r` (0–1) */
+/* Mirrors the kit's lightningColor */
 export const paletteNode = (r) => {
   const x = clamp(r, 0, 1).mul(LIGHTNING_HUES.length - 1);
   return LIGHTNING_HUES.slice(1).reduce((c, next, i) => mix(c, color(next), clamp(x.sub(i), 0, 1)), color(LIGHTNING_HUES[0]));
 };
 
-/* Colored light at `p` (world m) from every slot's flash, before the soft ceiling */
+/* `p` in world m; uncapped */
 export const slotLight = (u, p, from = 0, to = u.lights.length) => {
   let sum = vec3(0);
   for (let i = from; i < to; i++) {
@@ -169,8 +167,7 @@ export const slotLight = (u, p, from = 0, to = u.lights.length) => {
   return sum;
 };
 
-/* Builds a QuadMesh's pipeline for `target` without drawing. r184's compileAsync takes depth and stencil from the
-   renderer, not the target, so a depthless target would get a pipeline its render never matches. */
+/* r188's compileAsync takes depth and stencil from the renderer, not the target, so they are swapped in here */
 export function compileQuad(renderer, quad, target) {
   const previous = renderer.getRenderTarget(), { depth, stencil } = renderer;
   renderer.depth = target.depthBuffer;

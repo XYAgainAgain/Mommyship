@@ -30,7 +30,7 @@ import { mulberry32 } from '../core/index.js';
 const N = 256;
 const LOG_N = 8;
 const G = 9.81;
-// s of sea clock before the field repeats; every ω is a whole multiple of 2π over it, so the wrap is exact
+// s of sea clock; every ω is a whole multiple of 2π over it, so the wrap is exact
 const REPEAT_S = 1000;
 const W0 = (2 * Math.PI) / REPEAT_S;
 
@@ -57,8 +57,7 @@ function spread(theta, omega, wp, { angle, blend, swell }) {
   return (1 - blend) * (2 / Math.PI) * Math.cos(theta) ** 2 + blend * lobe;
 }
 
-/* h0(k) and conj h0(−k) per texel (rgba32float) for one cascade of length L m, band kLo–kHi rad/m, at unit
-   scale. Deep water: ω = √(gk). Returns the data and the height σ (m) the band holds. */
+/* `data` is h0(k) and conj h0(−k) per texel, `sigma` the band's height σ (m); L in m, kLo and kHi in rad/m */
 export function chopSpectrum({ L, kLo, kHi, U = 72.5, F = 1e5, seed = 1, seas }) {
   const rng = mulberry32(seed * 7919 + 13);
   const gauss = new Float32Array(N * N * 2);
@@ -97,7 +96,7 @@ export function chopSpectrum({ L, kLo, kHi, U = 72.5, F = 1e5, seed = 1, seas })
       variance += h0[o] * h0[o] + h0[o + 1] * h0[o + 1];
     }
   }
-  // The real field pairs each texel with its partner, so its variance is twice the summed |h0|²
+  // The real field pairs k with −k, so its variance is twice the summed |h0|²
   return { data, sigma: Math.sqrt(2 * variance) };
 }
 
@@ -123,8 +122,7 @@ const store = (type, mips) => {
 
 const cmul = (a, b) => vec2(a.x.mul(b.x).sub(a.y.mul(b.y)), a.x.mul(b.y).add(a.y.mul(b.x)));
 
-/* Inverse FFT of one 256-wide line held as vec4 = two complex numbers, one per thread. The
-   self-sorting butterfly needs no bit reversal; the stage loop unrolls in JS. */
+/* Inverse, over a line of vec4s holding two complex numbers each; self-sorting, so no bit reversal */
 function lineFFT(value, index) {
   const buf = [workgroupArray('vec4', N), workgroupArray('vec4', N)];
   buf[0].element(index).assign(value);
@@ -145,8 +143,7 @@ function lineFFT(value, index) {
   return buf[flag].element(index);
 }
 
-/* One FFT chop cascade on WebGPU compute: L m of periodic sea, sampled at rest coordinates. `update(seaDt)`
-   advances its sea clock; `run(renderer)` evolves, transforms, and assembles the maps once a frame. */
+/* L m of periodic sea, sampled at rest coordinates; WebGPU only */
 export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.PI) / 3.75, seed = 1, seas = null, mipEvery = 1 } = {}) {
   const spectrumOf = (sd) => chopSpectrum({
     L, kLo, kHi, seed: sd,
@@ -154,8 +151,7 @@ export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.
   });
   let spec = spectrumOf(seed);
   let h0 = tex32(spec.data);
-  // The row passes' h0 reads, so a reseed swaps in a fresh texture: a DataTexture written after its first compute
-  // use is not uploaded again
+  // A reseed swaps in a fresh texture, since a DataTexture written after its first compute use is not uploaded again
   const h0Nodes = [];
   const S = [store(THREE.FloatType, false), store(THREE.FloatType, false)];
   const T = [store(THREE.FloatType, false), store(THREE.FloatType, false)];
@@ -163,18 +159,18 @@ export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.
   const deriv = store(THREE.HalfFloatType, true);
   const foam = [store(THREE.HalfFloatType, true), store(THREE.HalfFloatType, true)];
   const u = {
-    time: uniform(0), // s of sea clock, wrapped at REPEAT_S
-    amp: uniform(1), // m of σ the band holds
-    lambda: uniform(0.7), // choppiness, a fold budget
-    dt: uniform(0), // s of sea clock this frame
-    bias: uniform(0.95), // foam grows where the cascade's Jacobian is below this
-    grow: uniform(6), // foam per s per unit below the bias
-    decay: uniform(0.5), // 1/s of sea clock
-    norm: uniform(1 / Math.max(spec.sigma, 1e-9)), // turns the unit-scale field into σ 1
+    time: uniform(0), // s of sea clock
+    amp: uniform(1), // m of σ
+    lambda: uniform(0.7),
+    dt: uniform(0), // s of sea clock
+    bias: uniform(0.95), // foam grows where the Jacobian is below this
+    grow: uniform(6), // 1/s per unit below the bias
+    decay: uniform(0.5), // 1/s
+    norm: uniform(1 / Math.max(spec.sigma, 1e-9)),
   };
   for (const v of Object.values(u)) v.setGroup(renderGroup);
 
-  // Rows: evolve h0 to the sea clock, pack the eight real fields as four complex lanes, and transform along x
+  // Eight real fields packed as four complex lanes
   const rowPass = (layer) => Fn(() => {
     const x = int(localId.x), y = int(workgroupId.y);
     const h = textureLoad(h0, ivec2(x, y));
@@ -203,7 +199,7 @@ export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.
     textureStore(S[layer], ivec2(x, y), lineFFT(textureLoad(T[layer], ivec2(x, y)), y));
   })().compute([1, N, 1], [N]);
 
-  // Sign fix for the centered spectrum, then the maps and the foam memory, which ping-pongs
+  // `sign` undoes the centered spectrum's checkerboard
   const assemble = (from, to) => Fn(() => {
     const x = int(localId.x).add(int(workgroupId.x).mul(8)), y = int(localId.y).add(int(workgroupId.y).mul(8));
     const p = ivec2(x, y);
@@ -215,7 +211,7 @@ export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.
     textureStore(disp, p, vec4(lx, a.z, lz, dzx));
     textureStore(deriv, p, vec4(b.x, b.y, dxx, dzz));
     const old = textureLoad(foam[from], p).x;
-    // The exact step toward the steady state, so a long frame or a time jump settles without overshoot
+    // The exact step toward the steady state, so a time jump never overshoots
     const decay = max(u.decay, 1e-4);
     const e = exp(decay.mul(u.dt).negate());
     const next = old.mul(e).add(u.grow.div(decay).mul(e.oneMinus()).mul(max(u.bias.sub(J), 0)));
@@ -224,7 +220,7 @@ export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.
 
   const passes = [rowPass(0), rowPass(1), colPass(0), colPass(1)];
   const swap = [assemble(0, 1), assemble(1, 0)];
-  // Every sampling node of the foam, so the frame's swap reaches each material
+  // So the frame's swap reaches each material
   const foamNodes = [];
   const mipped = [disp, deriv, ...foam];
   let flip = 0, clock = 0, frame = 0;
@@ -234,19 +230,18 @@ export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.
     uniforms: u,
     get sigmaUnit() { return spec.sigma; },
     textures: { get h0() { return h0; }, S, disp, deriv, foam },
-    /* Foam sampled at `uv` and mip `lod`, (foam, J, 0, 1); its texture swaps each frame */
+    /* (foam, J, 0, 1) */
     foamAt(uv, lod) {
       const n = texture(foam[1 - flip], uv).level(lod);
       foamNodes.push(n);
       return n;
     },
-    /* `seaDt` may be negative after a jump back in time; the foam then holds */
+    /* A negative `seaDt` holds the foam */
     update(seaDt) {
       clock = (((clock + seaDt) % REPEAT_S) + REPEAT_S) % REPEAT_S;
       u.time.value = clock;
       u.dt.value = Math.max(seaDt, 0);
     },
-    /* Sets the sea clock (s), so a new cascade starts in step with the sea */
     setClock(t) {
       clock = ((t % REPEAT_S) + REPEAT_S) % REPEAT_S;
       u.time.value = clock;
@@ -260,18 +255,14 @@ export function createChop({ L = 240, kLo = (2 * Math.PI) / 30, kHi = (2 * Math.
       old.dispose();
     },
     run(renderer) {
-      // `mipEvery` above 1 trades the mesh's far motion rate for cost; keep it odd so both foam buffers take turns
+      // Keep `mipEvery` odd, so both foam buffers take turns
       const mips = frame++ % mipEvery === 0;
       for (const t of mipped) t.mipmapsAutoUpdate = mips;
       renderer.compute([...passes, swap[flip]]);
       for (const n of foamNodes) n.value = foam[1 - flip];
       flip = 1 - flip;
     },
-    /* r184 has no compileComputeAsync: a zero-workgroup dispatch builds each pipeline and runs no invocation */
-    compile(renderer) {
-      renderer.compute([...passes, ...swap], [0, 0, 0]);
-      return renderer.backend.device.queue.onSubmittedWorkDone();
-    },
+    compile: (renderer) => renderer.compileComputeAsync([...passes, ...swap]),
     dispose() {
       for (const t of [h0, ...S, ...T, disp, deriv, ...foam]) t.dispose();
       for (const c of [...passes, ...swap]) c.dispose?.();

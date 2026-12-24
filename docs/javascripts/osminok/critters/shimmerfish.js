@@ -8,8 +8,7 @@ import { densityOf } from './common.js';
 import { fishGeometry } from './shimmerfish-mesh.js';
 import { createFlock, pointerPush, HIST, HIST_STEP } from './shimmerfish-flock.js';
 
-/* unit is body length (m). shape stretches a flattened ball along the heading, up, and across; loose (0–1) weakens
-   the pull together; a pair stays split in two; the curious school comes to look at the pointer. */
+/* unit: body length, m. shape: stretch along the heading, up, and across. loose: 0–1, weakens the pull together. */
 const SCHOOLS = [
   { dist: 54, count: 330, unit: 0.62, shape: [1.25, 1.2, 1.2], loose: 0.6 },
   { dist: 38, count: 190, unit: 0.55, shape: [3, 0.45, 0.55], loose: 0.15 },
@@ -17,29 +16,26 @@ const SCHOOLS = [
   { dist: 44, count: 110, unit: 0.55, shape: [1.1, 0.9, 1], loose: 0.2, pair: true },
   { dist: 15, count: 70, unit: 0.42, shape: [1.3, 0.9, 1], loose: 0.3, curious: true },
 ];
-const MILL = 1.8; // body lengths/s around the school's middle
-const EPS = 0.15; // s; finite-difference step for heading and turning on the flow path
+const MILL = 1.8; // body lengths/s
+const EPS = 0.15; // s; finite-difference step on the flow path
 const FILL = 2.5; // s for an empty school to fill
 const SUB = 1 / 60; // s; longest step of the school spring
-const FOLLOW_LAG = 0.35; // s the curious school runs behind the pointer
-const STARTLE_PX = 1400; // CSS px/s: a pointer moving faster than this scatters the fish
+const FOLLOW_LAG = 0.35; // s
+const STARTLE_PX = 1400; // CSS px/s
 const BORED = [4, 7]; // s of a still pointer over which interest fades
-const RING = 256; // raw pointer samples kept for the history
+const RING = 256;
 const NO_POINTER = { active: false };
 
 const radiusOf = (s) => s.unit * 1.6 * Math.cbrt(s.count);
 
-/* The flow path draws fish from this plan; the flock path starts from it. Fish sort by their rank within
-   their school, so any leading slice holds the same share of every school and a tier cut is one count. */
+/* Sorted by rank within the school, so any leading slice holds the same share of every school */
 function plan(seed) {
   const fish = [];
   SCHOOLS.forEach((S, si) => {
     const rng = mulberry32((seed + si * 7919) >>> 0);
     const R = radiusOf(S), dir = rng() < 0.5 ? -1 : 1;
     for (let k = 0; k < S.count; k++) {
-      // Stragglers are wider, slower, and further behind than the rest
       const loose = rng() < 0.12 ? 0.5 + 0.5 * rng() : 0;
-      // Bold fish go and look at the pointer
       const trait = [(rng() < 0.45 ? -1 : 1) * (1 + loose), rng() < 0.1 ? 0.6 + 0.4 * rng() : 0, (rng() * 2 - 1) * 0.9, 0.6 + rng()];
       const r = R * Math.sqrt(0.06 + 0.94 * rng()) * (1 + 0.7 * loose);
       const turns = dir * Math.max(1, Math.round(((MILL * S.unit) / (TAU * r)) * PERIOD));
@@ -75,10 +71,10 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
     vel: uniformArray(vec4s(), 'vec4'), // swim velocity m/s, body length m
     acc: uniformArray(vec4s(), 'vec4'), // acceleration m/s², part-radius scale
     misc: uniformArray(vec4s(), 'vec4'), // fish count, flow cycle 0–1, radius m, looseness 0–1
-    split: uniformArray(vec4s(), 'vec4'), // offset m of each half's middle (× the fish's side), unused
+    split: uniformArray(vec4s(), 'vec4'), // m from the middle to each half (× the fish's side)
     shape: uniformArray(vec4s(), 'vec4'), // stretch along the heading, up, across; heading yaw rad in world x–z
-    mood: uniform(new THREE.Vector4(0, 1, 1, 0)), // interest 0–1, scatter gain, scatter reach ×, unused
-    hist: uniformArray(Array.from({ length: HIST }, () => new THREE.Vector4()), 'vec4'), // pointer ndc xy, on 0–1, unused
+    mood: uniform(new THREE.Vector4(0, 1, 1, 0)), // interest 0–1, scatter gain, scatter reach ×
+    hist: uniformArray(Array.from({ length: HIST }, () => new THREE.Vector4()), 'vec4'), // pointer ndc xy, on 0–1
     cam: uniform(new THREE.Vector3()), view: uniform(new THREE.Vector2(1, 1)),
     dt: uniform(0), frame: uniform(0), reset: uniform(0), flee: uniform(0), fade: uniform(0),
     part: uniforms.part, bank: uniforms.bank, sep: uniforms.sep,
@@ -97,8 +93,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
   const aFish = attribute('aFish', 'vec4');
 
 
-  /* Each fish mills around its school's middle, trails as the school speeds up, and swerves around the pointer.
-     Heading and turning are finite differences along that path, since nothing is stored between frames. */
+  /* Nothing is stored between frames, so heading and turning are finite differences along the path */
   const flowState = () => {
     const F = attribute('aFlow', 'vec4'), F2 = attribute('aFlow2', 'vec4'), T = attribute('aTrait', 'vec4');
     const si = aFish.w.toInt();
@@ -109,7 +104,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
     const th = fract(M.y.mul(F.y).add(F.w)).mul(TAU);
     const dth = F.y.mul((TAU * EPS) / PERIOD);
     const at = (t) => {
-      // The mill runs in the school's frame (x along its heading), stretched to its shape
       const f = vec3(F.x.mul(cos(t)), F.z.add(F2.w.mul(sin(t.mul(2)))), F.x.mul(sin(t)).mul(F2.y)).mul(H.xyz);
       const off = vec3(f.x.mul(h.x).sub(f.z.mul(h.y)), f.y, f.x.mul(h.y).add(f.z.mul(h.x)));
       const lifted = off.mul(flee.add(1)).add(vec3(0, M.z.mul(flee).mul(0.75), 0));
@@ -117,7 +111,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
       const back = clamp(f.x.div(H.x.mul(M.z)).mul(-0.5).add(0.5), 0, 1);
       const P = C.xyz.add(half).add(lifted).sub(trail.mul(F2.x)).sub(A.xyz.mul(back.mul(0.25).add(0.08)));
       const push = pointerPush(U, P, A.w, T);
-      // Bold fish stop short of the pointer and drift around it
       const close = push.nose.mul(push.mPerPx.mul(45).div(push.toward.length().max(1e-3)).oneMinus().max(0)).mul(sin(t.mul(2)).mul(0.2).add(0.8));
       return P.add(vec3(push.dir.mul(push.reach.mul(push.shove).mul(push.mPerPx).mul(0.9)), 0)).add(push.toward.mul(close));
     };
@@ -151,7 +144,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
     const live = clamp(C.w.sub(aFish.z).mul(M.x).add(0.5), 0, 1).mul(U.fade.oneMinus());
 
     const f = st.Vw.div(length(st.Vw).max(1e-4));
-    // The small +z term keeps the side defined for a fish that points straight up or down
+    // The +z term keeps the side defined for a fish pointing straight up or down
     const sRaw = cross(f, vec3(0, 1, 0)).add(cross(f, vec3(0, 0, 1)).mul(0.05));
     const s0 = sRaw.div(length(sRaw).max(1e-4));
     const upN = cross(s0, f);
@@ -170,7 +163,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
     const amb = ambientAt(depth);
     const toCam = U.cam.sub(st.P);
     const view = toCam.div(length(toCam).max(1e-4));
-    // Level fish mirror the water beside them and vanish; a roll tips the flank up into the light from above
     const mirror = smoothstep(0.35, 0.75, abs(normalLocal.y)).oneMinus();
     const reflectY = view.y.negate().add(n.y.mul(dot(n, view).mul(2)));
     const glint = mirror.mul(pow(clamp(reflectY, 0, 1), 1.3).add(abs(st.roll).mul(0.25))).mul(uniforms.flash);
@@ -178,7 +170,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
     const lambert = clamp(n.y.mul(0.5).add(0.5), 0, 1).mul(0.75).add(0.25);
     const flank = amb.mul(silver).mul(glint.mul(5).add(1.15));
     const lit = mix(amb.mul(tint).mul(lambert), flank, mirror.mul(0.85));
-    // One ripple of light runs across each school
     const across = dot(st.P.sub(C.xyz), vec3(0.8, 0.35, 0.5)).div(M.z.max(0.1));
     const ripple = pow(clamp(sin(fract(cycles(0.3).sub(across.mul(0.4)).add(aFish.z.mul(0.15))).mul(TAU)).mul(0.5).add(0.5), 0, 1), 6);
     const dist = U.cam.z.sub(st.P.z).max(0);
@@ -194,7 +185,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
   };
   const state = (builder) => (built ??= build(builder.renderer.backend.isWebGPUBackend === true));
 
-  // Schools interleave in the one draw, so depth, not draw order, keeps far fish behind near ones
+  // Schools interleave in the one draw, so only depth keeps far fish behind near ones
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true });
   material.positionNode = Fn((builder) => state(builder).position)();
   material.colorNode = Fn((builder) => {
@@ -225,7 +216,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
   const sampleA = new THREE.Vector4(), sampleB = new THREE.Vector4();
   let ptrOn = 0, fleeAmt = 0, fade = 0, frameNo = 0, pending = 0;
   const T = new THREE.Vector3(), prevV = new THREE.Vector3(), pull = new THREE.Vector3();
-  // Raw pointer samples (s, ndc x, ndc y, on); the shaders read it resampled into U.hist
+  // Rows of s, ndc x, ndc y, on 0–1
   const ring = new Float64Array(RING * 4), ptrNdc = new THREE.Vector2(), seen = new THREE.Vector4();
   let ringHead = 0, ringN = 0, ptrClock = 0;
   const pointerAt = (ago, out) => {
@@ -241,7 +232,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
     }
     return out.set(ring[b + 1], ring[b + 2], ring[b + 3], 0);
   };
-  /* At random intervals a school parts into two halves that drift apart, hold, then swim back together */
   const splitStep = (s, dt) => {
     s.splitAt -= dt;
     if (s.splitAt <= 0) {
@@ -255,7 +245,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
     s.splitAmt += (s.splitWant - s.splitAmt) * (1 - Math.exp(-dt * 0.5));
   };
 
-  // The backend is final only after init, since a failed WebGPU init swaps in WebGL2
+  // A failed WebGPU init swaps in WebGL2, so the backend is final only after init
   if (renderer?._initialized === true && renderer.backend.isWebGPUBackend === true) {
     U.reset.value = 1;
     makeFlock().step(renderer, total, true);
@@ -264,7 +254,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
 
   const api = {
     group, lightGroup, uniforms,
-    /* For headless measurement */
     probe: { schools, U, flock: () => flock },
     setDensity(f) {
       const d = Math.min(Math.max(f, 0), 1);
@@ -280,19 +269,18 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
       U.view.value.set(Math.max(frame.viewW, 1), Math.max(frame.viewH, 1));
       ptrOn += ((p.active ? 1 : 0) - ptrOn) * (1 - Math.exp(-dt * 8));
       if (p.active) ptrNdc.set((p.x / U.view.value.x) * 2 - 1, 1 - (p.y / U.view.value.y) * 2);
-      // Real time; samples closer than 4 ms merge, so the ring always spans a second
+      // Samples under 4 ms apart merge, so a full ring spans a second
       ptrClock += dt;
       if (ringN === 0 || ptrClock - ring[ringHead * 4] >= 0.004) { ringHead = (ringHead + 1) % RING; ringN = Math.min(ringN + 1, RING); }
       const o = ringHead * 4;
       ring[o] = ptrClock; ring[o + 1] = ptrNdc.x; ring[o + 2] = ptrNdc.y; ring[o + 3] = ptrOn;
       for (let j = 0; j < HIST; j++) pointerAt(j * HIST_STEP, U.hist.array[j]);
       const lagged = pointerAt(FOLLOW_LAG, seen);
-      // Interest builds while the pointer drifts, fades while it sits still, and a fast move startles
       pointerAt(0.15, sampleA);
       pointerAt(0.25, sampleB);
       const ptrSpeed = Math.hypot((sampleA.x - sampleB.x) * U.view.value.x, (sampleA.y - sampleB.y) * U.view.value.y) * 5;
       const noticed = sampleA.z > 0.5;
-      // Both samples on, or the jump to where a new pointer lands reads as a flick
+      // Both samples on, or a new pointer's landing reads as a flick
       if (noticed && sampleB.z > 0.5 && ptrSpeed > STARTLE_PX) startle = 1;
       startle *= Math.exp(-dt * 1.2);
       stillFor = noticed && ptrSpeed < 40 ? stillFor + dt : Math.max(0, stillFor - dt * 3);
@@ -334,7 +322,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
           if (s.rng() < 0.25) s.sprint = 1 + s.rng();
         }
         T.set(cam.x + s.goal.x * halfW, cam.y + s.goal.y * halfH, cam.z - s.dist * (1 + 0.15 * s.goal.z));
-        // The curious school hangs back from the pointer and circles it, edging in by fits and starts
         const look = s.curious ? interest * Math.min(1, lagged.z * 2) : 0;
         const hesitate = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(s.clock * 1.3 + 2 * Math.sin(s.clock * 0.47))) ** 2;
         if (look > 0.01) {
@@ -352,7 +339,6 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
           s.V.addScaledVector(pull.copy(T).sub(s.C).multiplyScalar(k).addScaledVector(s.V, -c), sub).clampLength(0, vmax);
           s.C.addScaledVector(s.V, sub);
         }
-        // The school's frame turns toward where it swims, slowly enough that the turn reads
         const vh = Math.hypot(s.V.x, s.V.z);
         if (vh > s.unit * 0.3) {
           const dYaw = Math.atan2(s.V.z, s.V.x) - s.yaw;
@@ -362,7 +348,7 @@ export function create({ seed = 1, quality = 'high', lightBuffer = null, rendere
         const a = h > 0 ? prevV.sub(s.V).multiplyScalar(-1 / h) : prevV.set(0, 0, 0);
         s.A.lerp(a.clampLength(0, s.unit * 8), 1 - Math.exp(-dt * 10));
         splitStep(s, simDt);
-        // Wraps one view plus one school (and its split) wide, so a school jumps only out of sight
+        // Wraps one view plus one school wide, so a school jumps only out of sight
         const pad = s.R * 1.5 * Math.max(...s.shape) + s.splitAmt;
         const spanX = 2 * (halfW * 1.15 + pad), spanY = 2 * (halfH * 1.15 + pad);
         s.C.x -= spanX * Math.round((s.C.x - cam.x) / spanX);

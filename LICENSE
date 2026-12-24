@@ -1,31 +1,89 @@
-Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+Mommyship is under two licenses, and some of the work in it belongs to other
+people. Which rules apply depends on what you're using:
 
-This license applies ONLY to original content created for the Mommyship
-project (original rules text, custom CSS/JS, site design, character sheets,
-and other creative additions by the Mommyship authors).
+  Part 1: THE VISUALS AND CODE are under the MIT License.
+  Part 2: THE WORDS AND THE GAME are under CC BY-NC-SA 4.0.
+  Part 3: OTHER PEOPLE'S WORK keeps its own license.
 
-This license does NOT apply to any content derived from or reproduced from
-Mothership RPG, which is copyright Tuesday Knight Games, LLC. MOTHERSHIP is
-a registered trademark of Tuesday Knight Games. All rights reserved.
+Anything listed in Part 2 or Part 3 follows that part, even when it sits in a
+folder that Part 1 covers. Everything else in this repository is in Part 1.
 
-For the full license text, see:
+Copyright (c) 2026 Sam Atwood
+
+
+PART 1: THE VISUALS AND CODE (MIT)
+
+This covers the galaxy map, the starfield behind the site, the Osminok ocean
+and Dive page effects, CUCKBLOX, the app icons and wallpapers, and the rest of
+the site's code, styling, and configuration.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+PART 2: THE WORDS AND THE GAME (CC BY-NC-SA 4.0)
+
+This covers the original rules, setting, and lore:
+
+  The text of every page in docs/ (the .md files) and includes/
+  The rules downloads in docs/assets/rules/, but not the wallpapers
+  The spacer sheets in docs/assets/images/
+  The names, descriptions, and notes in docs/galaxy/galaxy.json
+
+You may share and adapt it if you give credit, link to the license, say what
+you changed, don't use it commercially, and share your version under the same
+license. The full terms are what counts:
 https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
 
-You are free to:
 
-  Share - copy and redistribute the material in any medium or format
-  Adapt - remix, transform, and build upon the material
+PART 3: OTHER PEOPLE'S WORK
 
-Under the following terms:
+Mothership RPG is copyright Tuesday Knight Games, LLC, and MOTHERSHIP is their
+registered trademark. Nothing here licenses anything derived from or
+reproduced from Mothership.
 
-  Attribution - You must give appropriate credit, provide a link to the
-  license, and indicate if changes were made.
+These keep their own licenses, and their notices must stay with them:
 
-  NonCommercial - You may not use the material for commercial purposes.
+  Three.js (MIT)
+    docs/vendor/three/
+  Singularity, by Prashant Koirala (MIT): the black hole's disk
+    docs/galaxy/tsl/frag/blackhole-volumetric.tsl.js
+    docs/galaxy/textures/noise_deep.png
+  ProceduralPlanet, by colordodge (WTFPL): the nebula backdrop
+    docs/galaxy/tsl/frag/colordodge.tsl.js
+  Aurelia, by Holtsetio (MIT): the jellyfish
+    docs/javascripts/osminok/critters/thoughtwater/
+  Water, by Garrett Gunnell, and FFT-Ocean, by Ivan Pensionerov (MIT): waves
+    docs/javascripts/osminok/sky/chop.js
+  Falling Lightblocks, by Benjamin Schulte (Apache 2.0): CUCKBLOX's game rules
+    docs/cuckblox/LICENSE-lightblocks
+  Sine Sculptor's song players
+    docs/cuckblox/vendor/sine-sculptor/LICENSE.txt
+  Fonts, under their makers' licenses
+    docs/assets/fonts/ and docs/cuckblox/fonts/
 
-  ShareAlike - If you remix, transform, or build upon the material, you
-  must distribute your contributions under the same license.
+Art belongs to the artist who made it. Unless a note beside a piece says
+otherwise, ask that artist before you reuse it:
 
-  No additional restrictions - You may not apply legal terms or
-  technological measures that legally restrict others from doing anything
-  the license permits.
+  Illustrations in docs/assets/images/, some of which come from Mothership
+  Station designs in docs/galaxy/foundry/designs/
+
+These aren't licensed for reuse at all:
+
+  Music and sound made by other people, wherever it appears
+  The station portraits in docs/galaxy/textures/portraits/

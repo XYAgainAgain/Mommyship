@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// Limits (rad) come from a swept-pose crossing test against the hull, tentacles, bell, and neighbor petals.
+// rad, from a swept-pose crossing test against the hull, tentacles, bell, and neighbor petals
 const TILT_MIN = -0.35, TILT_MAX = 0.85;
 const twistLimit = (tilt) => (tilt <= 0.2 ? 0.8 : Math.max(0.1, 0.8 - 1.4 * (tilt - 0.2)));
 const REST_TILT = 0.685;
@@ -13,7 +13,7 @@ const _sun = new THREE.Vector3();
 const _axis = new THREE.Vector3();
 const _pivot = new THREE.Quaternion();
 
-// Critically damped spring step (Game Programming Gems 4, ch. 1.10); updates s[k] and its velocity s[k + 1].
+// Critically damped spring (Game Programming Gems 4, ch. 1.10); s[k + 1] is the velocity of s[k]
 function damp(s, k, target, omega, dt) {
   const x = omega * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
   const change = s[k] - target, temp = (s[k + 1] + omega * change) * dt;
@@ -30,7 +30,7 @@ export function mountPetal(rollingHull, mesh, matrix) {
   rollingHull.add(mesh);
 }
 
-/* Hinge tilt plus a twist along the petal point each panel's +Y face at the sun; dt < 0 snaps. */
+/* Points each panel's +Y face at the sun; dt < 0 snaps */
 export function trackSun(rollingHull, sunDirWorld, dt = -1) {
   if (!rollingHull) return;
   rollingHull.updateWorldMatrix(true, false);
@@ -55,13 +55,13 @@ export function trackSun(rollingHull, sunDirWorld, dt = -1) {
       damp(aim, 0, tilt, PETAL_RATE, step);
       damp(aim, 2, twist, PETAL_RATE, step);
     }
-    // Mid-ease the twist can exceed the limit for the eased tilt.
+    // Mid-ease, the twist can exceed the eased tilt's limit
     const now = clamp(aim[0], TILT_MIN, TILT_MAX), nowLim = twistLimit(now);
     mesh.rotation.set(now, yaw, clamp(aim[2], -nowLim, nowLim), 'YXZ');
   }
 }
 
-/* Sunflower lean: node = pivot * baseQuat, tilting the spine at most PIVOT_MAX toward the sun. Assumes an unrotated parent. */
+/* Leans the spine toward the sun. Assumes an unrotated parent. */
 export function pivotStation(node, baseQuat, sunDirWorld, dt = -1) {
   const state = node.userData.pivot ??= { v: new Float64Array(6), ready: false };
   const v = state.v;
