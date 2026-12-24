@@ -185,6 +185,10 @@ function mapCoords() {
   return c ? 'X: ' + c.cx.toFixed(1) + '  Z: ' + c.cz.toFixed(1) : '';
 }
 
+function writeReadout(el, text) {
+  el.innerHTML = text.replace(/(FPS|[XYZ]): (\S+)/g, '$1: <span class="gx-num-$1">$2</span>');
+}
+
 function liftLoadingScreen() {
   if (window.gxBoot) window.gxBoot.done();
   const loadingEl = document.getElementById('gx-loading');
@@ -216,7 +220,7 @@ async function initMapOnly() {
   const updateReadout = () => {
     const text = [showFps.checked && 'FPS: ' + fps, showCoords.checked && mapCoords()]
       .filter(Boolean).join('  \u00b7  ');
-    if (readoutEl.textContent !== text) readoutEl.textContent = text;
+    if (readoutEl.textContent !== text) writeReadout(readoutEl, text);
   };
 
   function mapFrame() {
@@ -759,7 +763,7 @@ async function init() {
     }
     if (text !== readoutText) {
       readoutText = text;
-      readoutEl.textContent = text;
+      writeReadout(readoutEl, text);
     }
   }
 

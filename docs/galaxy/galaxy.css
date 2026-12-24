@@ -1901,6 +1901,8 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   font-variant-numeric: tabular-nums;
 }
 .gx-status-readout:empty { display: none; }
+.gx-status-readout span { display: inline-block; min-width: 3.9em; }
+.gx-status-readout .gx-num-FPS { min-width: 1.9em; }
 
 .gx-status-center {
   min-width: 0;
@@ -1914,6 +1916,7 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   .gx-status { grid-template-columns: max-content minmax(0, 1fr); }
   .gx-status-center { display: none; }
   .gx-status-end { grid-column: 2; }
+  .gx-status-readout span { min-width: 0; }
 }
 
 .system-label {
