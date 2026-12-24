@@ -8,7 +8,7 @@ export const main = /*@__PURE__*/ Fn( () => {
 	const dist = length( uv().sub( vec2( 0.5 ) ) );
 	If( dist.greaterThan( 0.5 ), () => { Discard(); } );
 
-	const alpha = smoothstep( 0.5, 0.1, dist ).mul( vBrightness );
+	const alpha = smoothstep( 0.1, 0.5, dist ).oneMinus().mul( vBrightness );
 	return vec4( vColor, alpha );
 
 } );

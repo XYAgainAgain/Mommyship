@@ -43,7 +43,7 @@ export function createTrench() {
   );
   const p = uv().sub(0.5).mul(2);
   const rr = length(p);
-  const ring = smoothstep(0.5, 0.8, rr).mul(smoothstep(0.85, 1, rr).oneMinus()).add(smoothstep(0.6, 0, rr).mul(0.15));
+  const ring = smoothstep(0.5, 0.8, rr).mul(smoothstep(0.85, 1, rr).oneMinus()).add(smoothstep(0, 0.6, rr).oneMinus().mul(0.15));
   const mesh = instancedMesh(geo, spriteMaterial(billboard(center, a.z.mul(0.35).add(0.25).mul(born)), vec4(vec3(0.85, 0.92, 1).mul(TRENCH.vis).mul(ring), 1)));
   mesh.name = 'osminok-trench-bubbles';
   mesh.visible = false;

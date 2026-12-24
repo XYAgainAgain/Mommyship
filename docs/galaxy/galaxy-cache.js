@@ -1,12 +1,9 @@
-/* Only the volume store is in use: planet and star atlases bake fresh every load */
-
 const DB_NAME = 'galaxy-cache';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const OPEN_TIMEOUT_MS = 4000;
 export const CACHE_VERSION = 43;
 
 const STORES = {
-  PLANET: 'planet-atlas',
-  STAR:   'star-atlas',
   VOLUME: 'volume-3d',
 };
 
@@ -17,17 +14,22 @@ function openDB() {
   dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
-      const db = req.result;
-      for (const name of Object.values(STORES)) {
+      const db = req.result, wanted = Object.values(STORES);
+      for (const name of [...db.objectStoreNames]) if (!wanted.includes(name)) db.deleteObjectStore(name);
+      for (const name of wanted) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    /* Another tab on an older version blocks the upgrade forever */
-    req.onblocked = () => {
-      dbPromise = null;
-      reject(new Error('Galaxy cache DB blocked by another tab'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+      // An open that lands after the timeout serves later calls
+      dbPromise = Promise.resolve(db);
     };
+    /* An open queued behind a blocked one gets no event, so a rejected dbPromise is kept */
+    setTimeout(() => reject(new Error('Galaxy cache DB timed out')), OPEN_TIMEOUT_MS);
+    req.onblocked = () => reject(new Error('Galaxy cache DB blocked by another tab'));
     req.onerror = () => {
       console.warn('Galaxy cache DB failed to open:', req.error);
       dbPromise = null;
@@ -44,29 +46,6 @@ function fnv1a(str) {
     h = Math.imul(h, 0x01000193);
   }
   return (h >>> 0).toString(36);
-}
-
-export function planetCacheKey(bodyId, params) {
-  return fnv1a(JSON.stringify([
-    CACHE_VERSION, bodyId, params.seed, params.mode, params.slopeness,
-    params.oceanLevel, params.temperature, params.craterDensity, params.specular,
-    params.baseColor1, params.baseColor2, params.baseColor3,
-    params.atmosphereIntensity, params.atmosphereTint,
-    params.bandCount, params.warpStrength, params.stormSize,
-    params.crackScale, params.subsurfaceColor,
-    params.emissiveIntensity, params.emissiveColor, params.bulbosity,
-    params.roughness, params.metalness, params.crystalMetric,
-    params.moistureOffset, params.biomeCount,
-    params.terrainType, params.crackPattern,
-  ]));
-}
-
-export function starCacheKey(bodyId, params) {
-  return fnv1a(JSON.stringify([
-    CACHE_VERSION, bodyId, params.lowTemp, params.highTemp,
-    params.granScale, params.spotAmp, params.slopeness,
-    params.emissive, params.radius,
-  ]));
 }
 
 export function volumeCacheKey(seed, resolution, frequency, octaves, lacunarity, gain) {
@@ -102,13 +81,6 @@ export async function putEntry(storeName, key, data) {
   }
 }
 
-export async function clearStore(storeName) {
-  try {
-    const db = await openDB();
-    db.transaction(storeName, 'readwrite').objectStore(storeName).clear();
-  } catch {}
-}
-
 export async function clearAll() {
   const db = await openDB();
   const names = Object.values(STORES);
@@ -130,10 +102,5 @@ try {
     );
   }
 } catch {}
-
-export function deleteDatabase() {
-  dbPromise = null;
-  indexedDB.deleteDatabase(DB_NAME);
-}
 
 export { STORES };

@@ -621,9 +621,9 @@ let initState = 'idle'; // idle | starting | ready | failed
 let running = false;
 let galacticity = GALACTICITY_DEFAULT;
 
-/* Looked up live: navigation.instant can re-render the header */
-const getSlider = () => document.getElementById('galacticity-slider');
-const getJumpBtn = () => document.getElementById('jump-btn');
+/* Instant navigation keeps the header, so these outlive every page */
+const slider = document.getElementById('galacticity-slider');
+const jumpBtn = document.getElementById('jump-btn');
 
 function getGalacticity() {
   try {
@@ -664,12 +664,10 @@ function startJump() {
   if (jump.active || initState !== 'ready') return;
   jump.active = true;
   jump.t0 = performance.now();
-  const slider = getSlider(), jumpBtn = getJumpBtn();
   if (slider) slider.disabled = true;
   if (jumpBtn) jumpBtn.disabled = true;
 }
 function endJumpUi() {
-  const slider = getSlider();
   if (slider) slider.disabled = false;
   armJump();
 }
@@ -830,14 +828,12 @@ function wantsBackground() {
 
 galacticity = getGalacticity();
 function armJump() {
-  const jumpBtn = getJumpBtn();
   if (!jumpBtn) return;
   const armed = galacticity >= 100 && !jump.active;
   jumpBtn.disabled = !armed;
   jumpBtn.classList.toggle('galacticity-control__jump--armed', galacticity >= 100);
 }
 function syncControls() {
-  const slider = getSlider();
   if (slider) { slider.value = galacticity; slider.disabled = jump.active; }
   armJump();
 }

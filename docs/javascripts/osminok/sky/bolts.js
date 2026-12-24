@@ -38,7 +38,7 @@ export function createBolts(u, waves, channels) {
   const across = uv().x.sub(0.5).mul(2);
   const tint = paletteNode(live.z);
 
-  // Double-sided, since a downward bolt flips the quad's winding; one pass, since three r184's compileAsync misses the two-pass pipeline
+  // Double-sided, since a downward bolt flips the quad's winding; one pass, since a second only doubles the draws
   const core = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   core.blending = THREE.AdditiveBlending;
   const corePx = meta.y.mul(10).add(8);

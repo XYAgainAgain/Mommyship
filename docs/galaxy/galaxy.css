@@ -2230,9 +2230,3 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   text-shadow: 0 0 12px rgba(0, 0, 0, 0.95), 0 0 24px rgba(0, 0, 0, 0.7);
   transition: opacity 0.3s;
 }
-
-.gx-zone-ellipse {
-  stroke-width: var(--zone-stroke, 0.5);
-  stroke-dasharray: var(--zone-dash, 0.5 0.4);
-  opacity: 0.8;
-}

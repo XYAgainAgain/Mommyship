@@ -45,7 +45,7 @@ export const main = /*@__PURE__*/ Fn( () => {
 	} );
 
 	/* At 0.65, the billboards don't overpower the raymarched volumes */
-	const alpha = smoothstep( 0.5, 0.0, dist ).toVar();
+	const alpha = smoothstep( 0.0, 0.5, dist ).oneMinus().toVar();
 	alpha.mulAssign( alpha.mul( vBrightness ).mul( 0.65 ) );
 	return vec4( vColor.mul( alpha ), alpha );
 

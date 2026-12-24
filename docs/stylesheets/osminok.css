@@ -595,7 +595,7 @@ body:has(.osminok-dive) .md-typeset h4 .headerlink {
   background-color: currentColor;
 }
 
-/* Mirrored as vh * 0.66 in osminok.js */
+/* Mirrored as SURFACE_ROW in osminok.js */
 body:has(.osminok-dive) .ocean-surface {
   height: 66vh;
 }

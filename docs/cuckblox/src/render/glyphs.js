@@ -33,20 +33,8 @@ const TOKEN = /\{\w+\}/g;
 const WORD = /[A-Za-z]+/g;
 const DIGIT = /[0-9]/;
 
-let enabled = true;
-const never = new Set();
 const parsed = new Map();
 const PARSE_CACHE = 512;
-
-export function setFlicker(on) {
-  enabled = !!on;
-}
-
-export const flickerOn = () => enabled;
-
-export function exempt(str) {
-  never.add(str);
-}
 
 const mix = (a, b) => {
   let h = Math.imul(a ^ b, 0x9e3779b1);
@@ -121,7 +109,7 @@ const STILL = (str) => ({ text: str, next: Infinity });
 
 /** `next` is always later than `time` (seconds), or Infinity. `rate` 0 is off; `slot` desyncs identical strings. */
 export function flicker(str, time, { slot = 0, rate = 1 } = {}) {
-  if (!enabled || !(rate > 0) || !str || str.length < MIN_WORD || !Number.isFinite(time) || never.has(str)) return STILL(str);
+  if (!(rate > 0) || !str || str.length < MIN_WORD || !Number.isFinite(time)) return STILL(str);
   const words = parse(str, slot);
   if (!words.length) return STILL(str);
   const chance = Math.min(1, (GLITCHES_PER_MINUTE * rate * WINDOW) / 60);

@@ -266,6 +266,7 @@ body:has(.osminok-ocean) .md-footer-meta::before {
 }
 
 .md-header {
+  anchor-name: --header;
   background-color: #41ead4;
 }
 
@@ -1038,9 +1039,9 @@ body:has(.homepage-hero) .galacticity-control {
 
 .header-tray {
   --tray-glow: #0075a2;
-  /* positionHeaderTray in extra.js sets left and top */
-  inset: auto;
-  margin: 0;
+  /* Without anchor positioning: the corner under the 2.4rem header */
+  inset: calc(2.4rem + 8px) 0 auto auto;
+  margin: 0 8px;
   padding: 0.7rem 0.8rem;
   display: flex;
   flex-direction: column;
@@ -1057,6 +1058,19 @@ body:has(.homepage-hero) .galacticity-control {
   opacity: 1;
   translate: 0 0;
   transition: opacity 0.2s, translate 0.2s, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+}
+
+.header-tray__toggle {
+  anchor-name: --header-tray-toggle;
+}
+
+@supports (justify-self: anchor-center) {
+  /* anchor-center shifts the margin box back on screen, so the margin is the edge gap */
+  .header-tray {
+    position-anchor: --header-tray-toggle;
+    inset: calc(anchor(--header bottom) + 8px) 0 auto;
+    justify-self: anchor-center;
+  }
 }
 
 .header-tray:not(:popover-open) {

@@ -11,7 +11,7 @@ const SPHERE_RADIUS = 2.5;
 import {
 	uvToSphere, hash33, gnoised, fbmd, fbmdO, fbm, fbmO, ridgedFbm, terrainHeightMixed, hexColumns,
 	gerstnerWave, blackbodyRGB, craterFbm, voronoi3, distMetric3D,
-	cellNoise3D, cellNoise3DDelta, crystals3D, crystals3DDelta
+	cellNoise3D, crystals3D
 } from '../glsl/noise-common.tsl.js';
 import { ridged, rockyShape, slopeNoise, terrainFbm } from '../surface/rocky-shape.tsl.js';
 import { craterShape, lumps, oddShape } from '../surface/craters.tsl.js';
@@ -111,19 +111,19 @@ function rockyBiomes( sp, s, salt, uTemperature, uMoistureOffset, uBiomeCount, u
 
 	/* Ice, tundra, and boreal skip biomeScale, so a cold planet always has them */
 
-	const iceW = smoothstep( 0.18, 0.08, temp ).toVar();
+	const iceW = smoothstep( 0.08, 0.18, temp ).oneMinus().toVar();
 
-	const tundraW = smoothstep( 0.05, 0.18, temp ).mul( smoothstep( 0.35, 0.22, temp ) ).toVar();
+	const tundraW = smoothstep( 0.05, 0.18, temp ).mul( smoothstep( 0.22, 0.35, temp ).oneMinus() ).toVar();
 
-	const borealW = smoothstep( 0.15, 0.30, temp ).mul( smoothstep( 0.45, 0.30, temp ) ).mul( smoothstep( 0.35, 0.55, moisture ) ).toVar();
+	const borealW = smoothstep( 0.15, 0.30, temp ).mul( smoothstep( 0.30, 0.45, temp ).oneMinus() ).mul( smoothstep( 0.35, 0.55, moisture ) ).toVar();
 
-	const tempForestW = smoothstep( 0.30, 0.45, temp ).mul( smoothstep( 0.65, 0.50, temp ) ).mul( smoothstep( 0.40, 0.60, moisture ) ).mul( biomeScale ).toVar();
+	const tempForestW = smoothstep( 0.30, 0.45, temp ).mul( smoothstep( 0.50, 0.65, temp ).oneMinus() ).mul( smoothstep( 0.40, 0.60, moisture ) ).mul( biomeScale ).toVar();
 
-	const grassW = smoothstep( 0.18, 0.35, temp ).mul( smoothstep( 0.80, 0.60, temp ) ).mul( sub( 1.0, smoothstep( 0.55, 0.75, moisture ) ) ).mul( biomeScale ).toVar();
+	const grassW = smoothstep( 0.18, 0.35, temp ).mul( smoothstep( 0.60, 0.80, temp ).oneMinus() ).mul( sub( 1.0, smoothstep( 0.55, 0.75, moisture ) ) ).mul( biomeScale ).toVar();
 
-	const sandDesertW = smoothstep( 0.50, 0.65, temp ).mul( smoothstep( 0.35, 0.20, moisture ) ).mul( biomeScale ).toVar();
+	const sandDesertW = smoothstep( 0.50, 0.65, temp ).mul( smoothstep( 0.20, 0.35, moisture ).oneMinus() ).mul( biomeScale ).toVar();
 
-	const rockyDesertW = smoothstep( 0.45, 0.60, temp ).mul( smoothstep( 0.75, 0.60, temp ) ).mul( smoothstep( 0.20, 0.35, moisture ) ).mul( sub( 1.0, smoothstep( 0.40, 0.55, moisture ) ) ).mul( biomeScale ).toVar();
+	const rockyDesertW = smoothstep( 0.45, 0.60, temp ).mul( smoothstep( 0.60, 0.75, temp ).oneMinus() ).mul( smoothstep( 0.20, 0.35, moisture ) ).mul( sub( 1.0, smoothstep( 0.40, 0.55, moisture ) ) ).mul( biomeScale ).toVar();
 
 	const tropicalW = smoothstep( 0.60, 0.80, temp ).mul( smoothstep( 0.50, 0.70, moisture ) ).mul( biomeScale ).toVar();
 
@@ -373,7 +373,7 @@ export function renderTerrain( sp, s, salt, uTemperature, uMoistureOffset, uBiom
 		const chop = uWarpStrength.mul( 0.4 ), waves = vec4( 0.0 ).toVar();
 		If( inland.lessThan( 1.0 ), () => { waves.assign( gerstnerField( sp, s, chop, time ) ); } );
 		const ocean = oceanSurface( sp, s, max( 0.0, depth ).mul( 1.5 ), chop, uBaseColor1, time, waves );
-		const seaIce = smoothstep( 0.3, 0.7, smoothstep( 0.18, 0.08, rockyClimate( sp, salt, lat, uTemperature ) ) ).toVar();
+		const seaIce = smoothstep( 0.3, 0.7, smoothstep( 0.08, 0.18, rockyClimate( sp, salt, lat, uTemperature ) ).oneMinus() ).toVar();
 
 		const region = river.water.greaterThan( 0.0 ).select( slopeNoise( sp.mul( 6.0 ), salt.add( uint( 25 ) ) ).x, 0.0 ).mul( smoothstep( 0.0, 0.12, altitude ) ).toVar();
 		const tinted = mix( mix( ocean.color, vec3( 0.26, 0.31, 0.24 ), smoothstep( 0.0, 0.5, region ).mul( 0.45 ) ), ocean.color.mul( vec3( 0.9, 1.06, 0.88 ) ), smoothstep( 0.0, 0.35, region.negate() ) );
@@ -900,7 +900,7 @@ export function renderGas( sp, s, uWarpStrength, uStormSize, uBandCount, uBaseCo
 		const swirlAngle = atan( delta.y, delta.x ).add( ring.mul( sub( 4.5, fi.mul( 0.5 ) ) ) );
 		const deflection = sin( swirlAngle ).mul( influence ).mul( R ).mul( 1.5 );
 		warpedLat.addAssign( deflection );
-		const eyeDist = smoothstep( R.mul( 0.2 ), 0.0, rNoisy );
+		const eyeDist = smoothstep( 0.0, R.mul( 0.2 ), rNoisy ).oneMinus();
 		stormEyeMask.assign( max( stormEyeMask, eyeDist.mul( influence ) ) );
 
 	} );
@@ -1149,8 +1149,8 @@ function renderFissured( sp, s, uCrackScale, uCraterDensity, uBaseColor1, uBaseC
 		const sB = sin( rotB );
 		const rY = vec3( sheared.x.mul( cA ).add( sheared.z.mul( sA ) ), sheared.y, sheared.z.mul( cA ).sub( sheared.x.mul( sA ) ) );
 		const plateP = vec3( rY.x, rY.y.mul( cB ).add( rY.z.mul( sB ) ), rY.z.mul( cB ).sub( rY.y.mul( sB ) ) );
-		const plate = crystals3D( plateP.mul( freqBig ).add( off ), 0.85, plateMetric, s );
-		const plateEdge = sub( 1.0, clamp( plate.w.mul( 4.0 ), 0.0, 1.0 ) );
+		const plate = crystals3D( plateP.mul( freqBig ).add( off ), 0.85, plateMetric, s ).element( 0 );
+		const plateEdge = sub( 1.0, clamp( plate.z.mul( 4.0 ), 0.0, 1.0 ) );
 		bigFissures.assign( plateEdge );
 		medFissures.assign( plateEdge.mul( 0.85 ) );
 		fineFissures.assign( plateEdge.mul( 0.7 ) );
@@ -1226,14 +1226,13 @@ export function renderCrystalline( sp, s, uCrackScale, uCrystalMetric, uBaseColo
 
 	const p = sp.mul( uCrackScale ).add( vec3( s ) );
 
-	const crystalDelta = vec3( 0.0 ).toVar();
-	const cr = crystals3D( p, 0.85, uCrystalMetric, s );
+	const primary = crystals3D( p, 0.85, uCrystalMetric, s ).toVar();
+	const cr = primary.element( 0 );
 	const crystalVal = cr.x;
-	const f1 = cr.y;
-	const cellId = cr.z;
-	const edgeDist = cr.w;
+	const cellId = cr.y;
+	const edgeDist = cr.z;
 
-	const cr2 = crystals3D( p.mul( 2.3 ).add( vec3( s.mul( 0.7 ) ) ), 0.85, uCrystalMetric, s.add( 11.0 ) );
+	const cr2 = crystals3D( p.mul( 2.3 ).add( vec3( s.mul( 0.7 ) ) ), 0.85, uCrystalMetric, s.add( 11.0 ) ).element( 0 ).toVar();
 
 	const cellHue = fract( sin( cellId.mul( 127.1 ) ).mul( 43758.5453 ) );
 	const cellColor = mix( uBaseColor1, uBaseColor2, smoothstep( 0.28, 0.38, cellHue ) ).toVar();
@@ -1243,7 +1242,7 @@ export function renderCrystalline( sp, s, uCrackScale, uCrystalMetric, uBaseColo
 
 	const bandNoise = fbm( sp.mul( 3.0 ).add( vec3( s ) ), 0.2 ).mul( 0.15 );
 	const bandPattern = fract( crystalVal.mul( 6.0 ).add( cr2.x.mul( 3.0 ) ).add( bandNoise ) );
-	const band = smoothstep( 0.0, 0.3, bandPattern ).mul( smoothstep( 1.0, 0.5, bandPattern ) );
+	const band = smoothstep( 0.0, 0.3, bandPattern ).mul( smoothstep( 0.5, 1.0, bandPattern ).oneMinus() );
 	const bandBright = mix( 0.85, 1.15, band );
 
 	const radialGrad = smoothstep( 0.0, 0.5, crystalVal );
@@ -1253,7 +1252,7 @@ export function renderCrystalline( sp, s, uCrackScale, uCrystalMetric, uBaseColo
 	cellColor.mulAssign( brightness );
 
 	const primaryEdge = smoothstep( 0.0, 0.04, edgeDist );
-	const secondaryEdge = smoothstep( 0.0, 0.06, cr2.w );
+	const secondaryEdge = smoothstep( 0.0, 0.06, cr2.z );
 	const combinedEdge = primaryEdge.mul( mix( 1.0, secondaryEdge, 0.4 ) );
 
 	const edgeColor = mix( cellColor.mul( 0.35 ), uSubsurfaceColor.mul( 0.4 ), 0.5 );
@@ -1266,7 +1265,8 @@ export function renderCrystalline( sp, s, uCrackScale, uCrystalMetric, uBaseColo
 	const interior = crystalVal.mul( 0.5 ).add( cr2.x.mul( 0.3 ) );
 	surfaceColor.mulAssign( add( 0.92, interior.mul( 0.2 ) ) );
 
-	const derivs = crystalDelta.mul( 2.5 ).toVar();
+	/* Lit as if each cell point is a peak; past a uCrackScale of 6, smaller crystals lean less, or the world looks pebbled */
+	const derivs = primary.element( 1 ).mul( min( 2.5, div( 15.0, uCrackScale ) ) );
 
 	return { color: surfaceColor, derivs, crystalEdgeMask, crystalGlowMask };
 
@@ -1557,6 +1557,11 @@ export const createPlanetDetailFrag = ( mode ) => Fn( ( [
 
 		perturbedN = normalize( uRotation.mul( sp.sub( relief ).add( sp.mul( dot( relief, sp ) ) ) ) );
 
+	} else if ( mode === 6 ) {
+
+		const lean = detailDerivs.sub( sp.mul( dot( detailDerivs, sp ) ) );
+		perturbedN = normalize( N.sub( uRotation.mul( lean ).mul( bumpStrength ) ) );
+
 	} else {
 
 		perturbedN = normalize( N.sub( bumpStrength.mul( detailDerivs.x.mul( T ).add( detailDerivs.y.mul( B ) ) ) ) );
@@ -1653,12 +1658,10 @@ export const createPlanetDetailFrag = ( mode ) => Fn( ( [
 	if ( mode === 9 ) If( oceanMask.greaterThan( 0.0 ), () => {
 
 		const sheen = DistributionGGX( NdotH, float( 0.22 ) ).mul( G ).mul( F ).div( max( mul( 4.0, NdotV ).mul( NdotL ), 0.001 ) ).mul( 0.3 );
-		const skyGlance = pow( sub( 1.0, NdotV ), 4.0 ).mul( smoothstep( - 0.1, 0.35, NdotL_raw ) ).mul( atmoF ).mul( 0.3 );
+		const skyGlance = pow( max( 0.0, sub( 1.0, NdotV ) ), 4.0 ).mul( smoothstep( - 0.1, 0.35, NdotL_raw ) ).mul( atmoF ).mul( 0.3 );
 		surfaceColor.addAssign( sheen.mul( NdotL ).add( uAtmoTint.mul( skyGlance ) ).mul( oceanMask ) );
 
 	} );
-
-	/* No pow(): NdotV can round past 1, which gives NaN */
 
 	if ( mode === 8 ) {
 
@@ -1682,7 +1685,7 @@ export const createPlanetDetailFrag = ( mode ) => Fn( ( [
 
 		If( uCrackPattern.equal( 3 ), () => {
 
-			const rim = pow( sub( 1.0, max( 0.0, dot( N, V ) ) ), 2.0 ).mul( 0.9 ).mul( uFadeIn );
+			const rim = pow( max( 0.0, sub( 1.0, max( 0.0, dot( N, V ) ) ) ), 2.0 ).mul( 0.9 ).mul( uFadeIn );
 			const hot = uBaseColor3.mul( uEmissiveIntensity );
 			surfaceColor.assign( moltenGlow( mix( moltenColor, mix( uEmissiveColor.mul( uEmissiveIntensity ), hot, 0.6 ), rim ), hot, dot( N, L ), uFadeIn ) );
 

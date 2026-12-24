@@ -1,7 +1,6 @@
 import { DataTexture, HalfFloatType, LinearFilter, RGBAFormat } from 'three';
-import { LAND_GAIN } from './tsl/surface/rocky-shape.tsl.js';
 import { clampTerrain, CRATER_RANGES, TERRAIN_RANGES } from './planet-params.js';
-import { cellHash, MAP_SIZE, noise } from './rivers.js';
+import { cellHash, LAND_GAIN, MAP_SIZE, noise } from './rivers.js';
 
 export const TERRAIN_MODE = 8;
 export const BARREN_MODE = 1;

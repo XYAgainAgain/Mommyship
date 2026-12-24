@@ -1399,12 +1399,6 @@ export function setVisible(v) {
   for (const m of engineMeshes) m.visible = v;
 }
 
-export function getInstanceArrays() {
-  return instanceHandles;
-}
-
-export { computeWindow };
-
 export function dispose() {
   for (const m of [...hullMeshes, ...engineMeshes]) {
     m.geometry.dispose();

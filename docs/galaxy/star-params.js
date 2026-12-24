@@ -17,7 +17,7 @@ const LUMINOSITY = {
 const ATMO_COLORS = {
   O: '#aaccff', B: '#99bbff', A: '#ddeeff', F: '#fff8e0',
   G: '#ffeeaa', K: '#ffcc77', M: '#ff9966', L: '#cc6644',
-  T: '#cc44aa', Y: '#552233', C: '#ff3322',
+  T: '#cc44aa', Y: '#552233',
 };
 
 /* raw is a Morgan-Keenan class ("M4V", "DA2", "G4IV+L2V"); visualSize is only the fallback radius */
@@ -67,8 +67,8 @@ function parseMKCore(raw, visualSize) {
   }
 
   /* Carbon star */
-  if (primary.charAt(0) === 'C' && /\d/.test(primary)) {
-    const digit = parseInt(primary.match(/\d/)[0]);
+  if (primary.charAt(0) === 'C') {
+    const digit = parseInt(primary.match(/\d/)?.[0] || '5');
     const t = digit / 9.0;
     const baseTemp = 3500 - t * 1500;
     const spread = baseTemp * 0.25;
@@ -115,20 +115,20 @@ function parseMKCore(raw, visualSize) {
   const lowTemp = Math.max(1000, baseTemp - spread);
   const highTemp = Math.max(lowTemp, baseTemp + spread);
 
-  const baseGran = { O: 5.0, B: 4.5, A: 4.0, F: 4.0, G: 4.0, K: 3.5, M: 3.0, L: 2.5, T: 2.5, Y: 2.0, C: 3.0 }[letter] || 4.0;
+  const baseGran = { O: 5.0, B: 4.5, A: 4.0, F: 4.0, G: 4.0, K: 3.5, M: 3.0, L: 2.5, T: 2.5, Y: 2.0 }[letter] || 4.0;
   const granScale = baseGran * lum.granMul;
 
-  const baseSpot = { O: 0.7, B: 0.8, A: 0.9, F: 1.0, G: 1.2, K: 1.5, M: 1.8, L: 1.0, T: 0.8, Y: 0.5, C: 2.0 }[letter] || 1.2;
+  const baseSpot = { O: 0.7, B: 0.8, A: 0.9, F: 1.0, G: 1.2, K: 1.5, M: 1.8, L: 1.0, T: 0.8, Y: 0.5 }[letter] || 1.2;
   const spotAmp = Math.min(2.0, baseSpot * (lumStr === 'V' ? 1.0 : 1.5));
 
   /* Darkness of the convection ridges */
-  const baseSlopeness = { O: 1.0, B: 1.2, A: 1.3, F: 1.5, G: 1.8, K: 2.2, M: 2.6, L: 2.8, T: 2.8, Y: 2.8, C: 2.5 }[letter] || 1.8;
+  const baseSlopeness = { O: 1.0, B: 1.2, A: 1.3, F: 1.5, G: 1.8, K: 2.2, M: 2.6, L: 2.8, T: 2.8, Y: 2.8 }[letter] || 1.8;
   const giantBonus = (lumStr !== 'V' && lumStr !== 'IV') ? 0.4 : 0.0;
   const slopeness = baseSlopeness + giantBonus;
 
-  const emissive = { O: 2.0, B: 2.0, A: 1.5, F: 1.3, G: 1.3, K: 1.0, M: 1.0, L: 0.6, T: 0.4, Y: 0.2, C: 0.8 }[letter] || 1.3;
+  const emissive = { O: 2.0, B: 2.0, A: 1.5, F: 1.3, G: 1.3, K: 1.0, M: 1.0, L: 0.6, T: 0.4, Y: 0.2 }[letter] || 1.3;
 
-  const baseBubble = { O: 0.04, B: 0.05, A: 0.06, F: 0.08, G: 0.10, K: 0.14, M: 0.18, L: 0.12, T: 0.08, Y: 0.04, C: 0.16 }[letter] || 0.10;
+  const baseBubble = { O: 0.04, B: 0.05, A: 0.06, F: 0.08, G: 0.10, K: 0.14, M: 0.18, L: 0.12, T: 0.08, Y: 0.04 }[letter] || 0.10;
   const bubbleAmp = baseBubble * (lumStr === 'V' ? 1.0 : 1.5);
 
   const radius = lum.radius;

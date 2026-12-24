@@ -8,7 +8,7 @@ export const uTime = uniform( float( 0 ) );
 import {
 	uvToSphere, hash33, gnoised, fbmd, fbm, ridgedFbm, gerstnerWave, blackbodyRGB,
 	craterHash33, craterNoise, craterFbm, voronoi3, distMetric3D,
-	cellNoise3D, cellNoise3DDelta, crystals3D, crystals3DDelta
+	cellNoise3D, crystals3D
 } from '../glsl/noise-common.tsl.js';
 
 export const cloudLayer = /*@__PURE__*/ Fn( ( [ sp, s, cover, storminess, planetMode, time ] ) => {
@@ -90,7 +90,7 @@ export const lightningFlash = /*@__PURE__*/ Fn( ( [ sp, s, storminess, atmoTint,
 		const falloff = exp( dist.negate().mul( dist ).div( radius.mul( radius ) ) );
 		const intensity = add( 0.5, h2.mul( 0.5 ) ).mul( storminess ).mul( 1.5 );
 		const fracStep = fract( cellTime.mul( stepsPerSec ) );
-		const flash = smoothstep( 0.0, 0.15, fracStep ).mul( smoothstep( 1.0, 0.5, fracStep ) );
+		const flash = smoothstep( 0.0, 0.15, fracStep ).mul( smoothstep( 0.5, 1.0, fracStep ).oneMinus() );
 		const contribution = falloff.mul( intensity ).mul( flash );
 		flashOut.addAssign( contribution );
 		colorAccum.addAssign( flashTint( h1.add( fk.mul( 0.25 ) ), atmoTint ).mul( contribution ) );

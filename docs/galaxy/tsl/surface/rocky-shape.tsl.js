@@ -1,4 +1,5 @@
 import { bitAnd, bitXor, dot, float, floor, Fn, If, int, max, mix, mul, normalize, shiftRight, sqrt, step, sub, uint, uvec3, vec3, vec4 } from 'three/tsl';
+import { LAND_GAIN } from '../../rivers.js';
 
 /* rivers.js mirrors cellVector, slopeNoise, and rockyShape */
 
@@ -98,7 +99,6 @@ function bendNoise( p, salt ) {
 
 }
 
-export const LAND_GAIN = 1.4; // Continents and sea level, not mountain chains; repeated in rivers.js and planet-params.js's rollTerrain()
 const CHAIN_FREQ = 1.7;
 
 /* vec4( signed height, slope per unit of sp + sp × valley depth 0–1 ); the slope is tangent to sp, so dot( yzw, sp ) is the depth */

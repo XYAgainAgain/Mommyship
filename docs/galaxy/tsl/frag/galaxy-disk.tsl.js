@@ -9,8 +9,8 @@ export const main = /*@__PURE__*/ Fn( () => {
 
 	If( dist.greaterThan( 0.5 ), () => { Discard(); } );
 
-	const core = smoothstep( 0.3, 0.05, dist );
-	const glow = smoothstep( 0.5, 0.15, dist ).mul( 0.2 );
+	const core = smoothstep( 0.05, 0.3, dist ).oneMinus();
+	const glow = smoothstep( 0.15, 0.5, dist ).oneMinus().mul( 0.2 );
 	const alpha = core.add( glow ).mul( vBrightness );
 	return vec4( vColor, alpha );
 

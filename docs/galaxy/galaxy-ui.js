@@ -789,6 +789,7 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.key === 'Escape') escapeColorPicker();
   if (editable) return;
   /* In 2D, Photo Mode hides only half the UI and leaves no visible way back */
   if (e.key === 'F2' && viewMode === '3d') { e.preventDefault(); toggleScreenshot(); }
@@ -800,7 +801,6 @@ document.addEventListener('keydown', (e) => {
     else if (e.key === '3') setViewMode('3d');
   }
   if (e.key?.toLowerCase() === 'f' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) factionBox.click();
-  if (e.key === 'Escape') escapeColorPicker();
 });
 
 function resetView() {

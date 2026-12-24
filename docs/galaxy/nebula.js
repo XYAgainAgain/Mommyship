@@ -158,7 +158,7 @@ const darkFragNode = /*@__PURE__*/ Fn(() => {
   const warp = noise(rotated.mul(3.0).add(darkVPhase)).mul(0.15);
   const dist = length(rotated).add(warp);
   If(dist.greaterThan(0.5), () => { Discard(); });
-  const shape = smoothstep(0.5, 0.0, dist).toVar();
+  const shape = smoothstep(0.0, 0.5, dist).oneMinus().toVar();
   shape.mulAssign(shape);
   const tint = mix(vec3(1.0), darkVColor, shape.mul(darkVBrightness));
   return vec4(tint, 1.0);

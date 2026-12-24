@@ -1,6 +1,7 @@
 import { PLANET_SUBTYPES } from './planet-subtypes.js';
 import { escapeHtml } from './escape-html.js';
 import { keplerPeriod, realOrbitKm } from './orbital.js';
+import { parseMK } from './star-params.js';
 
 /* Blocked storage throws, which at module scope kills the whole import chain */
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -22,7 +23,6 @@ let editorMode = lsGet('mommyship-galaxy-editor') === 'true'
   && (Date.now() - lastEditTime < EDITOR_COOLDOWN_MS);
 let editorSystems = null;
 let editorDirty = false;
-let colorPickerOpen = false;
 let deleteTimer = null;
 
 /* A second body's edit flushes the first one's rebake instead of canceling it */
@@ -197,14 +197,6 @@ const MK_COLOR_NAMES = {
   TT: 'T Tauri', PSR: 'Pulsar',
 };
 const MK_LUM_NAMES = { I: 'Supergiant', II: 'Bright Giant', III: 'Giant', IV: 'Subgiant', V: 'Dwarf' };
-const MK_DISPLAY_COLORS = {
-  O: '#99bbff', B: '#aaccff', A: '#eeeeff', F: '#ffffee',
-  G: '#ffee88', K: '#ffaa44', M: '#ff6633',
-  L: '#cc4422', T: '#994433', Y: '#664422',
-  C: '#ff3322', WN: '#9933cc', WC: '#9933cc', WO: '#9933cc',
-  DA: '#eeeeff', DB: '#eeeeff', SD: '#aabbcc',
-  TT: '#ffcc66', PSR: '#aaddff',
-};
 /* "K5V" → "Orange Dwarf" */
 function mkDescriptor(raw) {
   if (!raw) return '';
@@ -525,10 +517,8 @@ function buildEditorPanel(body, id) {
       'Metallic sheen; 0 = dirt, 1 = shiny as hell, but WARNING: high values darken the surface!');
   }
 
-  const mkParsedType = isStar ? parseMKDropdown(body.spectralClass || '').type : '';
-  const mkColor = mkParsedType ? (MK_DISPLAY_COLORS[mkParsedType] || '') : '';
   if (isStar) {
-    const starColor = mkColor || '#aaaaaa';
+    const starColor = parseMK(body.spectralClass).atmoColor;
     html += '<div class="gx-ed-field"><label>Color</label>';
     html += '<span class="gx-ed-color-swatch" style="background:' + starColor + '"></span>';
     html += '<span class="gx-ed-star-hex" id="ed-star-hex" title="Click to copy">' + starColor + '</span>';
@@ -875,11 +865,8 @@ function wireEditorEvents(id) {
   const colorToggle = document.getElementById('ed-color-toggle');
   const colorPicker = document.getElementById('ed-color-picker');
   if (colorToggle && colorPicker) {
-    colorPickerOpen = false;
     colorToggle.addEventListener('click', () => {
-      colorPickerOpen = !colorPickerOpen;
-      colorPicker.classList.toggle('open', colorPickerOpen);
-      if (colorPickerOpen) initColorPicker(body, id, null, captureUndo);
+      if (colorPicker.classList.toggle('open')) initColorPicker(body, id, null, captureUndo);
     });
   }
 
@@ -898,12 +885,9 @@ function wireEditorEvents(id) {
 
   const atmoToggle = document.getElementById('ed-atmo-toggle');
   const atmoPicker = document.getElementById('ed-atmo-picker');
-  let atmoPickerOpen = false;
   if (atmoToggle && atmoPicker) {
     atmoToggle.addEventListener('click', () => {
-      atmoPickerOpen = !atmoPickerOpen;
-      atmoPicker.classList.toggle('open', atmoPickerOpen);
-      if (atmoPickerOpen) initColorPicker(body, id, {
+      if (atmoPicker.classList.toggle('open')) initColorPicker(body, id, {
         key: 'atmosphereTint',
         svId: 'ed-atmo-sv', svCursorId: 'ed-atmo-sv-cursor',
         hueId: 'ed-atmo-hue', hueCursorId: 'ed-atmo-hue-cursor',
@@ -1141,8 +1125,7 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
   const hexLabel = document.getElementById(cfg?.hexLabelId || 'ed-color-hex');
   if (!svSquare || !hueBar) return;
 
-  const mkT = !cfg && body.type === 'star' ? parseMKDropdown(body.spectralClass || '').type : '';
-  const curColor = body.visual?.[key] || (mkT && MK_DISPLAY_COLORS[mkT]) || '#888888';
+  const curColor = body.visual?.[key] || '#888888';
   let [hue, sat, light] = hexToHsl(curColor);
   /* HSL → HSV */
   let sv_s, sv_v;
@@ -1424,15 +1407,14 @@ function wireParentEditor(body, id) {
 }
 
 function resetEditorPopups() {
-  colorPickerOpen = false;
   if (floatingDropdown) floatingDropdown.classList.remove('open');
 }
 
 function escapeColorPicker() {
-  if (colorPickerOpen) {
-    const picker = document.getElementById('ed-color-picker');
-    if (picker) { picker.classList.remove('open'); colorPickerOpen = false; }
-  }
+  document.querySelectorAll('.gx-ed-color-picker.open').forEach(picker => {
+    picker.classList.remove('open');
+    if (picker.contains(document.activeElement)) document.activeElement.blur();
+  });
 }
 
 function toggleEditorMode() {

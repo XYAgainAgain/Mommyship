@@ -53,7 +53,7 @@ const makeMarch = (crescent) => Fn( ( [ volTex, seedVal, color1, color2, density
 
 	} );
 
-	const steps = int( mix( 8.0, 24.0, smoothstep( 800.0, 400.0, cameraDist ) ) );
+	const steps = int( mix( 8.0, 24.0, smoothstep( 400.0, 800.0, cameraDist ).oneMinus() ) );
 	const rayLength = tHit.y.sub( tHit.x );
 	const stepSize = rayLength.div( float( steps ) );
 	const pos = vRayOrigin.add( vRayDir.mul( tHit.x.add( stepSize.mul( dither() ) ) ) ).toVar();

@@ -12,7 +12,7 @@ import { main as orbitFragFn } from './tsl/frag/orbit.tsl.js';
 import { main as starAtlasVertFn } from './tsl/vert/star-atlas.tsl.js';
 import { main as starAtlasFragFn, uAtlas as starUAtlas } from './tsl/frag/star-atlas.tsl.js';
 import { main as planetAtlasVertFn } from './tsl/vert/planet-atlas.tsl.js';
-import { main as planetAtlasFragFn, uAtlas as planetUAtlas, uTime as planetAtlasUTime } from './tsl/frag/planet-atlas.tsl.js';
+import { main as planetAtlasFragFn, uAtlas as planetUAtlas } from './tsl/frag/planet-atlas.tsl.js';
 import { main as planetAtlasLiveFragFn, uParamTex as planetParamTex, uQuality as planetAtlasQuality } from './tsl/frag/planet-atlas-live.tsl.js';
 import { main as torusVertFn, uTime as torusVertUTime } from './tsl/vert/pulsar-torus.tsl.js';
 import { main as torusFragFn, uTime as torusFragUTime } from './tsl/frag/pulsar-torus.tsl.js';
@@ -1562,7 +1562,6 @@ export async function createSystems(scene, camera, renderer) {
       sphereMarkers.instanceMatrix.needsUpdate = true;
     }
 
-    planetAtlasUTime.value = rotationTime;
     if (hasPlanets) {
       const viewPos = camera.position;
 
@@ -1735,7 +1734,7 @@ export async function createSystems(scene, camera, renderer) {
           if (!bwp || !bm) continue;
           const isStar = galaxyData.bodies[bid]?.type === 'star';
           const r = LANDMARK_IDS.has(bid) ? (bid === 'smbh' ? 15 : 0)
-            : MARKER_RADIUS * bm.instanceScale * (isStar ? 2.0 : 1.5);
+            : MARKER_RADIUS * bm.instanceScale * (isStar ? Math.max(2.0, bm.mkRadius || 1) : 1.5);
           if (r > 0 && lineHitsSphere(from, to, bwp, r)) { blocked = true; break; }
         }
         hl.targetFade = blocked ? 0 : 1;

@@ -141,6 +141,8 @@ export function childrenOf(tree) {
   return kids;
 }
 
+const ANCHOR_TYPES = new Set(['free', 'stack', 'surface']);
+
 export function validate(tree) {
   const errors = [];
   const warnings = [];
@@ -154,6 +156,7 @@ export function validate(tree) {
   for (const id of Object.keys(tree.nodes)) {
     const node = tree.nodes[id];
     const p = node.parentId;
+    if (p != null && node.anchor && !ANCHOR_TYPES.has(node.anchor.type)) warnings.push(`${id}: unknown anchor type ${node.anchor.type}, placed as surface`);
     if (p != null && !tree.nodes[p]) { errors.push(`${id}: parent ${p} missing`); continue; }
     let cur = p, hops = 0;
     const seen = new Set([id]);

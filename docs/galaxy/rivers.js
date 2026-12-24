@@ -1,6 +1,7 @@
 /* Also runs as a module worker */
 
 export const MAP_SIZE = 2048; // Texels per side; narrow streams merge at 1024
+export const LAND_GAIN = 1.4; // Continents and sea level, not mountain chains
 const GRID = 400; // Drainage cells per side
 const FAR = 0.25; // Radians to the bank where no river is near
 const LAKE_DEPTH = 0.05, LAKE_AREA = 0.0012; // Minimums: rockyShape height, steradians
@@ -60,7 +61,7 @@ export function createHeight({ terrainSeed, sea, ridges, featureScale, landScale
     const qx = x * featureScale, qy = y * featureScale, qz = z * featureScale, px = qx * freq + 0.37, py = qy * freq + 0.71, pz = qz * freq + 0.13;
     const c1 = noise(px * 2.17, py * 2.17, pz * 2.17, salt + 1), c2 = noise(px * 4.7089, py * 4.7089, pz * 4.7089, salt + 2);
     const broad = noise(px, py, pz, salt) * 0.5 + c1 * 0.225;
-    let height = (broad + c2 * 0.10125) * 1.4 - sea;
+    let height = (broad + c2 * 0.10125) * LAND_GAIN - sea;
     const inland = cubic(clamp01((broad + 0.11) / 0.15));
     if (inland > 0) {
       const along = (ax * qx + ay * qy + az * qz) * rangeStretch;

@@ -1,5 +1,6 @@
 import { createRng, hashString } from './rng.js';
 import { PLANET_SUBTYPES } from './planet-subtypes.js';
+import { LAND_GAIN } from './rivers.js';
 
 const MODE_MAP = Object.fromEntries(PLANET_SUBTYPES.map(s => [s.name, s.mode]));
 
@@ -108,7 +109,7 @@ function rollTerrain(seed, { oceanLevel, moistureOffset, temperature, terrainTyp
   return {
     terrainSeed: landSeed(seed),
     peakHeight: 0.036 * between(0.85, 1.2, height) * Math.max(0.8, Math.min(1.2, gravity ** -0.3)) / Math.max(0.9, featureScale),
-    seaLevel: sea - (oceanLevel * 2 - 1) * 1.4,
+    seaLevel: sea - (oceanLevel * 2 - 1) * LAND_GAIN,
     ridges: between(0.3, 0.98, young),
     snowLine: temperature > 0.65 ? 3 : Math.max(0.12, 0.728 + (temperature - 0.4) * 3 + (snow - 0.5) * 0.3 + aridity * 0.6 + Math.max(0, -sea)),
     groundDetail: between(1, 1.7, ground),

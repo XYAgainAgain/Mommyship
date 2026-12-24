@@ -1,7 +1,7 @@
 import {
 	sub, sin, cos, vec3, Fn, dot, fract, floor, mul, vec4, float, add,
 	Loop, If, Break, abs, clamp, pow, select, log, int, exp,
-	max, min, mix, round, normalize, cross, sqrt, length
+	max, min, mix, round, normalize, cross, sqrt, length, mat3
 } from 'three/tsl';
 
 export const uvToSphere = /*@__PURE__*/ Fn( ( [ uv ] ) => {
@@ -387,7 +387,7 @@ export const distMetric3D = /*@__PURE__*/ Fn( ( [ r, metric ] ) => {
 
 }, { r: 'vec3', metric: 'int', return: 'float' } );
 
-/* vec4( F1, F2, cellId, 0 ) */
+/* Columns: ( F1, F2, cellId ), offset to the nearest cell point, 0 */
 
 export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 
@@ -396,6 +396,7 @@ export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => 
 	const F1 = float( 1e5 ).toVar();
 	const F2 = float( 1e5 ).toVar();
 	const id = float( 0.0 ).toVar();
+	const delta = vec3( 0.0 ).toVar();
 
 	Loop( 3, 3, 3, ( { i, j, k } ) => {
 
@@ -409,6 +410,7 @@ export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => 
 			F2.assign( F1 );
 			F1.assign( d );
 			id.assign( dot( gi.add( g ), vec3( 7.0, 157.0, 113.0 ) ) );
+			delta.assign( r );
 
 		} ).ElseIf( d.lessThan( F2 ), () => {
 
@@ -421,61 +423,22 @@ export const cellNoise3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => 
 	const sqrtF1 = select( metric.equal( 0 ), sqrt( F1 ), F1 );
 	const sqrtF2 = select( metric.equal( 0 ), sqrt( F2 ), F2 );
 
-	return vec4( sqrtF1, sqrtF2, id, 0.0 );
+	return mat3( vec3( sqrtF1, sqrtF2, id ), delta, vec3( 0.0 ) );
 
-}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec4' } );
+}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'mat3' } );
 
-/* Offset to the nearest cell; apart from cellNoise3D because a TSL Fn returns only one node */
-
-export const cellNoise3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
-
-	const gi = floor( p );
-	const f = fract( p );
-	const F1 = float( 1e5 ).toVar();
-	const delta = vec3( 0.0 ).toVar();
-
-	Loop( 3, 3, 3, ( { i, j, k } ) => {
-
-		const g = vec3( float( i ).sub( 1.0 ), float( j ).sub( 1.0 ), float( k ).sub( 1.0 ) );
-		const o = hash33( gi.add( g ).add( vec3( seed ) ) ).mul( 0.5 ).add( 0.5 );
-		const r = g.add( o.mul( jitter ) ).add( sub( 1.0, jitter ).mul( 0.5 ) ).sub( f );
-		const d = distMetric3D( r, metric );
-
-		If( d.lessThan( F1 ), () => {
-
-			F1.assign( d );
-			delta.assign( r );
-
-		} );
-
-	} );
-
-	return delta;
-
-}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec3' } );
-
-/* vec4( crystalVal, F1, cellId, F2 − F1 ) */
+/* Columns: ( crystalVal, cellId, F2 − F1 ), offset to the nearest cell point, 0 */
 
 export const crystals3D = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
 
-	const c0 = cellNoise3D( p, jitter, metric, seed );
-	const c1 = cellNoise3D( p, jitter, metric, seed.add( 23.0 ) );
+	const c0 = cellNoise3D( p, jitter, metric, seed ).toVar();
+	const c1 = cellNoise3D( p, jitter, metric, seed.add( 23.0 ) ).toVar();
 
-	const useC1 = c1.x.lessThan( c0.x );
-	const pri = select( useC1, c1, c0 );
-	const crystalVal = abs( c0.x.sub( c1.x ) );
+	const d0 = c0.element( 0 ), d1 = c1.element( 0 );
+	const useC1 = d1.x.lessThan( d0.x ).toVar();
+	const pri = select( useC1, d1, d0 );
+	const crystalVal = abs( d0.x.sub( d1.x ) );
 
-	return vec4( crystalVal, pri.x, pri.z, pri.y.sub( pri.x ) );
+	return mat3( vec3( crystalVal, pri.z, pri.y.sub( pri.x ) ), select( useC1, c1.element( 1 ), c0.element( 1 ) ), vec3( 0.0 ) );
 
-}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec4' } );
-
-export const crystals3DDelta = /*@__PURE__*/ Fn( ( [ p, jitter, metric, seed ] ) => {
-
-	const c0 = cellNoise3D( p, jitter, metric, seed );
-	const c1 = cellNoise3D( p, jitter, metric, seed.add( 23.0 ) );
-	const d0 = cellNoise3DDelta( p, jitter, metric, seed );
-	const d1 = cellNoise3DDelta( p, jitter, metric, seed.add( 23.0 ) );
-
-	return select( c1.x.lessThan( c0.x ), d1, d0 );
-
-}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'vec3' } );
+}, { p: 'vec3', jitter: 'float', metric: 'int', seed: 'float', return: 'mat3' } );

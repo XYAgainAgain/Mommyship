@@ -39,12 +39,12 @@ export function createLightBuffer({ div = 4 } = {}) {
     prepare(renderer) {
       if (checked) return;
       checked = true;
-      // Three.js r188 relies on this extension to render to half float in WebGL2
-      if (!renderer.backend.isWebGPUBackend && !renderer.backend.gl?.getExtension('EXT_color_buffer_float')) {
+      const gl = renderer.backend.isWebGPUBackend ? null : renderer.backend.gl;
+      // WebGL2 needs either one to draw to half float
+      if (gl && !gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
         for (const t of [target, causticTarget]) {
           t.texture.type = THREE.UnsignedByteType;
           t.dispose();
-          t.texture.dispose();
         }
         causticCleared = false;
       }
@@ -70,12 +70,9 @@ export function createLightBuffer({ div = 4 } = {}) {
       }
       renderer.setRenderTarget(previous);
     },
-    // Three.js r188 frees the texture with its target only if the target has rendered
     dispose() {
       target.dispose();
-      target.texture.dispose();
       causticTarget.dispose();
-      causticTarget.texture.dispose();
     },
   };
 }

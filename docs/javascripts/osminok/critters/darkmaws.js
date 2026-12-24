@@ -146,7 +146,7 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
   const makeUnit = () => {
     const v3 = () => uniform(new THREE.Vector3());
     const R = {
-      alpha: uniform(0), lureAlpha: uniform(0), lureW: uniform(1), lureH: uniform(1), dist: uniform(70), depth: uniform(5000), stalkW: uniform(0.2),
+      alpha: uniform(0), lureAlpha: uniform(0), lureW: uniform(1), lureH: uniform(1), stalkW: uniform(0.2),
       reach: uniform(10), toothSeed: uniform(0), p0: v3(), p1: v3(), p2: v3(), p3: v3(), bodyPhase: uniform(0), water: v3(), haze: v3(), fog: v3(),
       ...Object.fromEntries(SHADED.map((k) => [k, uniform(U[k].value)])),
     };
@@ -234,9 +234,7 @@ export function create({ seed = 1, lightBuffer = null, shared = null } = {}) {
     R.lureW.value = P(10 + pulse * 8);
     R.lureH.value = R.lureW.value * m.aspect;
     R.stalkW.value = P(2);
-    R.dist.value = m.dist;
     R.reach.value = bw * 0.35 * U.reachScale.value;
-    R.depth.value = -y;
     R.bodyPhase.value = ((uCycle.value * Math.round(BODY_HZ * PERIOD)) % 1) * Math.PI * 2;
     for (const k of SHADED) R[k].value = at(k);
     const water = waterAtCPU(-y, R.water.value), hz = hazeCPU(m.dist, R.haze.value);

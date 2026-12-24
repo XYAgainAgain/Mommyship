@@ -302,7 +302,6 @@ export class Renderer {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.theme = theme;
     this.reducedMotion = reducedMotion;
-    this.stats = { glow: 0, text: 0, stack: 0, stackMs: 0 };
     this._showGhost = false;
     // Set by the shell
     this.holdButton = false;
@@ -1104,7 +1103,6 @@ export class Renderer {
     const clarity = this.theme.dive && this.game ? Math.round(clarityAt(depthFor(this.game.lines)) * 100) / 100 : 1;
     const same = prev && this.stackLayer.step === this.themeStep && this.stackLayer.palette === this.divePalette && this.stackLayer.clarity === clarity && prev.length === settled.length && prev.every((b, i) => b === settled[i]);
     if (!same) {
-      const t0 = performance.now();
       const w = COLS * L.C + 2 * m;
       const h = ROWS * L.C + 2 * m;
       const layer = (this.stackCanvas ??= this.#makeCanvas(w, h));
@@ -1118,8 +1116,6 @@ export class Renderer {
       for (const b of settled) high = Math.max(high, b.y);
       const top = high < 0 ? h : Math.max(0, Math.floor((ROWS - 1 - high) * L.C + m + (L.C - this.#glowSize(L.C)) / 2) - 1);
       this.stackLayer = { canvas: layer, blocks: settled, step: this.themeStep, palette: this.divePalette, clarity, top };
-      this.stats.stack++;
-      this.stats.stackMs += performance.now() - t0;
     }
     const { canvas, top } = this.stackLayer;
     if (top >= canvas.height) return;
@@ -1270,7 +1266,6 @@ export class Renderer {
       g.fillRect(m - C * 0.2, m - C * 0.2, C * 0.4, C * 0.4);
     });
     this.glowCache.set(key, s);
-    this.stats.glow++;
     return s;
   }
 
@@ -1434,7 +1429,6 @@ export class Renderer {
       this.liveText.get(live)?.sprite.img.close?.();
       this.liveText.set(live, { key, sprite: s });
     } else this.textCache.set(key, s);
-    this.stats.text++;
     return s;
   }
 

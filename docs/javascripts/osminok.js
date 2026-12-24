@@ -19,6 +19,7 @@ document$.subscribe(function () {
   var reducedMotion = !isDive && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var vw = window.innerWidth;
   var vh = window.innerHeight;
+  var SURFACE_ROW = 0.66; // share of vh; mirrors engine.js and .ocean-surface in osminok.css
 
   function rand(min, max) { return min + Math.random() * (max - min); }
   function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
@@ -130,6 +131,7 @@ document$.subscribe(function () {
     });
   })();
 
+  var topAnimId = null;
   var topBtn = document.querySelector('.md-top');
   if (topBtn) {
     topBtn.childNodes.forEach(function (n) {
@@ -148,9 +150,10 @@ document$.subscribe(function () {
           var t = Math.min((ts - startTime) / duration, 1);
           var ease = 1 - (1 - t) * (1 - t);
           window.scrollTo(0, startY * (1 - ease));
-          if (t < 1) requestAnimationFrame(step);
+          if (t < 1) topAnimId = requestAnimationFrame(step);
         }
-        requestAnimationFrame(step);
+        cancelAnimationFrame(topAnimId);
+        topAnimId = requestAnimationFrame(step);
       }, true);
     }
   }
@@ -621,7 +624,7 @@ document$.subscribe(function () {
       if (now === undefined) now = performance.now();
       var fs = frameSteps(now, lastStormTime);
       lastStormTime = now;
-      var surfaceVisible = !isDive || diveY() < vh * 0.66 + 100;
+      var surfaceVisible = !isDive || diveY() < vh * SURFACE_ROW + 100;
       if (document.hidden || !surfaceVisible || nextLive()) {
         stormAnimId = requestAnimationFrame(stormFrame);
         return;
@@ -882,8 +885,7 @@ document$.subscribe(function () {
         return;
       }
       bubbleCleared = false;
-      /* 0.66 mirrors .ocean-surface's 66vh in osminok.css */
-      var surfaceOnScreen = vh * 0.66 - diveY();
+      var surfaceOnScreen = vh * SURFACE_ROW - diveY();
       var fadeStart = Math.max(0, surfaceOnScreen).toFixed(0);
       var fadeEnd = (Math.max(0, surfaceOnScreen) + 100).toFixed(0);
       var mask = 'linear-gradient(to bottom, transparent ' + fadeStart + 'px, black ' + fadeEnd + 'px)';
@@ -1062,7 +1064,7 @@ document$.subscribe(function () {
       fishCleared = false;
       fishCtx.clearRect(0, 0, vw, vh);
 
-      var surfaceOnScreen = vh * 0.66 - diveY();
+      var surfaceOnScreen = vh * SURFACE_ROW - diveY();
       var fadeStart = Math.max(0, surfaceOnScreen).toFixed(0);
       var fadeEnd = (Math.max(0, surfaceOnScreen) + 100).toFixed(0);
       var mask = 'linear-gradient(to bottom, transparent ' + fadeStart + 'px, black ' + fadeEnd + 'px)';
@@ -1858,7 +1860,7 @@ document$.subscribe(function () {
       creatureFrameCount++;
       creatureCtx.clearRect(0, 0, vw, vh);
 
-      var surfaceOnScreen = vh * 0.66 - diveY();
+      var surfaceOnScreen = vh * SURFACE_ROW - diveY();
       var fadeStart = Math.max(0, surfaceOnScreen).toFixed(0);
       var fadeEnd = (Math.max(0, surfaceOnScreen) + 100).toFixed(0);
       var mask = 'linear-gradient(to bottom, transparent ' + fadeStart + 'px, black ' + fadeEnd + 'px)';
@@ -2302,7 +2304,6 @@ document$.subscribe(function () {
     var nextPassbyDist = 500 + Math.random() * 1000;
     var lastAmbientPassby = Date.now();
     var nextAmbientInterval = rand(8000, 20000);
-    var prevDepth = 0;
 
     var lurkingLoaded = false;
     var depthsLoaded = false;
@@ -2372,14 +2373,13 @@ document$.subscribe(function () {
       playBuffer('plunge' + idx, masterGain);
     }
 
-    function surface(sound) {
+    function surface() {
       hasPlunged = false;
       filterSlammed = false;
       filterHeldUntil = 0;
       stormFilter.frequency.cancelScheduledValues(ctx.currentTime);
       /* The cancel can strand a ramp midway, and dive-next's waves cross the line with no scroll to correct it */
       if (isNext) reopen(0.3);
-      if (!sound) return;
       lastSurfaceTime = Date.now();
       if (isNext) { shot('surfacing', 2); return; }
       var sIdx;
@@ -2435,7 +2435,7 @@ document$.subscribe(function () {
     function waterline(under, kind) {
       wasUnder = under;
       if (kind === 'plunge') plunge();
-      else if (kind === 'surface') surface(true);
+      else if (kind === 'surface') surface();
       else if (kind === 'wash') wash();
       else if (kind === 'emerge') emerge();
       else sink();
@@ -2529,7 +2529,7 @@ document$.subscribe(function () {
         var surfacePx = vh * 0.5;
         if (!hasPlunged && diveY() > surfacePx) plunge();
 
-        if (hasPlunged && diveY() <= surfacePx && Date.now() - lastSurfaceTime > 3000) surface(true);
+        if (hasPlunged && diveY() <= surfacePx && Date.now() - lastSurfaceTime > 3000) surface();
       }
 
       function tryPassby() {
@@ -2594,8 +2594,6 @@ document$.subscribe(function () {
         nextAmbientInterval = rand(8000, 20000);
         tryPassby();
       }
-
-      prevDepth = depth;
     }
 
     return {
@@ -2962,7 +2960,7 @@ document$.subscribe(function () {
         /* A sine, since a linear parallax leaves the screen at depth */
         var snowOff = Math.sin(diveY() * 0.0004) * vh * 0.15;
         snowContainer.style.transform = 'translateY(' + snowOff.toFixed(0) + 'px)';
-        var surfacePx = vh * 0.66;
+        var surfacePx = vh * SURFACE_ROW;
         var clipTop = Math.max(0, surfacePx - diveY());
         var snowClip = clipTop > 0 ? 'inset(' + clipTop.toFixed(0) + 'px 0 0 0)' : 'none';
         if (snowClip !== lastSnowClip) {
@@ -3097,6 +3095,7 @@ document$.subscribe(function () {
       header.style.removeProperty('backdrop-filter');
       header.style.removeProperty('-webkit-backdrop-filter');
     }
+    if (topAnimId) cancelAnimationFrame(topAnimId);
     if (starsAnimId) cancelAnimationFrame(starsAnimId);
     for (var ft = 0; ft < flashTimers.length; ft++) clearTimeout(flashTimers[ft]);
     if (stormAnimId) cancelAnimationFrame(stormAnimId);

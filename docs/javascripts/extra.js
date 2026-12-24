@@ -308,24 +308,6 @@ document.addEventListener("pointerdown", function(e) {
   if (e.target.closest("#header-tray, .header-tray__toggle")) return;
   tray.hidePopover();
 }, { passive: true });
-function positionHeaderTray() {
-  var tray = document.getElementById("header-tray");
-  var toggle = document.querySelector(".header-tray__toggle");
-  if (!tray || !toggle || !tray.matches(":popover-open")) return;
-  var gutter = 8;
-  var btn = toggle.getBoundingClientRect();
-  var width = tray.offsetWidth;
-  var left = btn.left + btn.width / 2 - width / 2;
-  left = Math.max(gutter, Math.min(left, window.innerWidth - width - gutter));
-  var header = document.querySelector(".md-header");
-  var headerBottom = header ? header.getBoundingClientRect().bottom : btn.bottom;
-  tray.style.left = left + "px";
-  tray.style.top = (headerBottom + 8) + "px";
-}
-document.addEventListener("toggle", function(e) {
-  if (e.target.id === "header-tray" && e.newState === "open") positionHeaderTray();
-}, true);
-window.addEventListener("resize", positionHeaderTray);
 
 document$.subscribe(function() {
   updateCurrentTocItem();
@@ -433,11 +415,13 @@ function bindFooterSplit() {
 }
 
 function bindMassholeNav() {
-  if (document.querySelector('.osminok-ocean')) return;
   var topic = document.querySelector('.md-header__topic');
-  if (!topic || topic._massholebound) return;
-  topic.style.cursor = 'pointer';
+  if (!topic) return;
+  topic.style.cursor = document.querySelector('.osminok-ocean') ? '' : 'pointer';
+  if (topic._massholebound) return;
   topic.addEventListener('click', function() {
+    /* Checked per click: instant navigation keeps the header */
+    if (document.querySelector('.osminok-ocean')) return;
     sessionStorage.setItem('mommyship-return-url', window.location.href);
     /* Absolute: __config.base goes stale under navigation.instant and 404s from nested pages */
     window.location.href = '/galaxy.html';

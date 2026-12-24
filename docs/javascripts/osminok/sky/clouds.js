@@ -26,7 +26,7 @@ export const CLOUD_TIERS = {
 // A larger share shows the march's slices; an 8-bit history stalls up to 0.5 / KEEP_NEW levels off
 const KEEP_NEW = 0.15;
 const STALE = 0.5; // s between renders
-// m/s per m/s of wind; mirrors update()'s offsets
+// m/s per m/s of wind
 const DRIFT_X = 1.4, DRIFT_Z = 0.2;
 const ROIL_TURN = 150; // s per turn at speed 1
 
@@ -265,9 +265,9 @@ export function createClouds(u, tierName = 'high') {
     },
     update(dt) {
       const wind = u.wind.value;
-      offs[0] = (offs[0] + (wind * 1.4 * dt) / SHAPE_XZ) % 1;
+      offs[0] = (offs[0] + (wind * DRIFT_X * dt) / SHAPE_XZ) % 1;
       offs[1] = (offs[1] + (0.9 * dt) / SHAPE_Y) % 1;
-      offs[2] = (offs[2] + (wind * 0.2 * dt) / SHAPE_XZ) % 1;
+      offs[2] = (offs[2] + (wind * DRIFT_Z * dt) / SHAPE_XZ) % 1;
       offs[3] = (offs[3] + (wind * 0.5 * dt) / WARP) % 1;
       offs[4] = (offs[4] - (wind * 0.15 * dt) / WARP) % 1;
       offs[5] = (offs[5] + (0.35 * dt) / WARP) % 1;

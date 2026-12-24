@@ -104,8 +104,6 @@ function segCircleT(x1, z1, x2, z2, r) {
   return [Math.max(0, t0), Math.min(1, t1)];
 }
 
-const HIDDEN_ZONE_ELLIPSES = new Set(['core', 'a-b', 'rim', 'arm-1', 'arm-2', 'arm-3']);
-
 /* Mirrors .gx-m2-lightmap in galaxy.css */
 const LM_FILTER = 'brightness(1.12) contrast(1.16)';
 
@@ -788,7 +786,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     c.setLineDash([0.5, 0.4]);
     for (const zid in data.zones) {
       const zone = data.zones[zid];
-      if (!zone.position || !zone.radius || HIDDEN_ZONE_ELLIPSES.has(zid)) continue;
+      if (!zone.position || !zone.radius || HIDDEN_ZONES.has(zid)) continue;
       const ex = sx(zone.position.x), ez = sz(zone.position.z);
       const a = zone.radius.rx * k, b = zone.radius.rz * k;
       const rot = (zone.rotation || 0) * Math.PI / 180;

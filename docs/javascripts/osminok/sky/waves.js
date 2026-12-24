@@ -260,7 +260,7 @@ export function createWaves({ height = 50, period = 11, lengthPeriod = period, p
   };
   const ampOf = (j, env) => (j === 0 ? g[0].amp.mul(vec4(env, env, 1, 1)) : g[j].amp);
 
-  /* (height m, dx/dx0 where 0 is a cusp, slope). No setLayout: three r184 builds invalid WGSL from one reading these uniforms */
+  /* (height m, dx/dx0 where 0 is a cusp, slope) */
   const cutWave = (x, z, ph = null) => {
     let x0 = x;
     for (let it = 0; it < NEWTON; it++) {

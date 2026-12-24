@@ -42,7 +42,7 @@ export const main = /*@__PURE__*/ Fn( ( [ boxScale, majorR, minorR, ySquash, lig
 
 	} );
 
-	const steps = int( mix( minSteps, maxSteps, smoothstep( 1200.0, 400.0, uCameraDist ) ) );
+	const steps = int( mix( minSteps, maxSteps, smoothstep( 400.0, 1200.0, uCameraDist ).oneMinus() ) );
 	const rayLength = tHit.y.sub( tHit.x );
 	const stepSize = rayLength.div( float( steps ) );
 	const pos = vRayOrigin.add( vRayDir.mul( tHit.x ) ).toVar();

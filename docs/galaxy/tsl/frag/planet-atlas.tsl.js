@@ -1,4 +1,4 @@
-import { Discard, Fn, If, dot, float, fract, int, max, mix, normalize, screenCoordinate, texture, uniform, varyingProperty, vec4 } from 'three/tsl';
+import { Discard, Fn, If, dot, float, fract, int, max, mix, normalize, screenCoordinate, texture, varyingProperty, vec4 } from 'three/tsl';
 
 const vUv = varyingProperty( 'vec2', 'vUv' );
 const vLayer = varyingProperty( 'float', 'vLayer' );
@@ -9,8 +9,6 @@ const vLightDir = varyingProperty( 'vec3', 'vLightDir' );
 const vSphereNormal = varyingProperty( 'vec3', 'vSphereNormal' );
 
 export const uAtlas = texture( null );
-/* Unused here, though systems.js sets it every frame */
-export const uTime = uniform( float( 0 ) );
 
 export const main = /*@__PURE__*/ Fn( () => {
 
