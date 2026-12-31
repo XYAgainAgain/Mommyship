@@ -19,7 +19,7 @@ Welcome to Mommyship! This is a mildly friendlier, broader, more robust, and eve
 - **[Shipbreaker's Toolkit](shipbreakers-toolkit/index.md):** Ships, Crewmembers, space travel, operating costs, & ship combat.
 - **[D.A.V.E. Pilot Manual](dave-pilot-manual.md):** Design & pilot your very own **D**efense **A**nd **V**iolent **E**ncounter droid!
 
-Mommyship was created by 2 big nerds, **Jaz** & **Sam**, to fill some gaps in the original system. It's since branched out a fair bit. Much love & respect to the OG, of course. Heads up, Wardens will still need the official **Warden's Operations Manual**, available in the Core Kit from TKG (link above). *Support those devs!*
+Mommyship was created by 2 big nerds, **Jaz** & **Sam**, to fill some gaps in the original system. It's since [branched out a fair bit](galaxy.html). Much love & respect to the OG, of course. Heads up, Wardens will still need the official **Warden's Operations Manual**, available in the Core Kit from TKG (link above). *Support those devs!*
 
 <div id="home-buttons-slot"></div>
 
