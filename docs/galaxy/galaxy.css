@@ -925,26 +925,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
 
 .gx-p-text { font-size: 12pt; color: #c0c0d0; line-height: 1.6; white-space: pre-line; }
 
-.gx-p-child {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 9px;
-  background: rgba(26, 26, 46, 0.4);
-  border: 1px solid rgba(131, 50, 172, 0.1);
-  border-radius: 5px;
-  cursor: pointer;
-  margin-bottom: 3px;
-  font-size: 12pt;
-  font-weight: 600;
-  transition: all 0.15s;
-}
-
-.gx-p-child:hover { background: var(--gx-hover); border-color: var(--gx-border); }
-
-.gx-p-child-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.gx-p-child-type { margin-left: auto; font-size: 11pt; color: var(--gx-text-muted); text-transform: capitalize; }
-
 .gx-p-lane {
   display: inline-block;
   font-size: 11pt;
@@ -1475,8 +1455,6 @@ html:not(.pwa-standalone) #open-page-row { display: none; }
   border-color: var(--gx-accent);
 }
 
-.gx-ed-auto { color: var(--gx-text-dim); }
-.gx-ed-auto:focus { color: var(--gx-text); }
 .gx-ed-auto-btn {
   font-size: 8pt;
   font-weight: 700;

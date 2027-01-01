@@ -380,10 +380,6 @@ body,
   stroke-linecap: round;
 }
 
-[data-md-color-scheme="slate"] .md-search__input::placeholder {
-  color: rgba(255, 250, 255, 0.5);
-}
-
 :root {
   --md-text-font: var(--picked-font, "League Spartan", sans-serif);
   --md-code-font: var(--picked-font, "League Spartan", monospace);

@@ -83,8 +83,7 @@ body:has(.osminok-ocean) .md-header {
 }
 
 body:has(.osminok-ocean) .md-footer,
-body:has(.osminok-ocean) .md-footer-meta,
-body:has(.osminok-ocean) .md-footer-nav {
+body:has(.osminok-ocean) .md-footer-meta {
   background: transparent !important;
 }
 
