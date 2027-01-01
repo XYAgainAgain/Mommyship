@@ -1,4 +1,5 @@
 import { escapeHtml } from './escape-html.js';
+import { SHEET } from './panel-sheet.js';
 
 let ctx = null;
 const selectBody = (id) => ctx.selectBody(id);
@@ -6,7 +7,7 @@ const flyToBody = (id) => ctx.flyToBody(id);
 
 function buildSystemTree(bodyId) {
   if (!ctx.galaxyData?.bodies[bodyId]) return null;
-  /* Depth caps here and below: a cyclic parentId would freeze the tab */
+  /* Depth caps here and below, because a cyclic parentId freezes the tab */
   let rootId = bodyId, rootGuard = 0;
   while (ctx.galaxyData.bodies[rootId]?.parentId && rootGuard++ < 16) rootId = ctx.galaxyData.bodies[rootId].parentId;
   const childrenOf = new Map();
@@ -29,7 +30,6 @@ function buildSystemTree(bodyId) {
   return { root: buildNode(rootId), ancestry, selectedId: bodyId };
 }
 
-/* expandMode: 'hover' or 'full' */
 function renderTreeHTML(tree, expandMode) {
   if (!tree) return '';
   const { ancestry, selectedId } = tree;
@@ -99,6 +99,18 @@ function buildSystemIndex() {
   return html;
 }
 
+const title = document.getElementById('navi-title');
+/* At 2× text size the title is wider than its column */
+function fitTitle() {
+  title.style.fontSize = '';
+  const text = document.createRange();
+  text.selectNodeContents(title);
+  const need = text.getBoundingClientRect().width, room = title.clientWidth;
+  if (room && need > room + 1) title.style.fontSize = parseFloat(getComputedStyle(title).fontSize) * room / need + 'px';
+}
+document.fonts?.ready.then(fitTitle);
+window.addEventListener('resize', fitTitle);
+
 let naviOpen = false;
 let naviIndexShown = false;
 
@@ -134,6 +146,7 @@ function setNaviOpen(open) {
   btn.setAttribute('aria-pressed', String(open));
   document.body.classList.toggle('gx-navi-open', open);
   updateNavicomputer(ctx.selectedId);
+  if (open) fitTitle();
 }
 
 const NAVI_HISTORY_MAX = 10;
@@ -151,7 +164,6 @@ function naviPush(id) {
   updateNaviButtons();
 }
 
-/* Skips ids the editor has deleted */
 function naviTarget(dir) {
   let i = naviCursor + dir;
   while (i >= 0 && i < naviHistory.length && !ctx.galaxyData?.bodies[naviHistory[i]]) i += dir;
@@ -178,10 +190,23 @@ function naviStep(dir) {
   updateNaviButtons();
 }
 
+const saveNavi = () => ({ open: naviOpen, steps: naviHistory, at: naviCursor });
+function restoreNavi({ open, steps, at }) {
+  naviHistory.splice(0, Infinity, ...steps);
+  naviCursor = at;
+  updateNaviButtons();
+  if (open) setNaviOpen(true);
+}
 
 function hideNaviIndex() { naviIndexShown = false; }
 
-/* Called at module load so the panel answers clicks before init() */
+function pickAndFly(id) {
+  if (SHEET.matches) setNaviOpen(false);
+  selectBody(id);
+  flyToBody(id);
+}
+
+/* Called at module load, so the panel answers clicks before init() */
 function bindNavicomputer(c) {
   ctx = c;
   document.getElementById('btn-navi').addEventListener('click', () => setNaviOpen(!naviOpen));
@@ -197,6 +222,8 @@ function bindNavicomputer(c) {
     const el = e.target.closest('[data-id]');
     if (!el) return;
     naviIndexShown = false;
+    /* The full-width panel covers the place */
+    if (SHEET.matches) { pickAndFly(el.dataset.id); return; }
     selectBody(el.dataset.id);
   });
   naviBodyEl.addEventListener('contextmenu', (e) => {
@@ -204,9 +231,8 @@ function bindNavicomputer(c) {
     const el = e.target.closest('[data-id]');
     if (!el) return;
     naviIndexShown = false;
-    selectBody(el.dataset.id);
-    flyToBody(el.dataset.id);
+    pickAndFly(el.dataset.id);
   });
 }
 
-export { bindNavicomputer, buildSystemTree, renderTreeHTML, updateNavicomputer, naviPush, naviStep, naviHistory, IS_MAC, hideNaviIndex };
+export { bindNavicomputer, buildSystemTree, renderTreeHTML, updateNavicomputer, naviPush, naviStep, naviHistory, IS_MAC, hideNaviIndex, saveNavi, restoreNavi };

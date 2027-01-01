@@ -1,7 +1,7 @@
 /* Mirrors the nebula in skybox.tsl.js and the distant galaxies in background.js */
 import { createRng } from './rng.js';
 import { FIRMAMENT_GAL_SEED, GAL, GAL_HUE_FAMILIES } from './firmament-config.js';
-import { perlin3d, buildPermutationTable } from './volume-bake.js';
+import { perlin3d, buildPermutationTable } from './perlin.js';
 
 const NEB_RES = 512;
 const GAL_RES = 2048;
@@ -31,6 +31,10 @@ export const CANVAS_FILTER = (() => {
 })();
 /* CSS px; matches blur(0.6px) on .gx-m2-stars, since canvas blur reads crisper than Firefox's CSS one */
 const STAR_BLUR = 0.65;
+/* Stretching a capped star canvas to the screen adds the rest */
+const STAR_BLUR_STRETCHED = 0.6;
+/* Device px per CSS px; a blurred sky has no detail past it */
+export const SKY_DPR = 2;
 /* CSS px; mirrors .gx-m2-bg in galaxy.css */
 const BG_BLUR = 0.5;
 
@@ -49,7 +53,6 @@ function cloudCD(x, y, z, seed, perm) {
   return Math.sin(perlin3d(x + seed, y + seed, z + seed, perm) * 7) * 0.5 + 0.5;
 }
 
-/* Fractional octaves fade the last one in */
 function cloudNoise(x, y, z, frq, seed, octaves, perm) {
   let n = 0, gain = 1;
   for (let i = 0; i < 8; i++) {
@@ -62,10 +65,13 @@ function cloudNoise(x, y, z, frq, seed, octaves, perm) {
   return n;
 }
 
-function renderGalaxies() {
+/* The part to draw, in px of the whole picture */
+function renderGalaxies({ x, y, w, h }) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = GAL_RES;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
+  ctx.translate(-x, -y);
   ctx.globalCompositeOperation = 'lighter';
   const rng = createRng(FIRMAMENT_GAL_SEED * 7 + 3);
   const TAU = Math.PI * 2;
@@ -146,9 +152,9 @@ export function createFirmament(onReady) {
   const nebCanvas = document.createElement('canvas');
   nebCanvas.width = nebCanvas.height = NEB_RES;
   const nebCtx = nebCanvas.getContext('2d');
-  const img = nebCtx.createImageData(NEB_RES, NEB_RES);
+  let img = nebCtx.createImageData(NEB_RES, NEB_RES);
   const perm = buildPermutationTable(createRng(nebSeed));
-  let galCanvas = null;
+  let galaxies = null;
   let ready = false;
   let row = 0;
 
@@ -177,7 +183,7 @@ export function createFirmament(onReady) {
       return;
     }
     nebCtx.putImageData(img, 0, 0);
-    galCanvas = renderGalaxies();
+    img = null;
     ready = true;
     onReady?.();
   }
@@ -201,7 +207,7 @@ export function createFirmament(onReady) {
     atlas.width = cols * cell;
     atlas.height = Math.ceil(liveStars.length / cols) * cell;
     const a = atlas.getContext('2d');
-    a.filter = 'blur(' + STAR_BLUR * dpr + 'px)';
+    a.filter = 'blur(' + (dpr < window.devicePixelRatio ? STAR_BLUR_STRETCHED : STAR_BLUR) * dpr + 'px)';
     liveStars.forEach((s, i) => {
       s.ax = (i % cols) * cell;
       s.ay = Math.floor(i / cols) * cell;
@@ -212,42 +218,57 @@ export function createFirmament(onReady) {
     atlasDpr = dpr;
   }
 
-  /* Sized only while a repaint runs */
+  function drawGalaxies(c, scale, { side, x, y, w, h }) {
+    const toPx = GAL_RES / side, x0 = Math.max(0, Math.floor(x * toPx) - 2), y0 = Math.max(0, Math.floor(y * toPx) - 2);
+    const x1 = Math.min(GAL_RES, Math.ceil((x + w) * toPx) + 2), y1 = Math.min(GAL_RES, Math.ceil((y + h) * toPx) + 2);
+    let g = galaxies;
+    if (!g || g.x > x0 || g.y > y0 || g.x + g.w < x1 || g.y + g.h < y1) {
+      g = galaxies = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      g.canvas = renderGalaxies(g);
+    }
+    c.drawImage(g.canvas, g.x * scale, g.y * scale, g.w * scale, g.h * scale);
+  }
+
   let flat = null;
 
-  /* side is in CSS px */
-  function paintBase(canvas, side, dpr) {
-    if (!ready) return false;
-    const s = Math.ceil(side);
-    const px = Math.round(s * dpr);
+  /* The part is in CSS px on whole device px, of a sky side px across. widest is the largest part this view asks for. */
+  function paintBase(canvas, { side, x, y, w, h }, widest, dpr) {
+    if (!ready) return;
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
     const bctx = canvas.getContext('2d', { alpha: false });
-    if (canvas.width !== px || canvas.height !== px) canvas.width = canvas.height = px;
-    if (canvas.style.width !== s + 'px') canvas.style.width = canvas.style.height = s + 'px';
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
     bctx.setTransform(1, 0, 0, 1, 0, 0);
     bctx.fillStyle = '#000';
-    bctx.fillRect(0, 0, px, px);
-    /* Paints flat, then lands in one blurred draw: a filter per star costs a blur pass each */
+    bctx.fillRect(0, 0, pw, ph);
+    /* One blurred draw at the end: a filter per star costs a blur pass each */
     let c = bctx;
     if (CANVAS_FILTER) {
       if (!flat) flat = document.createElement('canvas');
-      flat.width = flat.height = px;
+      flat.width = pw;
+      flat.height = ph;
       c = flat.getContext('2d', { alpha: false });
       c.fillStyle = '#000';
-      c.fillRect(0, 0, px, px);
+      c.fillRect(0, 0, pw, ph);
     }
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.setTransform(dpr, 0, 0, dpr, -x * dpr, -y * dpr);
     c.imageSmoothingEnabled = true;
     c.imageSmoothingQuality = 'high';
-    c.drawImage(nebCanvas, 0, 0, s, s);
+    const whole = Math.ceil(side);
+    c.drawImage(nebCanvas, 0, 0, whole, whole);
     c.globalCompositeOperation = 'lighter';
-    const scale = s / GAL_RES;
-    c.drawImage(galCanvas, 0, 0, s, s);
+    const scale = whole / GAL_RES;
+    drawGalaxies(c, scale, widest);
     for (const st of stars) {
       if (st.live) continue;
       c.globalAlpha = st.baseA * 0.8;
       c.fillStyle = st.color;
-      const sz = Math.max(1.2, st.r * 1.8);
-      c.fillRect(st.x * scale, st.y * scale, sz, sz);
+      const sz = Math.max(1.2, st.r * 1.8), left = st.x * scale, top = st.y * scale;
+      if (left < x + w && top < y + h && left + sz > x && top + sz > y) c.fillRect(left, top, sz, sz);
     }
     c.globalCompositeOperation = 'source-over';
     c.globalAlpha = 1;
@@ -258,10 +279,8 @@ export function createFirmament(onReady) {
       bctx.filter = 'none';
       flat.width = flat.height = 0;
     }
-    return true;
   }
 
-  /* time is rotationTime, so Pause freezes the twinkle too */
   function drawStars(ctx, dx, dz, side, viewW, viewH, time, dpr) {
     if (!ready) return;
     const scale = side / GAL_RES;

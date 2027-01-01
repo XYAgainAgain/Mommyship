@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
   <title>CUCKBLOX ▣ Recreation Terminal</title>
   <meta name="color-scheme" content="dark">
+  <meta name="darkreader-lock">
   <link rel="icon" href="/assets/favicon.png">
   <link rel="preload" href="fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <style>
@@ -29,7 +30,6 @@
       overscroll-behavior: none;
     }
 
-    /* --viewport-h comes from the script in the head */
     #screen {
       display: block;
       width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
@@ -42,7 +42,7 @@
       outline: none;
     }
 
-    /* CRT effects stay in CSS, so the compositor draws them and the canvas never has to */
+    /* CRT effects in CSS: the compositor draws them, not the canvas */
     .terminal {
       position: relative;
       margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -302,7 +302,7 @@
       border: 2px solid var(--phosphor);
     }
 
-    /* Pinned to the corner, since in flow it sits below the terminal and overflows the window */
+    /* In flow it sits below the terminal and overflows the window */
     .visually-hidden {
       position: absolute;
       top: 0;
@@ -354,7 +354,7 @@
   </div>
   <p id="live" class="visually-hidden" aria-live="polite"></p>
   <script type="module" src="src/cuckblox.js"></script>
-  <!-- This page doesn't load pwa.js, which registers the service worker elsewhere -->
+  <!-- pwa.js does this on other pages -->
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>
 </html>

@@ -3,10 +3,243 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="darkreader-lock">
   <title>The Known Galaxy</title>
+  <!-- Arrival from a JUMP: light first, then warp until the map is ready -->
+  <style>
+    html.gx-lit { background: #8f70ec; }
+    html.gx-lit::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 100000;
+      pointer-events: none;
+      background: radial-gradient(circle 150vmax, #efe8ff, #c3b0ff 18%, #8f70ec 46%, #6243cc 75%, transparent);
+    }
+    html:is(.gx-lit, .gx-warp) .gx-loading.fade-out { transition: none; }
+    /* Just under .gx-loading */
+    .gx-warp-view {
+      position: fixed;
+      inset: 0;
+      z-index: 9998;
+      overflow: clip;
+      pointer-events: none;
+    }
+    .gx-warp-tinted, .gx-warp-sky, .gx-warp-tinted::after {
+      position: absolute;
+      inset: 0;
+    }
+    .gx-warp-tinted { isolation: isolate; background: #000; }
+    .gx-warp-sky, .gx-warp-clouds {
+      display: grid;
+      grid-template: 100% / 100%;
+      place-items: center;
+      > * { grid-area: 1 / 1; }
+    }
+    .gx-warp-tinted + .gx-warp-sky { opacity: 0.75; }
+    .gx-warp-clouds canvas {
+      inline-size: 100%;
+      block-size: 100%;
+      will-change: opacity;
+    }
+    .gx-warp-sky > canvas { will-change: scale, opacity; }
+    .gx-warp-tinted::after {
+      content: "";
+      mix-blend-mode: multiply;
+      /* Mirrors dopplerTint in page-warp.js; 63vmax is the warp's full radius on a wide screen */
+      background: radial-gradient(circle 63vmax, #8fb0ff 14%, #b3bcff 32%, #dccfff 55%, #ff7785 81%);
+    }
+    html.gx-warp {
+      .gx-loading { background: none; align-items: end; padding-block-end: 9vh; }
+      .gx-loading-content { gap: 12px; }
+      .gx-loading-spinner { display: none; }
+      .gx-loading-text, .gx-loading-hint, .gx-loading-exit {
+        padding: 0.6em 1em 0.5em;
+        border-radius: 6px;
+        background: rgb(13 13 26 / 0.65);
+        animation: gx-warp-show 1.2s ease-out both;
+      }
+      .gx-loading-text { min-block-size: 0; animation-delay: 10s; }
+    }
+    @keyframes gx-warp-show {
+      from { opacity: 0; }
+      to { opacity: 0.75; }
+    }
+  </style>
+  <script>
+    (function () {
+      var root = document.documentElement, lit = 0, HOLD = 800, FADE = 900, MAP_WAIT = 350, WARP_WAIT = 5000;
+      try {
+        lit = Number(sessionStorage.getItem('mommyship-jump-light'));
+        sessionStorage.removeItem('mommyship-jump-light');
+      } catch (e) { }
+      if (!(Date.now() - lit < 20000)) return;
+      root.classList.add('gx-lit');
+      var fade, warp = null, to3D = /^#3d/i.test(location.hash), flies = !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      /* The warp lifts the light when it starts */
+      if (to3D && flies) HOLD = WARP_WAIT;
+      try {
+        /* The hold is a keyframe, because a delay or timer fires late while the 3D view blocks the page */
+        fade = root.animate([{ opacity: 1 }, { opacity: 1, offset: HOLD / (HOLD + FADE), easing: 'ease-out' }, { opacity: 0 }],
+          { duration: HOLD + FADE, fill: 'forwards', pseudoElement: '::before' });
+      } catch (e) {
+        root.classList.remove('gx-lit');
+        return;
+      }
+      function lift() { if (root.classList.contains('gx-lit')) fade.currentTime = Math.max(fade.currentTime || 0, HOLD); }
+      function ready() {
+        var loading = document.getElementById('gx-loading');
+        return !!document.body && (loading ? loading.classList.contains('fade-out') : document.readyState !== 'loading');
+      }
+      var watch = new MutationObserver(function () {
+        if (!ready()) return;
+        watch.disconnect();
+        if (warp && fade.currentTime < HOLD) warp.stop();
+        requestAnimationFrame(lift);
+      });
+      watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+      fade.finished.then(function () {
+        watch.disconnect();
+        root.classList.remove('gx-lit');
+        fade.cancel();
+      });
+
+      function fly(quick) {
+        if (ready() || document.hidden || !flies) return;
+        var code = document.createElement('script'), view = document.createElement('div'), flight = null, landing = false;
+        /* 0–1; 270.18 is the ring's circumference */
+        function loaded() {
+          var ring = document.getElementById('gx-loading-progress');
+          return ring && ring.style.strokeDashoffset ? 1 - parseFloat(ring.style.strokeDashoffset) / 270.18 : 0;
+        }
+        function hid() { if (document.hidden) stop(); }
+        function resized() { flight.resize(); }
+        function stop() {
+          if (!warp) return;
+          warp = null;
+          code.remove();
+          view.remove();
+          eyes.disconnect();
+          removeEventListener('resize', resized);
+          removeEventListener('pagehide', stop);
+          document.removeEventListener('visibilitychange', hid);
+          root.classList.remove('gx-warp');
+          delete window.gxWarp;
+          if (window.gxArrival) window.gxArrival.drop();
+          delete window.gxArrival;
+          lift();
+        }
+        var eyes = new MutationObserver(function () {
+          var hint = document.getElementById('gx-loading-hint');
+          if (hint && hint.classList.contains('gx-loading-error')) { stop(); return; }
+          if (!flight) return;
+          if (landing) { if (!ready()) stop(); return; }
+          if (!ready()) { flight.progress(loaded()); return; }
+          landing = true;
+          /* Two frames, so the map is on the screen before the warp thins out */
+          requestAnimationFrame(function () { requestAnimationFrame(function () {
+            if (!warp) return;
+            try { flight.land(stop, window.gxArrival); } catch (e) { stop(); console.warn('No landing:', e); }
+          }); });
+        });
+        warp = { stop: stop };
+        view.className = 'gx-warp-view';
+        view.setAttribute('aria-hidden', 'true');
+        code.src = 'galaxy/arrive-warp.js';
+        code.onerror = stop;
+        code.onload = function () {
+          if (!warp) { delete window.gxWarp; return; }
+          if (ready() || !root.classList.contains('gx-lit') || fade.currentTime >= HOLD) { stop(); return; }
+          try {
+            root.appendChild(view);
+            flight = window.gxWarp(view, matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
+          } catch (e) { stop(); console.warn('No warp on arrival:', e); return; }
+          root.classList.add('gx-warp');
+          addEventListener('resize', resized);
+          if (quick) requestAnimationFrame(function () { requestAnimationFrame(lift); });
+        };
+        eyes.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
+        addEventListener('pagehide', stop);
+        document.addEventListener('visibilitychange', hid);
+        document.head.appendChild(code);
+      }
+      if (to3D) fly(true);
+      else setTimeout(fly, MAP_WAIT);
+    })();
+  </script>
   <link rel="icon" href="assets/favicon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0d0d1a">
+  <!-- Must precede every module and preload -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three":         "./vendor/three/build/three.module.js",
+      "three/webgpu":  "./vendor/three/build/three.webgpu.js",
+      "three/tsl":     "./vendor/three/build/three.tsl.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+  <script>
+    /* pwa-build.py fills these; the dev server leaves them empty */
+    window.gxFiles = { map: [], galaxy: [] };
+    window.gxStart = (function () {
+      function read(store, key) { try { return window[store].getItem(key); } catch (e) { return null; } }
+      var params = new URLSearchParams(location.search);
+      /* iPads report as Macs */
+      var touch = matchMedia('(hover: none) and (pointer: coarse)').matches
+        || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+      /* Mirrors mark3DOpen in session.js */
+      var crashed = touch && read('sessionStorage', 'mommyship-galaxy-3d-open') === '1';
+      /* Mirrors readAddress in address.js */
+      var hash = location.hash;
+      try { hash = decodeURIComponent(hash); } catch (e) { }
+      var asked = (/^#([23]d)(?:\/|$)/i.exec(hash) || /^([23]d)$/.exec(params.get('view')) || [])[1];
+      asked = asked && asked.toLowerCase();
+      var saved = read('localStorage', 'mommyship-galaxy-view');
+      /* A #? link opens in 2D, which starts faster */
+      var view = params.has('booth') ? '3d' : crashed ? '2d' : asked || (/^#\?/.test(hash) ? '2d' : saved === '2d' || saved === '3d' ? saved : touch ? '2d' : '3d');
+      var pressed = null;
+
+      function fetchAhead(files) {
+        files.forEach(function (file) {
+          var link = document.createElement('link');
+          link.rel = /\.js$/.test(file) ? 'modulepreload' : 'preload';
+          if (link.rel === 'preload') {
+            link.as = 'fetch';
+            link.crossOrigin = 'anonymous';
+          }
+          link.href = file;
+          document.head.appendChild(link);
+        });
+      }
+      function onKey(e) {
+        if ((e.key === '2' || e.key === '3') && !e.ctrlKey && !e.altKey && !e.metaKey) pressed = e.key + 'd';
+      }
+      document.addEventListener('keydown', onKey);
+
+      fetchAhead(window.gxFiles.map);
+      if (!read('localStorage', 'mommyship-galaxy-data')) fetchAhead(['galaxy/galaxy.json']);
+      var adapter = null;
+      if (view === '3d') {
+        if (params.get('webgl') === '1') fetchAhead(window.gxFiles.galaxy);
+        else {
+          adapter = navigator.gpu
+            ? navigator.gpu.requestAdapter({ featureLevel: 'compatibility' }).catch(function () { return null; })
+            : Promise.resolve(null);
+          adapter.then(function (found) { if (found) fetchAhead(window.gxFiles.galaxy); });
+        }
+      }
+      return {
+        view: view, asked: asked, touch: touch, crashed: crashed, adapter: adapter,
+        takeKeys: function () {
+          document.removeEventListener('keydown', onKey);
+          return pressed;
+        }
+      };
+    })();
+  </script>
   <link rel="stylesheet" href="galaxy/galaxy.css">
 </head>
 <body>
@@ -29,8 +262,8 @@
         <circle class="gx-loading-head" id="gx-loading-head" cx="50" cy="7" r="3" fill="#41ead4"/>
       </svg>
       <div class="gx-loading-text" id="gx-loading-text">Loading the galaxy engine...</div>
-      <div class="gx-loading-hint" id="gx-loading-hint" hidden></div>
-      <a class="gx-btn gx-loading-exit" id="gx-loading-exit" hidden>Back to the 2D Map</a>
+      <div class="gx-loading-hint" id="gx-loading-hint" role="alert" hidden></div>
+      <button type="button" class="gx-btn gx-loading-exit" id="gx-loading-exit" hidden>Back to the 2D Map</button>
     </div>
   </div>
 
@@ -41,7 +274,8 @@
       var last = Date.now();
       var state = 'loading';
       /* Cold-cache shader compiles can sit 20–40 s on one step */
-      var watchdog = setInterval(function () {
+      var watchdog = setInterval(watch, 5000);
+      function watch() {
         if (state !== 'loading') return;
         var quiet = Date.now() - last;
         if (quiet > 45000) {
@@ -51,7 +285,7 @@
           hintEl.hidden = false;
           hintEl.textContent = 'Taking a while, probably first-run shader compiling. Hang tight...';
         }
-      }, 5000);
+      }
       function stage(msg) {
         if (state !== 'loading') return;
         detachGlobal();
@@ -73,32 +307,29 @@
         hintEl.classList.add('gx-loading-error');
         hintEl.textContent = String((err && err.message) || err || 'Unknown error')
           + '\n\nPress Ctrl/Cmd+Shift+R and cross your fingers. Details are in the console.';
-        /* Reloading keeps ?webgl=1, so a browser that can't run it needs a way out */
-        var url = new URL(location.href);
-        if (url.searchParams.get('webgl') === '1') {
-          url.searchParams.delete('webgl');
-          url.searchParams.set('view', '2d');
-          var exitEl = document.getElementById('gx-loading-exit');
-          exitEl.href = url.href;
-          exitEl.hidden = false;
-        }
       }
       function done() {
         state = 'done';
         clearInterval(watchdog);
       }
-      /* Firefox extension content scripts throw during boot too, so other origins don't count */
+      function restart(msg) {
+        clearInterval(watchdog);
+        watchdog = setInterval(watch, 5000);
+        state = 'loading';
+        stage(msg);
+      }
+      /* Firefox reports extension content-script errors here too */
       function onError(e) {
         var src = e.filename || '';
         if (src.indexOf(location.origin) !== 0) return;
         fail(e.error || e.message);
       }
-      /* Covers only module fetch and eval; after its first stage, init() catches its errors */
+      /* After its first stage, main.js catches its errors */
       function detachGlobal() {
         window.removeEventListener('error', onError);
       }
       window.addEventListener('error', onError);
-      return { stage: stage, ping: ping, fail: fail, done: done };
+      return { stage: stage, ping: ping, fail: fail, done: done, restart: restart };
     })();
   </script>
 
@@ -279,12 +510,10 @@
     </div>
     <canvas class="gx-map2d-layer gx-m2-bg" id="map2d-bg"></canvas>
     <canvas class="gx-map2d-layer gx-m2-stars" id="map2d-stars"></canvas>
-    <canvas class="gx-map2d-layer gx-m2-lightmap" id="map2d-lightmap"></canvas>
-    <canvas class="gx-map2d-layer gx-m2-asteroids" id="map2d-asteroids"></canvas>
+    <canvas class="gx-map2d-layer gx-m2-glow" id="map2d-glow"></canvas>
+    <canvas class="gx-map2d-layer gx-m2-pixels" id="map2d-pixels"></canvas>
     <canvas class="gx-map2d-canvas" id="map2d-canvas"></canvas>
     <div class="gx-map2d-labels" id="map2d-labels"></div>
-    <img id="lightmap-img" alt="" hidden />
-    <img id="asteroids-img" alt="" hidden />
   </div>
 
   <div class="gx-ui">
@@ -299,8 +528,11 @@
 
       <div class="gx-search" id="gx-search">
         <svg class="gx-search-icon" viewBox="0 0 512 512" fill="currentColor"><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z"/></svg>
-        <input type="text" id="search-input" placeholder="Spoogle Search" autocomplete="off" />
-        <div class="gx-search-results" id="search-results"></div>
+        <input type="text" id="search-input" placeholder="Spoogle Search" autocomplete="off" role="combobox" aria-label="Spoogle Search" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" />
+        <div class="gx-search-results" id="search-results" role="listbox" aria-label="Search Results"></div>
+        <button type="button" class="gx-copy-link gx-search-link" id="search-link" aria-label="Copy Search Link">
+          <svg viewBox="0.5 0.5 23 23" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        </button>
         <button type="button" class="gx-filter-btn" id="filter-toggle" title="Filter" aria-label="Filter the map" aria-expanded="false" aria-controls="filter-panel">
           <span class="gx-filter-badge" id="filter-badge" aria-hidden="true"></span>
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4h18v2.6l-7 7.2V21l-4-2.4v-4.8L3 6.6z"/></svg>
@@ -384,13 +616,18 @@
       <aside class="gx-panel" id="context-panel">
         <div class="gx-panel-header">
           <div class="gx-panel-portrait" id="panel-portrait" hidden></div>
+          <button type="button" class="gx-sheet-handle" id="panel-handle" aria-label="Full Details" aria-expanded="false" aria-controls="panel-body"></button>
           <div class="gx-panel-header-top">
             <span class="gx-panel-type" id="panel-type"></span>
-            <button class="gx-panel-close" id="panel-close">
+            <button class="gx-panel-close" id="panel-close" aria-label="Close">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
-          <div class="gx-panel-name" id="panel-name"></div>
+          <div class="gx-panel-name" id="panel-name">
+            <button type="button" class="gx-copy-link" id="panel-link" aria-label="Copy Link">
+              <svg viewBox="0.5 0.5 23 23" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            </button>
+          </div>
           <div class="gx-panel-subtitle" id="panel-subtitle"></div>
         </div>
         <div class="gx-panel-body" id="panel-body"></div>
@@ -507,18 +744,8 @@
       }
     });
   </script>
-  <script type="importmap">
-  {
-    "imports": {
-      "three":         "./vendor/three/build/three.module.js",
-      "three/webgpu":  "./vendor/three/build/three.webgpu.js",
-      "three/tsl":     "./vendor/three/build/three.tsl.js",
-      "three/addons/": "./vendor/three/examples/jsm/"
-    }
-  }
-  </script>
   <script type="module" src="javascripts/pwa.js"></script>
   <!-- Module fetch failures fire on the script element, not window -->
-  <script type="module" src="galaxy/galaxy.js" onerror="window.gxBoot && window.gxBoot.fail('A galaxy file failed to load.')"></script>
+  <script type="module" src="galaxy/main.js" onerror="window.gxBoot && window.gxBoot.fail('A galaxy file failed to load.')"></script>
 </body>
 </html>

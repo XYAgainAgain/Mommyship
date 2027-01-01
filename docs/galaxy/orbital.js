@@ -1,4 +1,3 @@
-import { Matrix3 } from 'three';
 import { createRng, hashString } from './rng.js';
 import { AU_KM, lapSeconds } from './body-physics.js';
 
@@ -61,7 +60,6 @@ export function generateOrbitalDefaults(bodyId, depth) {
   };
 }
 
-/* Stations sort outermost */
 export function compareOrbits(bodies) {
   return (a, b) => {
     const aS = bodies[a.id]?.type === 'station' ? 1 : 0;
@@ -141,18 +139,18 @@ export function solveKepler(M, e) {
   return E;
 }
 
-/* Matrix3.set takes row-major input; the orbit shader reads the column-major elements */
+/* elements run column by column, as in a Three.js Matrix3 */
 export function orbitMatrix(omega, Omega, incl) {
   const cw = Math.cos(omega), sw = Math.sin(omega);
   const cO = Math.cos(Omega), sO = Math.sin(Omega);
   const cI = Math.cos(incl),  sI = Math.sin(incl);
-  const m = new Matrix3();
-  m.set(
-    cO*cw - sO*sw*cI,  -cO*sw - sO*cw*cI,  0,
-    sw*sI,              cw*sI,               0,
-    sO*cw + cO*sw*cI,   -sO*sw + cO*cw*cI,  0
-  );
-  return m;
+  return {
+    elements: [
+      cO*cw - sO*sw*cI,   sw*sI,  sO*cw + cO*sw*cI,
+      -cO*sw - sO*cw*cI,  cw*sI,  -sO*sw + cO*cw*cI,
+      0,                  0,      0
+    ]
+  };
 }
 
 export function pointSegDist(p, a, b) {
@@ -206,6 +204,9 @@ export function orbitalPointXZ(orb, E) {
     z: (sO * cw + cO * sw * ci) * px + (-sO * sw + cO * cw * ci) * py
   };
 }
+
+/* rad/s, the outer nebulae's orbit, so the light map turns with the clouds that cast it */
+export const LIGHT_SPEED = 0.06;
 
 /* Mirrors tsl/vert/galaxy-disk.tsl.js */
 export function angularSpeed(radius) {

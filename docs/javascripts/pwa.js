@@ -39,6 +39,7 @@ function injectStyles() {
   background:rgba(13,13,26,.94);border:1px solid rgba(246,121,229,.6);box-shadow:0 0 .6rem rgba(246,121,229,.35),0 .4rem 1.2rem rgba(0,0,0,.4)}
 .pwa-toast button{font:inherit;color:#0d0d1a;background:#F679E5;border:0;border-radius:.3rem;padding:.35rem .7rem;cursor:pointer}
 .pwa-toast button.pwa-toast__later{background:transparent;color:#fffaff;border:1px solid rgba(255,250,255,.35)}
+.pwa-toast[hidden]{display:none}
 .pwa-offline{position:fixed;left:.75rem;bottom:.75rem;z-index:9000;padding:.3rem .6rem;border-radius:999px;
   font:700 .65rem/1 "League Spartan",system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#0d0d1a;background:#f0a030;
   box-shadow:0 0 .5rem rgba(240,160,48,.5)}
@@ -78,6 +79,8 @@ async function registerWorker() {
   }
 }
 
+let hashesAtLoad = null;
+
 async function fetchGalaxyHashes() {
   try {
     const res = await fetch('/galaxy/offline.json', { cache: 'no-store' });
@@ -86,17 +89,40 @@ async function fetchGalaxyHashes() {
   return new Map();
 }
 
-/* Toasts only when this open map loaded a file that has since changed */
+const CHECK_TIMEOUT_MS = 4000;
+
+/* False when the site is unreachable or has no list */
+export async function galaxyFilesChanged() {
+  const timeout = new Promise((resolve) => setTimeout(resolve, CHECK_TIMEOUT_MS, []));
+  const [before, now] = await Promise.race([Promise.all([hashesAtLoad, fetchGalaxyHashes()]), timeout]);
+  if (!before?.size || !now.size) return false;
+  return before.size !== now.size || [...now].some(([path, hash]) => before.get(path) !== hash);
+}
+
+const NOTICE_MS = 6000;
+let noticeEl = null, noticeTimer = 0;
+export function showNotice(text) {
+  if (!noticeEl) {
+    noticeEl = document.createElement('div');
+    noticeEl.className = 'pwa-toast';
+    noticeEl.setAttribute('role', 'status');
+    document.body.appendChild(noticeEl);
+  }
+  noticeEl.textContent = text;
+  noticeEl.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { noticeEl.hidden = true; }, NOTICE_MS);
+}
+
 function watchGalaxyUpdates() {
   /* The default 250-entry log can drop some of the map's files */
   performance.setResourceTimingBufferSize(1000);
-  const hashesAtLoad = fetchGalaxyHashes();
   navigator.serviceWorker.addEventListener('message', async (event) => {
     if (event.data?.type !== 'GALAXY_UPDATED') return;
     const used = new Set(performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname));
     const [before, now] = await Promise.all([hashesAtLoad, fetchGalaxyHashes()]);
     const changed = (path) => before.has(path) && now.has(path) && before.get(path) !== now.get(path);
-    if (changed(location.pathname) || event.data.stale.some((path) => used.has(path)) || [...used].some(changed)) showUpdateToast();
+    if (changed('/galaxy.html') || event.data.stale.some((path) => used.has(path)) || [...used].some(changed)) showUpdateToast();
   });
 }
 
@@ -122,7 +148,6 @@ function bindOfflineBadge() {
   sync();
 }
 
-/* Follows the site's light/dark toggle, not the OS setting */
 function bindThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) return;
@@ -140,7 +165,7 @@ function bindThemeColor() {
 
 const BROWSER_KEY = 'mommyship-browser';
 const VARIANT_KEY = 'mommyship-icon-variant';
-/* main.html's inline head script reads this key too, ahead of Chromium's first manifest read */
+/* main.html reads this key too, before Chromium's first manifest read */
 const VARIANT_MANIFEST_KEY = 'mommyship-icon-manifest';
 const DEFAULT_MANIFEST = '/manifest.webmanifest';
 const DEFAULT_THUMB = '/assets/icons/icon-192.png';
@@ -209,7 +234,7 @@ function detectPlatform() {
   return 'desktop';
 }
 
-/* Zen, LibreWolf, Tor, and Vivaldi mostly send a stock UA, so they read as Firefox or Chrome until picked by hand */
+/* Zen, LibreWolf, Tor, and Vivaldi mostly send a stock UA, so they read as Firefox or Chrome until picked */
 function detectBrowser(platform) {
   const ua = navigator.userAgent;
   if (platform === 'ios') {
@@ -258,13 +283,12 @@ function installFlow(browser, platform) {
   return 'generic';
 }
 
-/* Variant manifests share the root's id, start_url, and scope, so a swap only changes the icons */
 function storedManifest() {
   const m = lsGet(VARIANT_MANIFEST_KEY);
   return m && VARIANT_MANIFEST_RE.test(m) ? m : DEFAULT_MANIFEST;
 }
 
-/* On a manifest swap, Chromium retires the pending install event and fires a fresh beforeinstallprompt after a recheck */
+/* A swap makes Chromium retire the pending install event and fire a fresh one after a recheck */
 function applyManifest(path) {
   const link = document.querySelector('link[rel="manifest"]');
   if (!link) return;
@@ -313,7 +337,7 @@ function renderVariants(list, landed) {
   const wrap = document.getElementById('icon-variants');
   if (!wrap) return;
   const mode = landed ? 'landed' : 'install';
-  /* A rebuild drops keyboard focus from the thumbnail just picked */
+  /* A rebuild drops keyboard focus from the picked thumbnail */
   if (wrap._list === list && wrap.dataset.mode === mode) return;
   wrap._list = list;
   wrap.dataset.mode = mode;
@@ -408,7 +432,7 @@ function positionPop(pop) {
   pop.style.top = (top + window.scrollY) + 'px';
 }
 
-/* toggle fires a task after the popover shows, so it stays hidden until placed */
+/* toggle fires after the popover shows, so it stays hidden until placed */
 document.addEventListener('beforetoggle', (e) => {
   if (POP_ANCHORS[e.target.id] && e.newState === 'open') e.target.style.visibility = 'hidden';
 }, true);
@@ -430,7 +454,7 @@ window.addEventListener('resize', () => {
     if (pop) positionPop(pop);
   });
 });
-/* Same light-dismiss backstop as the header tray in extra.js */
+/* Light-dismiss backstop, as in extra.js */
 document.addEventListener('pointerdown', (e) => {
   Object.entries(POP_ANCHORS).forEach(([id, anchorId]) => {
     const pop = document.getElementById(id);
@@ -543,7 +567,6 @@ function bindInstallButton() {
   }
   btn.querySelector('.home-btn__label').textContent = installed ? 'Mommyship Has Landed' : 'Install Mommyship PWA';
   btn.classList.toggle('home-btn--landed', installed);
-  /* Once installed, the panel only offers wallpapers */
   btn.disabled = installed && !(variantList && variantList.some(hasWallpaper));
   if (HAS_POPOVER && !btn.disabled) btn.setAttribute('popovertarget', 'install-help');
   else btn.removeAttribute('popovertarget');
@@ -657,7 +680,10 @@ export async function downloadGalaxy(onProgress) {
 }
 
 injectStyles();
-if (isGalaxyPage) root.classList.add('pwa-galaxy');
+if (isGalaxyPage) {
+  root.classList.add('pwa-galaxy');
+  hashesAtLoad = fetchGalaxyHashes();
+}
 if (isStandalone()) root.classList.add('pwa-standalone');
 bindOfflineBadge();
 bindThemeColor();

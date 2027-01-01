@@ -1,0 +1,52 @@
+.gx-lms {
+  position: fixed;
+  inset: 0;
+  z-index: 8000;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.gx-lms-glove {
+  position: absolute;
+  opacity: 0;
+  image-rendering: pixelated;
+  filter: drop-shadow(1px 3px 2px rgb(0 0 0 / 0.5));
+}
+
+.gx-lms-ring {
+  position: absolute;
+  left: -20px;
+  top: -20px;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--gx-accent);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.gx-lms-line {
+  position: absolute;
+  /* Wider screens raise this to clear the side info panel */
+  --side: 12px;
+  inset-inline: 12px var(--side);
+  box-sizing: content-box;
+  inline-size: fit-content;
+  max-inline-size: 30em;
+  margin: 0 auto;
+  padding: 1.1em 1.6em;
+  border: 1px solid var(--gx-border-bright);
+  border-radius: 12px;
+  background: rgb(13 13 26 / 0.92);
+  box-shadow: 0 0 40px rgb(131 50 172 / 0.45);
+  color: var(--gx-text);
+  font: 600 clamp(19px, 14px + 1vw, 28px) / 1.35 var(--gx-font);
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+}
+
+@media (width >= 600px) { .gx-lms-line { --side: 404px; } }
+@media (width >= 1200px) { .gx-lms-line { inset-inline-start: 404px; } }
+@media (height < 500px) { .gx-lms-line { padding: 0.6em 1em; font-size: 18px; } }
+
+.gx-lms-typing input { border-color: var(--gx-primary); }

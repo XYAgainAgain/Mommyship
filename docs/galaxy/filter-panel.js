@@ -60,8 +60,8 @@ function sync() {
     if (el.getAttribute('aria-pressed') !== state) el.setAttribute('aria-pressed', state);
   }
   const active = mapFilter.isOn();
-  const bodies = Object.values(data.bodies);
-  const text = bodies.filter(mapFilter.matches).length + ' of ' + bodies.length + ' shown';
+  const ids = Object.keys(data.bodies);
+  const text = ids.filter(mapFilter.shown).length + ' of ' + ids.length + ' shown';
   if (countEl.textContent !== text) countEl.textContent = text;
   button.classList.toggle('active', active);
   button.setAttribute('aria-label', active ? 'Filter the map, ' + lit + ' on' : 'Filter the map');

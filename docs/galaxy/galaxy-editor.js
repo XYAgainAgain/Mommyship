@@ -2,8 +2,9 @@ import { PLANET_SUBTYPES } from './planet-subtypes.js';
 import { escapeHtml } from './escape-html.js';
 import { keplerPeriod, realOrbitKm } from './orbital.js';
 import { parseMK } from './star-params.js';
+import { mkDescriptor, parseMKDropdown } from './body-types.js';
 
-/* Blocked storage throws, which at module scope kills the whole import chain */
+/* Blocked storage throws, which at module scope kills the import chain */
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
 
@@ -16,7 +17,7 @@ const updateControlsVisibility = () => ctx.updateControlsVisibility();
 function bindEditor(c) { ctx = c; }
 function setEditorSystems(s) { editorSystems = s; }
 
-/* Idle time after which a reload leaves editor mode */
+/* A reload after this long idle leaves editor mode */
 const EDITOR_COOLDOWN_MS = 5 * 60 * 1000;
 const lastEditTime = parseInt(lsGet('mommyship-galaxy-editor-ts') || '0', 10);
 let editorMode = lsGet('mommyship-galaxy-editor') === 'true'
@@ -25,7 +26,7 @@ let editorSystems = null;
 let editorDirty = false;
 let deleteTimer = null;
 
-/* A second body's edit flushes the first one's rebake instead of canceling it */
+/* A second body's edit flushes the first one's rebake */
 let rebakePending = null;
 function scheduleRebake(id) {
   if (rebakePending) {
@@ -42,10 +43,40 @@ function scheduleRebake(id) {
   rebakePending = { id, run, timer: setTimeout(run, 100) };
 }
 
+let rebuildTimer = 0;
+function scheduleRebuild() {
+  clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(() => { rebuildTimer = 0; editorSystems.rebuildMarkers(); }, 150);
+}
+
+/* Runs what an open edit put off, so nothing changes the galaxy after it returns */
+function finishEdit() {
+  const field = document.activeElement;
+  if (field?.closest('#context-panel')) field.blur();
+  if (rebakePending) { clearTimeout(rebakePending.timer); rebakePending.run(); }
+  if (rebuildTimer) { clearTimeout(rebuildTimer); rebuildTimer = 0; editorSystems.rebuildMarkers(); }
+}
+
+/* A count, because a revert and a 3D build can overlap */
+let editLocks = 0;
+/* The 3D build reads the galaxy for seconds, so no edit may land then */
+function lockEdits(locked) {
+  editLocks += locked ? 1 : -1;
+  if (locked) resetEditorPopups();
+  document.getElementById('panel-body').inert = editLocks > 0 && editorMode;
+}
+
 const UNDO_MAX = 15;
-/* Entries are { id, state }, or { bodies, lanes } for a delete; a null state means the key was absent */
+/* { id, state }, or { bodies, lanes } for a delete; a null state means the key was absent */
 const undoStack = [];
 let undoPos = -1;
+
+const saveEdits = () => ({ undo: undoStack, at: undoPos, dirty: editorDirty });
+function restoreEdits({ undo, at, dirty }) {
+  undoStack.push(...undo);
+  undoPos = at;
+  if (dirty) markDirty();
+}
 
 const cloneState = (v) => (v ? JSON.parse(JSON.stringify(v)) : null);
 
@@ -66,7 +97,7 @@ function pushUndoRemoved(removed) {
   if (removed?.bodies) pushEntry({ bodies: removed.bodies, lanes: removed.lanes });
 }
 
-/* The live state of the keys an entry covers, which makes it that entry's inverse */
+/* The entry's inverse: the live state of the keys it covers */
 function snapshotOf(entry) {
   if (!entry.bodies) return { id: entry.id, state: cloneState(ctx.galaxyData.bodies[entry.id]) };
   const bodies = {}, lanes = {};
@@ -104,11 +135,15 @@ function restoreState(entry) {
   else deselectBody();
 }
 
+const isLive = (entry) => JSON.stringify(entry) === JSON.stringify(snapshotOf(entry));
+
 /* After any undo or redo, undoStack[undoPos + 1] is the applied state and undoPos is the next to undo */
 function editorUndo() {
+  if (editLocks) return;
+  while (undoPos >= 0 && isLive(undoStack[undoPos])) undoPos--;
   if (undoPos < 0) return;
   const entry = undoStack[undoPos];
-  /* Skipped when the next slot holds the live state, or repeated undos grow the redo chain without end */
+  /* Not when the next slot holds the live state, or repeated undos grow the redo chain forever */
   const live = snapshotOf(entry);
   const succ = undoStack[undoPos + 1];
   if (!succ || JSON.stringify(succ) !== JSON.stringify(live)) {
@@ -120,23 +155,35 @@ function editorUndo() {
 }
 
 function editorRedo() {
-  if (undoPos + 2 >= undoStack.length) return;
-  undoPos++;
-  restoreState(undoStack[undoPos + 1]);
+  if (editLocks) return;
+  while (undoPos + 2 < undoStack.length) {
+    undoPos++;
+    const entry = undoStack[undoPos + 1];
+    if (isLive(entry)) continue;
+    restoreState(entry);
+    return;
+  }
 }
 
 const PREDEFINED_TAGS = ['landmark', 'colony', 'settlement', 'port', 'uninhabited', 'destroyed', 'hostile', 'homeworld', 'ringed', 'picturesque'];
 
 function markDirty() {
   lsSet('mommyship-galaxy-editor-ts', String(Date.now()));
-  if (editorDirty) return;
-  editorDirty = true;
-  const btn = document.getElementById('ed-export-nav');
-  if (btn) btn.classList.add('dirty');
+  /* Every time, because a page that Back revives has lost it */
   window.onbeforeunload = (e) => {
     e.preventDefault();
     return 'Your changes are saved locally but NOT exported!';
   };
+  if (editorDirty) return;
+  editorDirty = true;
+  const btn = document.getElementById('ed-export-nav');
+  if (btn) btn.classList.add('dirty');
+}
+
+function markClean() {
+  editorDirty = false;
+  document.getElementById('ed-export-nav')?.classList.remove('dirty');
+  window.onbeforeunload = null;
 }
 
 const PLANET_SUBTYPE_NAMES = PLANET_SUBTYPES.map(s => s.name);
@@ -147,14 +194,12 @@ const SUBTYPES = {
   station: ['port', 'military', 'recreation', 'science', 'fueling'],
   belt: ['constructed'],
   megastructure: ['constructed'],
-  /* Shown, but these two can't be edited */
   anomaly: ['black-hole', 'grav-lensing', 'fast-radio-bursts', 'gamma-rays', 'cosmic-void', 'rogue-planet', 'wormhole', 'white-hole', 'rift'],
   nebula: ['emission', 'reflection', 'dark', 'planetary', 'supernova-remnants', 'molecular-cloud', 'Bok-globules', 'Wolf-Rayet']
 };
 
 const CLASSES = ['S', 'A', 'B', 'C', 'D', 'U', 'X'];
 
-/* Coldest to hottest, then the exotics */
 const MK_TYPES = [
   { value: 'Y', label: 'Y — Brown Dwarf (icy)' },
   { value: 'T', label: 'T — Brown Dwarf (cold)' },
@@ -187,48 +232,6 @@ const MK_LUMINOSITIES = [
   { value: 'IV', label: 'IV — Subgiant' },
   { value: 'V', label: 'V — Main Sequence' },
 ];
-
-const MK_COLOR_NAMES = {
-  O: 'Blue', B: 'Blue-White', A: 'White', F: 'Yellow-White',
-  G: 'Yellow', K: 'Orange', M: 'Red',
-  L: 'Brown Dwarf', T: 'Brown Dwarf', Y: 'Brown Dwarf',
-  C: 'Carbon Star', WN: 'Wolf-Rayet', WC: 'Wolf-Rayet', WO: 'Wolf-Rayet',
-  DA: 'White Dwarf', DB: 'White Dwarf', SD: 'Subdwarf',
-  TT: 'T Tauri', PSR: 'Pulsar',
-};
-const MK_LUM_NAMES = { I: 'Supergiant', II: 'Bright Giant', III: 'Giant', IV: 'Subgiant', V: 'Dwarf' };
-/* "K5V" → "Orange Dwarf" */
-function mkDescriptor(raw) {
-  if (!raw) return '';
-  const parsed = parseMKDropdown(raw);
-  if (!parsed.type) return raw.toUpperCase();
-  const color = MK_COLOR_NAMES[parsed.type] || parsed.type;
-  if (['L','T','Y','C','WN','WC','WO','DA','DB','TT','PSR','SD'].includes(parsed.type)) return color;
-  const lum = MK_LUM_NAMES[parsed.lum] || '';
-  return lum ? (color + ' ' + lum) : color;
-}
-
-function parseMKDropdown(raw) {
-  if (!raw) return { type: '', sub: '', lum: '' };
-  const s = raw.trim().toUpperCase();
-  if (s === 'PSR') return { type: 'PSR', sub: '', lum: '' };
-  if (s.startsWith('TT')) return { type: 'TT', sub: '', lum: '' };
-  if (s.startsWith('SD')) {
-    const inner = parseMKDropdown(s.slice(2));
-    return { type: 'SD', sub: inner.sub, lum: inner.lum };
-  }
-  for (const prefix of ['WN', 'WC', 'WO', 'DA', 'DB']) {
-    if (s.startsWith(prefix)) {
-      const rest = s.slice(prefix.length);
-      const digit = rest.match(/[0-9]/);
-      return { type: prefix, sub: digit ? digit[0] : '', lum: '' };
-    }
-  }
-  const letter = s.charAt(0);
-  const digit = s.match(/[0-9]/);
-  const lumMatch = s.match(/(I{1,3}|IV|V)$/);
-  return { type: letter, sub: digit ? digit[0] : '', lum: lumMatch ? lumMatch[0] : '' };
-}
 
 function mkSubclassOptions(type, selected) {
   if (!type || !MK_HAS_SUBCLASS.has(type)) return '<option value="">--</option>';
@@ -321,7 +324,7 @@ function buildEditorPanel(body, id) {
   }
 
   html += '<div class="gx-ed-field" data-tooltip="Safety/vibe rating; no visuals, but stations inherit as subtitle"><label>Class</label>';
-  /* Some bodies carry class only at the top level */
+  /* Some bodies carry it only at the top level */
   html += edSelect('stats.class', stats.class ?? body.class ?? '', [''].concat(CLASSES), false);
   html += '</div>';
 
@@ -364,6 +367,7 @@ function buildEditorPanel(body, id) {
   html += secEnd;
 
   const meta = editorSystems?.getBodyMeta(id);
+  const auto = editorSystems?.autoSpin(id);
 
   function autoBtn(elId, isAuto) {
     return '<button class="gx-ed-auto-btn' + (isAuto ? ' active' : '') + '" id="' + elId + '-auto">AUTO</button>';
@@ -419,7 +423,7 @@ function buildEditorPanel(body, id) {
     orbSlider('Tilt', 'ed-orbit-incl', body.orbital?.incl, computedIncl, 0, 180, 1,
       v => Math.round(v) + '\u00B0', 'Incline of orbital plane relative to parent');
     if (lap === null) {
-      /* The slider shows speed but stores a period, so it runs backward */
+      /* Shows speed but stores a period, so it runs backward */
       const computedPeriod = meta?.orbital?.period ?? 60;
       const explicitPeriod = body.orbital?.period;
       const speedVal = explicitPeriod ?? computedPeriod;
@@ -452,7 +456,7 @@ function buildEditorPanel(body, id) {
 
   if (!isStar) {
     const axialTilt = body.axialTilt;
-    const computedTilt = meta?.computedAxialTilt;
+    const computedTilt = auto?.tilt;
     const tiltIsAuto = axialTilt == null;
     const tiltDisplay = tiltIsAuto && computedTilt != null ? computedTilt : (axialTilt ?? 0);
     html += '<div class="gx-ed-field" data-tooltip="Spin axis angle; tilts/rotates the body\'s poles"><label>Axial Tilt</label>';
@@ -464,7 +468,7 @@ function buildEditorPanel(body, id) {
   }
 
   if (!isStar) {
-  const computedSpin = meta?.computedSpinSpeed;
+  const computedSpin = auto?.speed;
   const explicitSpin = vis.spinSpeed;
   const spinIsAuto = explicitSpin == null;
   const spinDisplay = spinIsAuto ? (computedSpin ?? 0.1) : explicitSpin;
@@ -668,7 +672,7 @@ function hslToHex(h, s, l) {
 
 const REAL_ORBIT_FIELD = { planet: { key: 'au', label: 'AU' }, moon: { key: 'km', label: 'km' } };
 
-/* Lap time on the map, or null for a body without a real distance */
+/* null without a real distance */
 function realLap(body) {
   const parent = ctx.galaxyData.bodies[body.parentId];
   const km = realOrbitKm(body, parent);
@@ -682,7 +686,6 @@ function wireEditorEvents(id) {
   const body = ctx.galaxyData.bodies[id];
   if (!body) return;
 
-  /* One snapshot per burst of edits */
   let undoSnapshotPending = true;
   let undoDebounce = 0;
   function captureUndo() {
@@ -692,13 +695,11 @@ function wireEditorEvents(id) {
   }
 
   const save = () => { if (editorSystems) { editorSystems.rebuildMarkers(); markDirty(); editorSystems.autosave(); } };
-  let saveTimer = 0;
   const debouncedSave = () => {
     if (!editorSystems) return;
     editorSystems.autosave();
     markDirty();
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => editorSystems.rebuildMarkers(), 150);
+    scheduleRebuild();
   };
   const rebakeVisuals = () => { if (editorSystems) scheduleRebake(id); };
 
@@ -726,7 +727,7 @@ function wireEditorEvents(id) {
         const key = field.slice(6);
         if (val === undefined || val === '') delete body.stats[key];
         else body.stats[key] = val;
-        /* Station labels read the top-level class first, so keep both copies in step */
+        /* Station labels read the top-level class first */
         if (key === 'class') {
           if (val === undefined || val === '') delete body.class;
           else body.class = val;
@@ -738,8 +739,9 @@ function wireEditorEvents(id) {
         body.name = val;
       } else {
         body[field] = (field === 'description' || field === 'notes' || field === 'subtitle') ? val : (val || '');
+        if (field === 'type' || field === 'subtype') delete body.typeRolled;
       }
-      /* Textareas rebuild the markers on blur, since that hitches mid-type */
+      /* Textareas rebuild the markers on blur, because a rebuild hitches typing */
       if (el.tagName === 'TEXTAREA') {
         if (editorSystems) { editorSystems.autosave(); markDirty(); }
       } else if (el.type === 'number') debouncedSave();
@@ -777,6 +779,12 @@ function wireEditorEvents(id) {
     function applyMK() {
       captureUndo();
       body.spectralClass = assembleMK(mkType.value, mkSub.value, mkLum.value);
+      if (body.subtype !== 'binary') {
+        const named = mkDescriptor(body.spectralClass).toLowerCase().replaceAll(' ', '-');
+        body.subtype = SUBTYPES.star.includes(named) ? named : '';
+        const subSel = document.querySelector('[data-field="subtype"]');
+        if (subSel) subSel.value = body.subtype;
+      }
       save();
       rebakeVisuals();
       updatePanelHeader(body);
@@ -829,7 +837,7 @@ function wireEditorEvents(id) {
       if (valLabel) valLabel.textContent = '';
       if (editorSystems) { editorSystems.autosave(); markDirty(); }
       rebakeVisuals();
-      /* Waits out scheduleRebake's 100 ms, so the panel shows the new defaults */
+      /* After scheduleRebake's 100 ms, so the panel shows the new defaults */
       setTimeout(() => { if (ctx.selectedId === id) selectBody(id); }, 120);
     });
   }
@@ -1041,7 +1049,7 @@ function wireEditorEvents(id) {
       captureUndo();
       delete body.axialTilt;
       tiltAutoEl.classList.add('active');
-      const ct = editorSystems?.getBodyMeta(id)?.computedAxialTilt ?? 0;
+      const ct = editorSystems?.autoSpin(id)?.tilt ?? 0;
       tiltSlider.value = ct;
       if (tiltLabel) tiltLabel.textContent = Math.round(ct) + '\u00B0';
       if (editorSystems) { editorSystems.autosave(); markDirty(); }
@@ -1071,7 +1079,7 @@ function wireEditorEvents(id) {
       captureUndo();
       if (body.visual) delete body.visual.spinSpeed;
       spinAutoEl.classList.add('active');
-      const cs = editorSystems?.getBodyMeta(id)?.computedSpinSpeed ?? 0.1;
+      const cs = editorSystems?.autoSpin(id)?.speed ?? 0.1;
       spinSlider.value = cs;
       if (spinLabel) spinLabel.textContent = '';
       if (editorSystems) { editorSystems.autosave(); markDirty(); }
@@ -1095,24 +1103,34 @@ function wireEditorEvents(id) {
         }, 3000);
       } else {
         clearTimeout(deleteTimer);
-        /* Not captureUndo(), which skips the snapshot during a burst of edits */
-        if (editorSystems) pushUndoRemoved(editorSystems.removeBody(id));
+        /* Not captureUndo(), which skips the snapshot mid-burst */
+        if (editorSystems) { pushUndoRemoved(editorSystems.removeBody(id)); markDirty(); }
         deselectBody();
       }
     });
   }
 
   const revBtn = document.getElementById('ed-revert');
-  if (revBtn) revBtn.addEventListener('click', () => {
-    if (!confirm('Revert all changes to the last saved version?')) return;
-    if (editorSystems) {
-      editorSystems.revertToSaved();
-      if (ctx.selectedId) selectBody(ctx.selectedId);
-    }
-  });
+  if (revBtn) revBtn.addEventListener('click', revertEdits);
 }
 
-/* cfg swaps in another picker's element ids and body.visual key */
+function forgetEdits() {
+  undoStack.length = 0;
+  undoPos = -1;
+  markClean();
+}
+
+async function revertEdits() {
+  if (!editorSystems || !confirm('Revert all changes to the last saved version?')) return;
+  finishEdit();
+  lockEdits(true);
+  let reverted;
+  try { reverted = await editorSystems.revertToSaved(forgetEdits); } finally { lockEdits(false); }
+  if (!reverted) { alert("The saved galaxy didn't load, so your changes are still here. Check your connection and try again."); return; }
+  if (ctx.galaxyData.bodies[ctx.selectedId]) selectBody(ctx.selectedId);
+  else deselectBody();
+}
+
 function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
   const key = cfg?.key || 'color';
   const svSquare = document.getElementById(cfg?.svId || 'ed-sv-square');
@@ -1127,7 +1145,6 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
 
   const curColor = body.visual?.[key] || '#888888';
   let [hue, sat, light] = hexToHsl(curColor);
-  /* HSL → HSV */
   let sv_s, sv_v;
   { const l = light / 100; const s = sat / 100;
     sv_v = l + s * Math.min(l, 1 - l);
@@ -1196,7 +1213,7 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
   };
 
   if (hexInput) {
-    hexInput.addEventListener('change', () => {
+    hexInput.onchange = () => {
       let val = hexInput.value.trim();
       if (!val.startsWith('#')) val = '#' + val;
       if (/^#[0-9a-fA-F]{6}$/.test(val)) {
@@ -1210,11 +1227,11 @@ function initColorPicker(body, bodyId, cfg, onBeforeEdit) {
         updateSvBackground();
         applyColor();
       }
-    });
+    };
   }
 }
 
-/* Appended to <body> to escape the panel's overflow clipping */
+/* On <body>, because the panel clips its overflow */
 let floatingDropdown = null;
 function getFloatingDropdown() {
   if (!floatingDropdown) {
@@ -1407,7 +1424,8 @@ function wireParentEditor(body, id) {
 }
 
 function resetEditorPopups() {
-  if (floatingDropdown) floatingDropdown.classList.remove('open');
+  floatingDropdown?.classList.remove('open');
+  parentDropdown?.classList.remove('open');
 }
 
 function escapeColorPicker() {
@@ -1418,6 +1436,7 @@ function escapeColorPicker() {
 }
 
 function toggleEditorMode() {
+  if (editLocks) return;
   editorMode = !editorMode;
   lsSet('mommyship-galaxy-editor', String(editorMode));
   if (editorMode) lsSet('mommyship-galaxy-editor-ts', String(Date.now()));
@@ -1436,15 +1455,14 @@ function wireExportNav() {
     if (editorMode) navExport.classList.add('visible');
     navExport.addEventListener('click', () => {
       if (editorSystems) editorSystems.exportJSON();
-      editorDirty = false;
-      navExport.classList.remove('dirty');
-      window.onbeforeunload = null;
+      markClean();
     });
   }
 }
 
 export {
   lsGet, lsSet, bindEditor, setEditorSystems, editorMode, editorSystems,
-  mkDescriptor, buildEditorPanel, buildEditorEmpty, wireEditorEvents, editorUndo, editorRedo,
-  toggleEditorMode, resetEditorPopups, escapeColorPicker, wireExportNav
+  buildEditorPanel, buildEditorEmpty, wireEditorEvents, editorUndo, editorRedo,
+  toggleEditorMode, resetEditorPopups, escapeColorPicker, wireExportNav,
+  finishEdit, lockEdits, saveEdits, restoreEdits, revertEdits
 };

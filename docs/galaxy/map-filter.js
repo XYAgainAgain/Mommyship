@@ -1,6 +1,8 @@
+import { typeMatch } from './body-types.js';
+
 export const STATION_KINDS = ['port', 'fueling', 'military', 'recreation', 'science', 'other'];
 export const CLASS_RANK = ['S', 'A', 'B', 'C', 'D', 'U', 'X'];
-/* Marks bodies with no surface to show while faction colors are hidden */
+/* For bodies with no surface to show, while faction colors are hidden */
 export const STEEL = '#c3ccd9';
 
 /* Radius ÷ distance. Each ends at that detail mesh's SIZE_RELEASE, so a dissolve never meets a shrunken marker. */
@@ -14,6 +16,8 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const picks = { show: new Set(), class: new Set(), faction: new Set() };
 let data = null, selectedId = null, trackedId = null;
+/* A link's searchFor() test, or null */
+let search = null;
 
 /* Only bodies that are fading or hidden */
 const fades = new Map();
@@ -21,7 +25,9 @@ const plainFade = { from: 0, to: 0, v: 0, start: 0 };
 let moving = false, rev = 0;
 const listeners = [];
 
+/* The filter alone, without a link's search */
 export const isOn = () => picks.show.size + picks.class.size + picks.faction.size > 0;
+export const isHiding = () => fades.size > 0;
 export const has = (group, value) => picks[group].has(value);
 
 const kindOf = (body) => body.type !== 'station' ? body.type
@@ -36,11 +42,23 @@ export function matches(body) {
     (!picks.faction.size || picks.faction.has(body.factionId));
 }
 
-export function shown(id) {
-  if (!isOn() || id === selectedId || id === trackedId) return true;
-  const body = data?.bodies[id];
-  return !body || !!body.tags?.includes('landmark') || matches(body);
+/* null for a blank search. Digits alone mean a colonization number.
+   Scores 3 for a name or id, 2 for a type, 1 for a mix, and 0 for no match. */
+export function searchFor(text) {
+  const q = text.trim().toLowerCase();
+  if (!q) return null;
+  if (/^\d+$/.test(q)) return (id, body) => body.colonizedCode === parseInt(q) ? 3 : 0;
+  return (id, body) => body.name.toLowerCase().includes(q) || id.includes(q) ? 3 : typeMatch(body, q);
 }
+
+export function shown(id) {
+  if (!(isOn() || search) || id === selectedId || id === trackedId) return true;
+  const body = data?.bodies[id];
+  return !body || !!body.tags?.includes('landmark') || (matches(body) && (!search || search(id, body)));
+}
+
+const hits = new Set();
+export const found = (id) => hits.has(id);
 
 export const alpha = (id) => fades.get(id)?.v ?? 1;
 /* 0–1, 1 = faction colors hidden */
@@ -61,7 +79,7 @@ function ease(fade, now) {
   return t < 1;
 }
 
-/* Returns a revision number that changes on every frame the fades move */
+/* Returns a revision that changes on every frame the fades move */
 export function step() {
   if (!moving) return rev;
   const now = performance.now();
@@ -83,7 +101,9 @@ export function refresh() {
   if (!data) return;
   const now = performance.now();
   for (const id of fades.keys()) if (!data.bodies[id]) fades.delete(id);
+  hits.clear();
   for (const id in data.bodies) {
+    if (search?.(id, data.bodies[id]) && matches(data.bodies[id])) hits.add(id);
     const to = shown(id) ? 1 : 0;
     let fade = fades.get(id);
     if (!fade) {
@@ -102,6 +122,27 @@ export function pick(group, values, on) {
   refresh();
 }
 
+export const savePicks = () => Object.fromEntries(Object.entries(picks).map(([group, set]) => [group, [...set]]));
+export function restorePicks(saved) {
+  for (const [group, values] of Object.entries(saved)) for (const v of values) picks[group]?.add(v);
+  if (isOn()) refresh();
+}
+
+export function setLink(next, test) {
+  for (const [group, set] of Object.entries(picks)) {
+    set.clear();
+    for (const v of next[group]) set.add(v);
+  }
+  search = test;
+  refresh();
+}
+
+export function setSearch(test) {
+  if (test === search) return;
+  search = test;
+  refresh();
+}
+
 export function clear() {
   if (!isOn()) return;
   for (const set of Object.values(picks)) set.clear();
@@ -111,13 +152,13 @@ export function clear() {
 export function setSelected(id) {
   if (id === selectedId) return;
   selectedId = id;
-  if (isOn()) refresh();
+  if (isOn() || search) refresh();
 }
 
 export function setTracked(id) {
   if (id === trackedId) return;
   trackedId = id;
-  if (isOn()) refresh();
+  if (isOn() || search) refresh();
 }
 
 export function setFactionColors(on) {

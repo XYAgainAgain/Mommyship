@@ -3,6 +3,7 @@ import { Discard, Fn, If, length, smoothstep, uv, varyingProperty, vec2, vec4 } 
 const vColor      = varyingProperty( 'vec3',  'vColor' );
 const vBrightness = varyingProperty( 'float', 'vBrightness' );
 
+/* Mirrored by starShape in map2d.js */
 export const main = /*@__PURE__*/ Fn( () => {
 
 	const dist = length( uv().sub( vec2( 0.5 ) ) );

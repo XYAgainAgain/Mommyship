@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 
-{#- Warp background: importmap must precede the module script that imports three -#}
+{#- The importmap must precede the module script that imports three -#}
 {% block extrahead %}
+  {#- Before the first paint; extra.js owns the keys -#}
+  <script>try{let d=document.documentElement,s=+localStorage.getItem("mommyship-text-scale");if(s>=.7&&s<=1.5)d.style.setProperty("--md-text-scale",s);if(localStorage.getItem("mommyship-font")==="dyslexic"){d.dataset.font="dyslexic";let l=document.createElement("link");l.rel="preload";l.as="font";l.type="font/woff2";l.crossOrigin="";l.href="{{ 'assets/fonts/OpenDyslexic-Regular.woff2' | url }}";document.head.append(l)}}catch(e){}</script>
   <link rel="manifest" href="{{ 'manifest.webmanifest' | url }}">
-  {#- The homepage icon picker's choice, applied before the browser reads the manifest (pwa.js owns the key) -#}
+  {#- Before the browser reads the manifest; pwa.js owns the key -#}
   <script>try{var m=localStorage.getItem("mommyship-icon-manifest");if(m&&/^\/manifests\/[\w-]+\.webmanifest$/.test(m))document.querySelector('link[rel="manifest"]').href=m}catch(e){}</script>
   <link rel="apple-touch-icon" href="{{ 'assets/icons/apple-touch-icon.png' | url }}">
-  {#- pwa.js retints this to the active palette (purple in dark, turquoise in light) -#}
+  {#- pwa.js retints this to the active palette -#}
   <meta name="theme-color" content="#8332ac">
+  <meta name="darkreader-lock">
   <script type="importmap">
   {
     "imports": {

@@ -38,7 +38,7 @@ function rollTerrainType(subtype, rng) {
   }
 }
 
-/* [ share of the globe under water, rockyShape height ], measured over every rocky world */
+/* [ share under water, rockyShape height ], measured over every rocky world */
 const SEA_CURVE = [[0, -0.36], [0.2, -0.1], [0.38, 0.02], [0.5, 0.11], [0.65, 0.25], [0.76, 0.37], [0.9, 0.62]];
 
 function seaHeightFor(share) {
@@ -75,7 +75,7 @@ export const CRATER_RANGES = {
   age:          [0, 1],
   darkPlains:   [0, 1],
   rays:         [0, 1],
-  gouges:       [0, 1], // Low-angle impacts
+  gouges:       [0, 1],
   cracks:       [0, 1],
   lumps:        [0, 2], // Past 1 the seed picks a splinter, two lobes, or a bite
   groundDetail: [0, 2]
@@ -90,7 +90,6 @@ export function clampTerrain(key, v) {
 const between = (lo, hi, k) => lo + (hi - lo) * Math.max(0, Math.min(1, k));
 const landSeed = (seed) => Math.imul(seed, 0x9E3779B1) >>> 8; // 24 bits, the most a float uniform carries exactly
 
-/* The +1420 substream keeps these rolls independent of the others */
 function rollTerrain(seed, { oceanLevel, moistureOffset, temperature, terrainType, radius }, gravity) {
   const rng = createRng(seed + 1420), [form, age, spread, water, snow, height, ground] = Array.from({ length: 7 }, () => rng.next());
 
@@ -147,7 +146,7 @@ function rollCraters(seed, { lumpiness, radius }, isMoon) {
   };
 }
 
-/* 0 ridged fissures, 1 hex basalt, 2 shattered plate; 3 (molten) comes only from data. Only volcanic's shader reads it. */
+/* 0 ridged fissures, 1 hex basalt, 2 shattered plate, 3 molten (data only); only volcanic's shader reads it */
 function rollCrackPattern(subtype, rng) {
   const r = rng.next();
   switch (subtype) {
@@ -337,6 +336,8 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
   const rng = createRng(seed);
   const vis = body.visual || {};
 
+  /* A written-down roll spends its draw too, so the rolls below don't shift */
+  if (body.subtype && body.typeRolled) rng.next();
   const named = body.subtype || inferSubtype(body, parentStar, rng);
   const subtype = Object.hasOwn(MODE_MAP, named) ? named : 'rocky';
   const mode = MODE_MAP[subtype];
@@ -349,7 +350,7 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     radius = sizeVal;
   }
 
-  /* Planet temperature: 0 frozen, 1 molten */
+  /* 0 frozen, 1 molten */
   const starTemp = starTemperatureEstimate(parentStar);
   const orbitalOrder = body.orbital?.order ?? 3;
   const starFactor = (starTemp - 3000) / 7000;
@@ -385,7 +386,6 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     subtype,
     radius,
     temperature,
-    toxic: vis.toxic === true,
 
     slopeness:           vis.slopeness ?? subtypeDefaults.slopeness,
     oceanLevel:          vis.oceanLevel ?? subtypeDefaults.oceanLevel,
@@ -425,11 +425,6 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     crackPattern,
     opacity:             vis.opacity ?? -1.0,
   };
-
-  if (result.toxic) {
-    result.atmosphereTint = vis.atmosphereTint ?? '#88cc22';
-    result.atmosphereIntensity = Math.max(result.atmosphereIntensity, 0.4);
-  }
 
   if (subtype === 'barren' && body.type === 'moon' && vis.lumpiness == null) {
     const order = body.orbital?.order ?? 3;

@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, uniform, varyingProperty, positionLocal, uv, instanceIndex, texture,
-  vec2, vec3, vec4, float, sin, cos, atan, mix, clamp, smoothstep, min, max, abs, fract, floor, pow, length, dot,
+  vec2, vec3, vec4, float, sin, cos, atan, mix, clamp, smoothstep, min, max, abs, fract, floor, pow, sqrt, length, dot,
   Break, Discard, If, Loop, select, mx_noise_float,
 } from 'three/tsl';
+import { JUMP, GALAXY, createLever } from './jump/lever.js';
+import { hermite } from './jump/hermite.js';
 
 const TAU = Math.PI * 2;
 const NEBULA_SEED = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -11,7 +13,7 @@ const GALACTICITY_KEY = 'mommyship-galacticity';
 const COARSE = matchMedia('(pointer: coarse)').matches;
 const PHONE = COARSE && Math.min(screen.width, screen.height) < 600;
 const GALACTICITY_DEFAULT = PHONE ? 0 : COARSE ? 10 : 40;
-const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const PARAMS = new URLSearchParams(location.search);
 /* ?warpdebug=nostars,nogal,noneb,nodark,nocore hides layers */
 const WARP_DEBUG = new Set((PARAMS.get('warpdebug') || '').split(','));
@@ -58,9 +60,11 @@ const C = {
   nebCount: 20, nebSize: 1200, nebBright: 0.5,
   coreGlow: 0.06, coreBlend: 'multiply', darkWarpAbsorb: 1,
 };
-if (REDUCED_MOTION) { C.flySpeed = 0; C.galDrift = 0; C.galSpin = 0; C.nebTwistSpeed = 0; }
+const SPEEDS = { flySpeed: C.flySpeed, galDrift: C.galDrift, galSpin: C.galSpin, nebTwistSpeed: C.nebTwistSpeed };
+function setSpeeds() { for (const k in SPEEDS) C[k] = reduced.matches ? 0 : SPEEDS[k]; }
+setSpeeds();
 if (PHONE) { C.nebCount = 8; C.galCount = 5; }
-/* A narrow screen crowds the JUMP tube into the star blob, where the dark cards' grey multiply mutes the blue */
+/* On a narrow screen the dark cards' grey multiply mutes the JUMP tube's blue */
 if (PHONE) { C.nebTwistFalloff = 1.5; C.nebWarpStretch = 7; C.darkWarpAbsorb = 0.25; }
 const PHONE_JUMP_THIN = 0.75;
 
@@ -74,17 +78,17 @@ const CORE_BLENDS = {
 
 const U = {
   uFly: uniform(0), uGalPhase: uniform(0), uWarp: uniform(0), uNebWarp: uniform(0), uNebOctShift: uniform(0),
-  /* Trig phases stay bounded: WGSL only guarantees sin/cos precision below |x| ≈ 65536 */
+  /* Phases stay bounded: WGSL only guarantees sin/cos precision below |x| ≈ 65536 */
   uTwinklePhase: uniform(0), uGalSpinPhase: uniform(0), uNebTwistT: uniform(0),
   uMaxR: uniform(800), uDepthExp: uniform(C.depthExp), uGlowDiam: uniform(2000),
 };
 
 const NEB_OCTAVES = 4.25, NEB_CONTRAST = 4.2;
 
-/* Literal nodes, not uniforms: WGSL folds them, and any math they zero out, from the shader */
+/* Literals, not uniforms: WGSL folds them, and any math they zero out */
 const K = {
   starSize: float(C.starSize), bright: float(C.brightness), colorMix: float(C.colorMix),
-  twinkle: float(REDUCED_MOTION ? 0 : C.twinkle), plateau: float(C.plateauFade),
+  twinkle: float(reduced.matches ? 0 : C.twinkle), plateau: float(C.plateauFade),
   streakLen: float(C.streakLen), streakGlowW: float(C.streakGlowWidth), streakCoreW: float(C.streakCoreWidth),
   warpPush: float(C.warpPush),
   galWarpBright: float(C.galWarpBright), galStreakGlowBright: float(C.galStreakGlowBright),
@@ -108,22 +112,22 @@ const K = {
   coreGlow: float(C.coreGlow), coreBlendKind: float((CORE_BLENDS[C.coreBlend] || CORE_BLENDS.add).kind),
 };
 
-/* Each card's clouds bake once into an atlas tile (rgba: c1, c3, bright density, dark density); JUMP warps the lookup */
+/* Atlas rgba: c1, c3, bright density, dark density */
 const NEB_CORE_RES = 512, NEB_PAD_RES = 32, NEB_PAD_SPAN = 0.32;
 const NEB_BAKE_RES = NEB_CORE_RES + 2 * NEB_PAD_RES;
-/* The pad ring spans ±1 to ±1.32, past NEB_REACH, so warped reads never need clamping */
+/* The pad ends at ±1.32, past NEB_REACH, so warped reads need no clamp */
 const NEB_TILE_CORE = NEB_CORE_RES / NEB_BAKE_RES, NEB_TILE_PAD = (1 - NEB_TILE_CORE) / NEB_PAD_SPAN;
 const NEB_REACH = 1.28; // the bakes' edge term is 0 past here for any c1
 const NEB_COLS = Math.ceil(Math.sqrt(C.nebCount)), NEB_ROWS = Math.ceil(C.nebCount / NEB_COLS);
-/* Below this the warp branch reduces to the idle fetch, so its trig is skipped */
+/* Below this the warp branch matches the idle fetch, which skips its trig */
 const NEB_WARP_MIN = 0.0005;
-/* Densities reach ~2, and 8 bits quantize the dim cloud edges a second time */
+/* Half float: densities reach ~2, and 8 bits band the dim cloud edges */
 const nebBakeRT = new THREE.RenderTarget(NEB_COLS * NEB_BAKE_RES, NEB_ROWS * NEB_BAKE_RES, {
   type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false,
   minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
 });
 
-// Packed into vec4s: WebGPU caps a pipeline at 8 vertex buffers, one per attribute.
+// vec4s, because WebGPU caps a pipeline at 8 vertex buffers, one per attribute
 const aData0 = attribute('aData0', 'vec4');  // dir.xy, z0, par
 const aData1 = attribute('aData1', 'vec4');  // size, bright, tw, _
 const aColor = attribute('aColor', 'vec3');
@@ -146,7 +150,8 @@ const vNTubePos = varyingProperty('vec2', 'vNTubePos');
 const vNCosSin = varyingProperty('vec2', 'vNCosSin'), vNJitter = varyingProperty('float', 'vNJitter');
 const vNTile = varyingProperty('vec2', 'vNTile');
 
-const starVert = Fn(() => {
+/* Only the page jump passes a tint(color, r) */
+const makeStarVert = (tint) => Fn(() => {
   const dir = aData0.xy, z0 = aData0.z, par = aData0.w;
   const sizeBase = aData1.x, brightV = aData1.y, twV = aData1.z;
   const zc = fract(z0.add(U.uFly.mul(par)));
@@ -160,11 +165,11 @@ const starVert = Fn(() => {
   const radCore = max(size.mul(K.streakCoreW).mul(0.5), float(0.6));
   let along = positionLocal.x.mul(halfLen.add(radGlow).mul(2));
   let perp = positionLocal.y.mul(radGlow.mul(2));
-  /* JUMP streaks pile into one white blob on phones, so the same PHONE_JUMP_THIN of the stars fades out every jump */
+  /* JUMP streaks pile into a white blob on phones, so PHONE_JUMP_THIN of the stars fade out */
   const hash = fract(float(instanceIndex).mul(0.6180339887)), thinAt = hash.mul(0.6 / PHONE_JUMP_THIN);
   const thin = PHONE ? select(hash.lessThan(PHONE_JUMP_THIN), smoothstep(thinAt, thinAt.add(0.4), U.uWarp), float(0)) : null;
   if (thin) {
-    /* Fully faded stars collapse to zero area and cost no fragments */
+    /* Zero area, so faded stars cost no fragments */
     const keepQuad = select(thin.lessThan(1), float(1), float(0));
     along = along.mul(keepQuad); perp = perp.mul(keepQuad);
   }
@@ -183,10 +188,12 @@ const starVert = Fn(() => {
   const tw = mix(float(1), twRaw, K.twinkle.mul(float(1).sub(U.uWarp)));
   const alpha = brightV.mul(K.bright).mul(fadeIn).mul(fadeOut).mul(radial).mul(tw);
   vAlpha.assign(thin ? alpha.mul(float(1).sub(thin)) : alpha);
-  vColor.assign(mix(vec3(1, 1, 1), aColor, K.colorMix));
+  const color = mix(vec3(1, 1, 1), aColor, K.colorMix);
+  vColor.assign(tint ? tint(color, r) : color);
 
   return vec3(pos2.x, pos2.y, float(0));
 });
+const starVert = makeStarVert(null);
 
 const starFrag = Fn(() => {
   const cxp = clamp(vLocal.x, vHalfLen.negate(), vHalfLen);
@@ -197,7 +204,8 @@ const starFrag = Fn(() => {
   return vec4(vColor, a);
 });
 
-const galVert = Fn(() => {
+/* trim cuts each quad to where its glow still changes an 8-bit pixel */
+const makeGalVert = (tint, trim) => Fn(() => {
   const gDir = g0.xy, gz0 = g0.z, gIncl = g0.w;
   const lr = g1.x, gSpinDir = g1.y, gPhase = g1.z, gB = g1.w;
   const gz = fract(gz0.add(U.uGalPhase));
@@ -216,8 +224,17 @@ const galVert = Fn(() => {
   const warpRad = min(psize.mul(K.streakGlowW), float(26)).mul(0.5);
   const radGlow = mix(psize, warpRad, U.uWarp);
   const radCore = max(psize.mul(K.streakCoreW).mul(0.5), float(0.6));
-  const along = positionLocal.x.mul(halfLen.add(radGlow).mul(2));
-  const perp = positionLocal.y.mul(radGlow.mul(2));
+  const fadeIn = smoothstep(float(0), float(0.14), gz);
+  const fadeOut = float(1).sub(smoothstep(float(0.86), float(1), gz));
+  const lit = K.galBright.mul(fadeIn).mul(fadeOut).mul(gB);
+  let reach = radGlow;
+  if (trim) {
+    /* The glow is 3u² − 2u³ at a depth u into its edge, so it is invisible up to u = √(least / 3) */
+    const least = float(0.5 / 255 / 1.3).div(max(K.galStreakGlowBright.mul(K.galWarpBright).mul(U.uWarp).mul(lit), float(0.000001)));
+    reach = min(radGlow, max(max(psize, radCore), select(least.lessThan(1), radGlow.mul(float(1).sub(sqrt(least.div(3)))), float(0))));
+  }
+  const along = positionLocal.x.mul(halfLen.add(reach).mul(2));
+  const perp = positionLocal.y.mul(reach.mul(2));
   const perpDir = vec2(gDir.y.negate(), gDir.x);
   const pos2 = streakCenter.add(gDir.mul(along)).add(perpDir.mul(perp));
 
@@ -227,12 +244,11 @@ const galVert = Fn(() => {
   vGRadCore.assign(radCore);
   vGPointRad.assign(psize);
 
-  const fadeIn = smoothstep(float(0), float(0.14), gz);
-  const fadeOut = float(1).sub(smoothstep(float(0.86), float(1), gz));
-  vGAlpha.assign(K.galBright.mul(fadeIn).mul(fadeOut).mul(gB));
-  vGColor.assign(aGColor);
+  vGAlpha.assign(lit);
+  vGColor.assign(tint ? tint(aGColor, length(ppos)) : aGColor);
   return vec3(pos2.x, pos2.y, float(0));
 });
+const galVert = makeGalVert(null);
 
 const galFrag = Fn(() => {
   const cxp = clamp(vGLocal.x, vGHalfLen.negate(), vGHalfLen);
@@ -271,7 +287,8 @@ const nmsRamp = Fn(([t]) => {
   return color;
 });
 
-const warpNebulaUv = Fn(([p, tubePos]) => {
+/* Mirrored by quickSwirl in page-warp.js */
+const nebulaSwirl = Fn(([tubePos]) => {
   const gateBase = smoothstep(float(0), K.nebTwistSnap, U.uNebWarp);
   const gate = smoothstep(float(0), float(1), gateBase);
   const radius = clamp(length(tubePos), float(0), float(1));
@@ -283,9 +300,7 @@ const warpNebulaUv = Fn(([p, tubePos]) => {
   const angle = turns.mul(gate).mul(float(0.25).add(radialWarp.mul(0.75))).mul(float(0.55).add(armWave.mul(0.45))).mul(6.2831853);
   const cs = cos(angle), sn = sin(angle);
   const warpedTube = vec2(tubePos.x.mul(cs).sub(tubePos.y.mul(sn)), tubePos.x.mul(sn).add(tubePos.y.mul(cs)));
-  const tubeOffset = warpedTube.sub(tubePos).mul(2.2);
-  const condensed = p.mul(float(1).add(K.nebWarpCondense.mul(gate).mul(radialWarp)));
-  return condensed.add(tubeOffset);
+  return warpedTube.sub(tubePos).mul(2.2);
 });
 
 /* The +0.5 keeps the floor exact under WGSL's approximate division */
@@ -337,7 +352,7 @@ const unrotateCard = Fn(([p]) => {
   return vec2(p.x.mul(cs).add(p.y.mul(sn)), p.y.mul(cs).sub(p.x.mul(sn)));
 });
 
-/* xy: unrotated card coords, ±1 at the border; z: the border fade */
+/* xy: unrotated card coords, ±1 at the border; z: border fade */
 const nebulaCard = Fn(() => {
   const p = uv().sub(vec2(0.5)).mul(2);
   const cardRadius = max(abs(p.x), abs(p.y));
@@ -354,8 +369,8 @@ const nebulaAtlas = Fn(([p]) => {
   return texture(nebBakeRT.texture, vec2(cell.x, float(1).sub(cell.y)), float(0));
 });
 
-const nebulaWarpedCard = Fn(([p]) => {
-  const rp = warpNebulaUv(rotateCard(p), vNTubePos);
+const makeWarpedCard = (swirl) => Fn(([p]) => {
+  const rp = rotateCard(p).add(swirl(vNTubePos));
   If(length(rp).greaterThanEqual(float(NEB_REACH)), () => { Discard(); });
   return unrotateCard(rp);
 });
@@ -373,7 +388,7 @@ const nebulaBakeCard = Fn(() => {
   return rotateCard(core.mul(1 / NEB_TILE_CORE).add(t.sub(core).mul(1 / NEB_TILE_PAD)));
 });
 
-/* No card fade here: the padded ring lies outside the card */
+/* No card fade: the pad lies outside the card */
 const nebulaBakeFrag = Fn(() => {
   const rp = nebulaBakeCard();
   const pN = vec3(rp.x, rp.y, vNPhase.mul(0.13));
@@ -399,7 +414,7 @@ const nebulaDarkBakeFrag = Fn(() => {
 
 const nebulaRamp = Fn(([c1, c3]) => mix(mix(K.nebColA, K.nebColB, c3), mix(K.nebColC, K.nebColD, c3), c1));
 
-/* Discards here and in nebulaWarpFrag stay under half an 8-bit step */
+/* Discards here and in makeNebulaWarpFrag stay under half an 8-bit step */
 const nebulaIdleFrag = Fn(() => {
   const card = nebulaCard();
   const f = nebulaAtlas(card.xy);
@@ -408,9 +423,9 @@ const nebulaIdleFrag = Fn(() => {
   return vec4(color, 1);
 });
 
-const nebulaWarpFrag = Fn(() => {
+const makeNebulaWarpFrag = (warpedCard) => Fn(() => {
   const card = nebulaCard();
-  const f = nebulaAtlas(nebulaWarpedCard(card.xy));
+  const f = nebulaAtlas(warpedCard(card.xy));
   const c1 = max(f.r.sub(U.uNebOctShift), float(0)), c3 = max(f.g.sub(U.uNebOctShift), float(0));
   const warpGate = smoothstep(float(0), float(1), U.uNebWarp);
   const strength = nebulaShiftDensity(f.b, float(2)).mul(mix(float(1), K.nebWarpBright, warpGate)).mul(card.z.mul(vNAlpha));
@@ -423,32 +438,36 @@ const nebulaWarpFrag = Fn(() => {
   return vec4(color.mul(strength), 1);
 });
 
-const nebulaFrag = Fn(() => {
+const makeNebulaFrag = (warpedCard, warpFrag = makeNebulaWarpFrag(warpedCard)) => Fn(() => {
   const out = vec4(0).toVar();
-  If(U.uNebWarp.greaterThan(float(NEB_WARP_MIN)), () => { out.assign(nebulaWarpFrag()); })
+  If(U.uNebWarp.greaterThan(float(NEB_WARP_MIN)), () => { out.assign(warpFrag()); })
     .Else(() => { out.assign(nebulaIdleFrag()); });
   return out;
 });
 
-/* Multiply blend, so white is a no-op */
-const nebulaDarkFrag = Fn(() => {
+const NEB_DARK_IDLE = vec3(0.035, 0.025, 0.085);
+const nebulaDarkColor = Fn(() => mix(NEB_DARK_IDLE, vec3(0.0235, 0.0275, 0.0745), smoothstep(float(0), float(1), U.uNebWarp).mul(K.nmsNebs)));
+/* Multiply-blended: white is a no-op */
+const makeNebulaDarkFrag = (warpedCard) => Fn(() => {
   const out = vec4(1).toVar();
   const card = nebulaCard();
   If(U.uNebWarp.greaterThan(float(NEB_WARP_MIN)), () => {
-    const d = nebulaShiftDensity(nebulaAtlas(nebulaWarpedCard(card.xy)).a, float(2.1));
+    const d = nebulaShiftDensity(nebulaAtlas(warpedCard(card.xy)).a, float(2.1));
     const warpGate = smoothstep(float(0), float(1), U.uNebWarp);
     const absorption = clamp(d.mul(card.z).mul(vNAlpha).mul(mix(float(1), K.darkWarpAbsorb, warpGate)), float(0), float(0.72));
     If(absorption.lessThan(float(0.001)), () => { Discard(); });
-    const nmsMix = warpGate.mul(K.nmsNebs);
-    const darkColor = mix(vec3(0.035, 0.025, 0.085), vec3(0.0235, 0.0275, 0.0745), nmsMix);
-    out.assign(vec4(mix(vec3(1), darkColor, absorption), 1));
+    out.assign(vec4(mix(vec3(1), nebulaDarkColor(), absorption), 1));
   }).Else(() => {
     const absorption = clamp(nebulaAtlas(card.xy).a.mul(card.z).mul(vNAlpha), float(0), float(0.72));
     If(absorption.lessThan(float(0.001)), () => { Discard(); });
-    out.assign(vec4(mix(vec3(1), vec3(0.035, 0.025, 0.085), absorption), 1));
+    out.assign(vec4(mix(vec3(1), NEB_DARK_IDLE, absorption), 1));
   });
   return out;
 });
+const makeNebulaMaterials = (swirl) => {
+  const warpedCard = makeWarpedCard(swirl);
+  return { bright: screenQuadMaterial(nebulaVert(), makeNebulaFrag(warpedCard)()), dark: multiplyQuadMaterial(nebulaVert(), makeNebulaDarkFrag(warpedCard)()) };
+};
 
 const coreVert = Fn(() => vec3(positionLocal.x.mul(U.uGlowDiam), positionLocal.y.mul(U.uGlowDiam), float(0)));
 const coreFrag = Fn(() => {
@@ -501,7 +520,7 @@ function multiplyQuadMaterial(posNode, fragNode) {
   return m;
 }
 
-/* One/One add: the bright and dark passes write disjoint channels of one cleared atlas */
+/* One/One: the bright and dark bakes fill separate channels of one atlas */
 function bakeMaterial(fragNode) {
   const m = new THREE.MeshBasicNodeMaterial();
   m.positionNode = nebulaBakeVert();
@@ -525,7 +544,7 @@ function bakeNebulae() {
     new THREE.Mesh(nebulaDarkMesh.geometry, bakeMaterial(nebulaDarkBakeFrag())),
   ];
   for (const m of meshes) { m.frustumCulled = false; bakeScene.add(m); }
-  /* Dark density adds up in alpha, so the atlas clears to 0 there */
+  /* Alpha 0, because dark density adds up there */
   renderer.setClearColor(0x000000, 0);
   renderer.setRenderTarget(nebBakeRT);
   renderer.render(bakeScene, bakeCam);
@@ -610,7 +629,7 @@ let flyPhase = 0, galPhase = 0, prev = 0;
 let twinklePhase = 0, galSpinPhase = 0, nebTwistT = 0;
 let nebWarpState = 0;
 
-/* The atlas bakes every octave, so JUMP drops octave i by subtracting its mean, 0.25/2^i */
+/* The atlas bakes every octave, so octave i drops by subtracting its mean, 0.25/2^i */
 function nebOctaveShift(w) {
   const oct = Math.max(NEB_OCTAVES - w * C.nebWarpOctDrop, 1);
   let s = 0;
@@ -621,9 +640,8 @@ let initState = 'idle'; // idle | starting | ready | failed
 let running = false;
 let galacticity = GALACTICITY_DEFAULT;
 
-/* Instant navigation keeps the header, so these outlive every page */
+/* Looked up once: instant navigation keeps the header */
 const slider = document.getElementById('galacticity-slider');
-const jumpBtn = document.getElementById('jump-btn');
 
 function getGalacticity() {
   try {
@@ -639,40 +657,168 @@ function setGalacticity(val) {
   try { localStorage.setItem(GALACTICITY_KEY, val.toString()); } catch (e) { /* unavailable */ }
 }
 
-const jump = { active: false, t0: 0 };
+const jump = { active: false, t0: 0, length: C.jumpDuration, cut: null };
+const RELEASE = 1 - C.warpRelease;
+const warpCurve = (t) => (t < C.warpAttack ? smoothJS(0, C.warpAttack, t) : t > RELEASE ? smoothJS(1, RELEASE, t) : 1);
+const depthCurve = (t) => smoothJS(0, 0.08, t) * (1 - smoothJS(0.2, RELEASE, t));
+const jumpPhase = (now) => (now - jump.t0) / (jump.length * 1000);
 function envelopeWarp(now) {
   if (!jump.active) return 0;
-  const t = (now - jump.t0) / (C.jumpDuration * 1000);
-  if (t >= 1) { jump.active = false; endJumpUi(); return 0; }
-  if (t < C.warpAttack) return smoothJS(0, C.warpAttack, t);
-  if (t > 1 - C.warpRelease) return smoothJS(1, 1 - C.warpRelease, t);
-  return 1;
+  const t = jumpPhase(now);
+  if (t >= 1) { jump.active = false; if (!pageWarp?.busy) endJumpUi(); return 0; }
+  return jump.cut ? hermite(1 - (1 - t) / C.warpRelease, jump.cut.warp, jump.cut.warpSpeed) : warpCurve(t);
 }
 
 function depthEnvelope(now) {
   if (!jump.active) return 0;
-  const t = (now - jump.t0) / (C.jumpDuration * 1000);
+  const t = jumpPhase(now);
   if (t <= 0 || t >= 1) return 0;
-  const rise = smoothJS(0, 0.08, t);
-  const glide = 1 - smoothJS(0.2, 1 - C.warpRelease, t);
-  const relStart = 1 - C.warpRelease;
-  const dip = t > relStart ? Math.sin(((t - relStart) / C.warpRelease) * Math.PI) * C.depthEnvDip : 0;
-  return rise * glide - dip;
+  const out = 1 - (1 - t) / C.warpRelease, dip = t > RELEASE ? Math.sin(out * Math.PI) * C.depthEnvDip : 0;
+  return jump.cut ? hermite(out, jump.cut.depth, jump.cut.depthSpeed) - dip * jump.cut.warp : depthCurve(t) - dip;
 }
 
-function startJump() {
-  if (jump.active || initState !== 'ready') return;
-  jump.active = true;
-  jump.t0 = performance.now();
-  if (slider) slider.disabled = true;
-  if (jumpBtn) jumpBtn.disabled = true;
+function startJump(length = C.jumpDuration) {
+  if (jump.active || !running) return;
+  Object.assign(jump, { active: true, t0: performance.now(), length, cut: null });
+  setBusy(true);
+}
+let call = null; // a lever pull still getting ready
+const busy = () => !!(jump.active || call || leaving || door?.up || pageWarp?.busy);
+function setBusy(on) {
+  if (slider && slider.disabled !== on) slider.disabled = on;
+  lever?.setBusy(on);
 }
 function endJumpUi() {
-  if (slider) slider.disabled = false;
+  setBusy(false);
   armJump();
 }
 
-/* Startup only: coreFrag's output packing has K.coreBlendKind baked in */
+function cruise() {
+  if (leaving) return;
+  door?.close();
+  lever?.rest();
+  if (call) { call = null; pageWarp?.standDown(); endJumpUi(); return; }
+  if (pageWarp?.standDown()) return;
+  if (!jump.active) { if (!pageWarp?.busy) endJumpUi(); return; }
+  const now = performance.now(), t = jumpPhase(now), step = 1e-3;
+  if (t >= RELEASE) return;
+  const speed = (curve) => (curve(t) - curve(t - step)) / step * C.warpRelease;
+  pageWarp?.cut(t, warpCurve(t));
+  jump.cut = { warp: warpCurve(t), warpSpeed: speed(warpCurve), depth: depthCurve(t), depthSpeed: speed(depthCurve) };
+  jump.t0 = now - RELEASE * jump.length * 1000;
+}
+
+/* For when no more frames will land the jump */
+function halt() {
+  callOff();
+  door?.close();
+  call = null;
+  jump.active = false;
+  nebWarpState = 0;
+  pageWarp?.abort();
+  endJumpUi();
+}
+
+const ASK_LIMIT = 30, HOLD_AT = RELEASE - 1e-3; // s from the question, share of the jump
+const STAY_MS = 12000;
+let door = null, doorLoading = null, askedAt = 0, leaving = null, stayTimer = 0;
+function loadDoor() {
+  doorLoading ??= import('./jump/door.js').then(({ createDoor }) => {
+    door = createDoor({ lever, onPick, onClose: cruise });
+    return door;
+  }).catch((e) => { doorLoading = null; throw e; });
+  return doorLoading;
+}
+function hold(now) {
+  if (jumpPhase(now) >= C.warpAttack) door.show();
+  const over = jumpPhase(now) - HOLD_AT;
+  if (over > 0) { jump.t0 += over * jump.length * 1000; pageWarp?.linger(over); }
+  if (!leaving && now - askedAt > ASK_LIMIT * 1000) cruise();
+}
+function onPick(view) {
+  leaving = { view, lit: false };
+  door.close();
+  if (reduced.matches) depart();
+}
+function depart() {
+  if (leaving.lit) return;
+  leaving.lit = true;
+  door.leave(leaving.view, reduced.matches);
+  stayTimer = setTimeout(stay, STAY_MS);
+}
+function callOff() {
+  if (!leaving) return false;
+  leaving = null;
+  clearTimeout(stayTimer);
+  door.back();
+  return true;
+}
+/* For a stopped load, or Back restoring this page from the browser's cache */
+function stay() {
+  if (!callOff()) return;
+  if (pageWarp?.busy) pageWarp.abort(); else cruise();
+}
+window.addEventListener('pageshow', (e) => { if (e.persisted) stay(); });
+
+let pageWarp = null, pageWarpLoading = null, armLater = false;
+/* The nebulae unwind for seconds after the stars slow */
+const calm = () => !jump.active && nebWarpState === 0;
+function loadPageWarp() {
+  pageWarpLoading ??= import('./jump/page-warp.js').then(({ createPageWarp }) => {
+    pageWarp = createPageWarp({
+      renderer, scene, camera, canvas, U, C, makeStarVert, starFrag, makeGalVert, galFrag, makeNebulaMaterials, nebulaDarkColor, additiveQuadMaterial, screenQuadMaterial, multiplyQuadMaterial,
+      stars: () => starMesh, galaxies: galaxyMesh, nebulae: [nebulaMesh, nebulaDarkMesh], size: () => ({ W, H, maxR }),
+      phone: PHONE, get reducedMotion() { return reduced.matches; }, lever, arm: armPageWarp,
+      start: startJump, ended() { door?.close(); endJumpUi(); }, jumping: () => jump.active, cruise,
+      asks: (el) => !!door?.holds(el), leaving: () => !!leaving, depart,
+    });
+    return pageWarp;
+  }).catch((e) => { pageWarpLoading = null; throw e; });
+  return pageWarpLoading;
+}
+/* Preparing costs frame time, so it waits for a calm sky unless the lever is held */
+async function armPageWarp(grabbed) {
+  if (!canJump() || jump.active) return;
+  armLater = !grabbed && !calm() && !reduced.matches;
+  if (armLater) return;
+  loadDoor().then((d) => d.attach(tray), (e) => console.warn('Galaxy door unavailable:', e));
+  try {
+    const warp = await loadPageWarp();
+    if (!busy()) warp.arm(grabbed && lever.held());
+  } catch (e) { console.warn('Page jump unavailable:', e); }
+}
+async function fireLever(notch) {
+  if (busy()) return;
+  if (!canJump()) { endJumpUi(); return; }
+  if (notch === JUMP && !reduced.matches) { pageWarp?.standAside(); startJump(); return; }
+  const mine = call = {}, off = () => call !== mine;
+  setBusy(true);
+  const asking = notch === GALAXY && await loadDoor().catch((e) => { console.warn('Galaxy door unavailable:', e); });
+  if (off()) return;
+  if (asking && reduced.matches) { call = null; ask(); return; }
+  try {
+    const warp = await loadPageWarp();
+    if (off()) return;
+    const left = await warp.fire();
+    if (off()) return;
+    call = null;
+    if (!left || reduced.matches) { endJumpUi(); return; }
+  } catch (e) {
+    if (off()) return;
+    call = null;
+    console.warn('Page jump failed, so the plain jump runs:', e);
+    if (reduced.matches) { endJumpUi(); return; }
+    startJump();
+  }
+  if (asking) ask();
+}
+function ask() {
+  askedAt = performance.now();
+  door.attach(tray?.matches(':popover-open') ? tray : document.body);
+  door.open(!reduced.matches);
+}
+
+/* Startup only: K.coreBlendKind is baked into coreFrag */
 function applyCoreBlend() {
   const b = CORE_BLENDS[C.coreBlend] || CORE_BLENDS.add;
   /* Three.js r188 WebGPU refuses Subtractive/MultiplyBlending without premultipliedAlpha */
@@ -685,6 +831,8 @@ function onResize() {
   if (!renderer) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h || (w === W && h === H)) return;
+  if (pageWarp?.busy) pageWarp.abort();
+  pageWarp?.beforeResize();
   W = w; H = h;
   renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
@@ -696,7 +844,7 @@ function onResize() {
   renderStill();
 }
 
-/* Capped to save fill on 144–240 Hz panels */
+/* Saves fill on 144–240 Hz panels */
 const FRAME_MS = 1000 / 120;
 let lastRender = 0;
 
@@ -704,28 +852,41 @@ function loop(time) {
   const now = time ?? performance.now();
   const sinceRender = now - lastRender;
   if (sinceRender < FRAME_MS - 0.5) return;
-  /* The overshoot carries, or 144 Hz halves to 72; frames inside the 0.5 ms tolerance don't, or the next one renders too */
+  /* The overshoot carries, or 144 Hz halves to 72; frames inside the 0.5 ms tolerance don't, or the next renders too */
   lastRender = now - (sinceRender >= FRAME_MS ? sinceRender % FRAME_MS : 0);
   const dt = clampJS((now - prev) / 1000, 0, 0.05);
   prev = now;
+  advance(now, dt);
+  if (!pageWarp) { renderer.render(scene, camera); return; }
+  pageWarp.tick();
+  pageWarp.draw();
+}
 
+const run = { active: false, t: 0, warp: 0 };
+function advance(now, dt) {
+  if (jump.active && !jump.cut && (door?.up || leaving)) hold(now);
   const warp = envelopeWarp(now);
   U.uDepthExp.value = C.depthExp + (3 - C.depthExp) * depthEnvelope(now);
   const nebResponse = warp > nebWarpState ? 2.6 : 1.8;
   nebWarpState += (warp - nebWarpState) * (1 - Math.exp(-nebResponse * dt));
   if (Math.abs(warp - nebWarpState) < 0.0001) nebWarpState = warp;
-  // Unbounded: each star's par multiplier makes a modulo wrap shift the field
+  // No modulo: par scales each star's phase, so a wrap shifts the field
   flyPhase += C.flySpeed * (1 + warp * C.warpSpeedMult) * dt;
   galPhase += C.galDrift * (1 + warp * C.warpSpeedMult) * dt;
   twinklePhase = (twinklePhase + C.twinkleRate * dt) % TAU;
   galSpinPhase = (galSpinPhase + C.galSpin * dt) % TAU;
-  /* The reset at idle bounds the trig arg and makes every jump's spiral identical */
+  /* The reset at idle bounds the trig arg and keeps every jump's spiral the same */
   nebTwistT = nebWarpState > 0.001 ? nebTwistT + C.nebTwistSpeed * dt : 0;
   U.uFly.value = flyPhase; U.uGalPhase.value = galPhase; U.uWarp.value = warp; U.uNebWarp.value = nebWarpState;
   U.uNebOctShift.value = nebOctaveShift(nebWarpState);
   U.uTwinklePhase.value = twinklePhase; U.uGalSpinPhase.value = galSpinPhase; U.uNebTwistT.value = nebTwistT;
 
-  renderer.render(scene, camera);
+  if (leaving && warp > 0.97) depart();
+  if (armLater && calm()) armPageWarp(false);
+  if (!pageWarp) return;
+  run.active = jump.active; run.t = jump.active ? jumpPhase(now) : 1; run.warp = warp;
+  pageWarp.pose(run, dt);
+  if (calm()) pageWarp.calm();
 }
 
 async function initRenderer() {
@@ -738,11 +899,14 @@ async function initRenderer() {
     document.body.prepend(canvas);
 
     const forceWebGL = PARAMS.get('webgl') === '1';
-    /* Every edge is soft alpha, so MSAA buys nothing; no material touches depth */
+    /* Every edge is soft alpha, so MSAA buys nothing */
     renderer = new THREE.WebGPURenderer({ canvas, antialias: false, depth: false, alpha: false, forceWebGL });
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     renderer.setClearColor(0x000000, 1);
+    const lost = renderer.onDeviceLost;
+    renderer.onDeviceLost = (info) => { lost.call(renderer, info); fail('graphics device lost'); };
     await renderer.init();
+    if (initState === 'failed') return;
 
     scene = new THREE.Scene();
     camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
@@ -750,10 +914,9 @@ async function initRenderer() {
 
     starMesh = new THREE.Mesh(buildStarGeometry(), additiveQuadMaterial(starVert(), starFrag()));
     galaxyMesh = new THREE.Mesh(buildGalaxyGeometry(), additiveQuadMaterial(galVert(), galFrag()));
-    nebulaDarkMesh = new THREE.Mesh(
-      buildNebulaGeometry(NEBULA_SEED ^ 0x9E3779B9, Math.ceil(C.nebCount * 0.55), true),
-      multiplyQuadMaterial(nebulaVert(), nebulaDarkFrag()));
-    nebulaMesh = new THREE.Mesh(buildNebulaGeometry(NEBULA_SEED, C.nebCount), screenQuadMaterial(nebulaVert(), nebulaFrag()));
+    const clouds = makeNebulaMaterials(nebulaSwirl);
+    nebulaDarkMesh = new THREE.Mesh(buildNebulaGeometry(NEBULA_SEED ^ 0x9E3779B9, Math.ceil(C.nebCount * 0.55), true), clouds.dark);
+    nebulaMesh = new THREE.Mesh(buildNebulaGeometry(NEBULA_SEED, C.nebCount), clouds.bright);
     nebulaMesh.renderOrder = -1; nebulaDarkMesh.renderOrder = 2;
     coreMat = additiveQuadMaterial(coreVert(), coreFrag());
     applyCoreBlend();
@@ -767,12 +930,15 @@ async function initRenderer() {
     window.addEventListener('resize', onResize);
     initState = 'ready';
     applyGalacticity(galacticity, false);
-  } catch (e) {
-    initState = 'failed';
-    if (canvas) canvas.remove();
-    document.querySelectorAll('.galacticity-control').forEach((el) => { el.style.display = 'none'; });
-    console.warn('Warp background disabled (renderer failed to initialize):', e && e.message ? e.message : e);
-  }
+  } catch (e) { fail(e?.message || e); }
+}
+function fail(why) {
+  if (initState === 'failed') return;
+  initState = 'failed';
+  if (running) stop(); else halt();
+  canvas?.remove();
+  document.querySelectorAll('.galacticity-control, .hyper-lever').forEach((el) => { el.style.display = 'none'; });
+  console.warn('Warp background disabled:', why);
 }
 
 let rebuildTimer = 0;
@@ -782,7 +948,6 @@ function applyGalacticity(val, rebuild) {
   canvas.style.setProperty('--warp-opacity', (val / 100).toFixed(2));
   canvas.style.display = val === 0 ? 'none' : '';
   onResize();
-  armJump();
   if (rebuild && starMesh) {
     clearTimeout(rebuildTimer);
     rebuildTimer = setTimeout(() => {
@@ -803,18 +968,30 @@ function syncActive() {
   if (visible && !running) {
     running = true;
     onResize();
-    if (REDUCED_MOTION) { renderStill(); return; }
-    prev = lastRender = performance.now();
-    renderer.setAnimationLoop(loop);
-  } else if (!visible && running) {
-    running = false;
-    if (!REDUCED_MOTION) renderer.setAnimationLoop(null);
-  }
+    if (reduced.matches) renderStill();
+    else {
+      prev = lastRender = performance.now();
+      renderer.setAnimationLoop(loop);
+    }
+  } else if (!visible && running) stop();
+  armJump();
 }
+function stop() {
+  running = false;
+  renderer.setAnimationLoop(null);
+  halt();
+}
+reduced.addEventListener('change', () => {
+  setSpeeds();
+  if (!running) return;
+  stop();
+  syncActive();
+});
 
-/* Under reduced motion the frame changes only with size, star density, or a page swap */
 function renderStill() {
-  if (REDUCED_MOTION && running && initState === 'ready') renderer.render(scene, camera);
+  if (!reduced.matches || !running) return;
+  advance(performance.now(), 0);
+  if (pageWarp) pageWarp.draw(); else renderer.render(scene, camera);
 }
 
 function wantsBackground() {
@@ -827,24 +1004,43 @@ function wantsBackground() {
 }
 
 galacticity = getGalacticity();
+const lever = createLever({
+  onGrab: () => armPageWarp(true),
+  onChoose: (notch) => { if (notch > JUMP) { armPageWarp(true); pageWarp?.choose(); } },
+  onCancel: () => pageWarp?.release(),
+  onFire: fireLever,
+  onCruise: cruise,
+});
+const tray = document.getElementById('header-tray');
+if (lever && tray) {
+  tray.append(lever.root);
+  /* Last in Tab order, after the controls extra.js adds */
+  tray.addEventListener('beforetoggle', () => { if (tray.lastElementChild !== lever.root) tray.append(lever.root); }, { once: true });
+  tray.addEventListener('toggle', (e) => { if (e.newState === 'open') armPageWarp(false); else { armLater = false; if (door?.up || call) cruise(); pageWarp?.trayClosed(); } });
+}
+function canJump() { return running && galacticity >= 100 && wantsBackground(); }
 function armJump() {
-  if (!jumpBtn) return;
-  const armed = galacticity >= 100 && !jump.active;
-  jumpBtn.disabled = !armed;
-  jumpBtn.classList.toggle('galacticity-control__jump--armed', galacticity >= 100);
+  lever?.setLocked(!canJump());
+  if (tray?.matches(':popover-open')) armPageWarp(false);
 }
 function syncControls() {
-  if (slider) { slider.value = galacticity; slider.disabled = jump.active; }
+  if (slider) { slider.value = galacticity; slider.disabled = busy(); }
   armJump();
 }
 syncControls();
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'galacticity-slider') return;
+  if (busy()) { e.target.value = galacticity; return; }
   const val = parseInt(e.target.value);
   setGalacticity(val);
   applyGalacticity(val, true);
 });
-document.addEventListener('click', (e) => { if (e.target.closest('#jump-btn')) startJump(); });
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !busy() || e.defaultPrevented || e.target.closest?.('input:not([type="range"]), textarea, dialog')) return;
+  e.preventDefault();
+  cruise();
+});
 
 new MutationObserver(syncActive).observe(document.documentElement, {
   attributes: true, attributeFilter: ['data-md-color-scheme'],
@@ -853,9 +1049,9 @@ new MutationObserver(syncActive).observe(document.body, {
   attributes: true, attributeFilter: ['data-md-color-scheme'],
 });
 
-/* document$ comes with the theme's bundle, which loads after this module */
+/* The theme's bundle, which loads after this module, sets document$ */
 (function bindDocumentStream() {
-  if (window.document$) window.document$.subscribe(() => { syncControls(); syncActive(); });
+  if (window.document$) window.document$.subscribe(() => { callOff(); if (door?.up || call) cruise(); pageWarp?.abort(); syncControls(); syncActive(); });
   else setTimeout(bindDocumentStream, 250);
 })();
 

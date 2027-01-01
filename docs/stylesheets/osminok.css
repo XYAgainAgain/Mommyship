@@ -107,7 +107,7 @@ body:has(.osminok-ocean) .md-header__topic .md-ellipsis {
 body:has(.osminok-ocean) .md-typeset,
 body:has(.osminok-ocean) .md-nav,
 body:has(.osminok-ocean) .md-sidebar {
-  font-family: "Capriola", sans-serif;
+  font-family: var(--picked-font, "Capriola", sans-serif);
   font-size: calc(0.7rem * var(--md-text-scale, 1));
 }
 
@@ -198,23 +198,14 @@ body:has(.osminok-ocean) .md-typeset blockquote {
   color: #C0BAB8;
 }
 
-body:has(.osminok-ocean) .text-size-rocker__btn {
-  font-family: "Capriola", sans-serif;
+/* Dark in the light theme too, under this page's light text */
+body:has(.osminok-ocean) .header-tray {
+  --md-default-bg-color: #0d0d1a;
 }
 
-body:has(.osminok-ocean) .text-size-rocker__btn[data-text-size="decrease"],
-body:has(.osminok-ocean) .text-size-rocker__btn[data-text-size="increase"] {
-  background: #2a7ab5;
-}
-
-body:has(.osminok-ocean) .text-size-rocker__btn[data-text-size="decrease"]:hover,
-body:has(.osminok-ocean) .text-size-rocker__btn[data-text-size="increase"]:hover {
-  background: #3a8ec8;
-}
-
-body:has(.osminok-ocean) .text-size-rocker__btn[data-text-size="decrease"]:active,
-body:has(.osminok-ocean) .text-size-rocker__btn[data-text-size="increase"]:active {
-  background: #1e6a9e;
+body:has(.osminok-ocean) .text-size-rocker {
+  --rocker-fill: #2a7ab5;
+  --rocker-ink: #fff;
 }
 
 body:has(.osminok-ocean) .md-nav__link--current {
@@ -338,7 +329,7 @@ body:has(.osminok-ocean) .md-typeset h1 {
   animation: wave-scroll-4 1.4s linear infinite;
 }
 
-/* Each travels exactly its wave's background-size, so the loop has no seam */
+/* Each travels exactly its background-size, so the loop has no seam */
 @keyframes wave-scroll-1 {
   0%   { transform: translateX(0)       translateY(0); }
   25%  { transform: translateX(400px)   translateY(10px); }
@@ -438,7 +429,7 @@ body:has(.osminok-dive) .md-sidebar__scrollwrap::-webkit-scrollbar {
   display: none;
 }
 
-/* min-height stops the header collapsing once its children are hidden */
+/* Stops the header collapsing once its children are hidden */
 body:has(.osminok-dive) .md-header {
   min-height: 2.4rem;
 }
@@ -654,7 +645,7 @@ body:has(.osminok-ocean) .md-top {
   border: 1px solid rgba(42, 122, 181, 0.3);
   color: rgba(100, 210, 230, 0.9);
   text-shadow: 0 0 8px rgba(80, 160, 255, 0.4);
-  font-family: "Capriola", sans-serif;
+  font-family: var(--picked-font, "Capriola", sans-serif);
 }
 
 body:has(.osminok-dive) .osminok-bio {
@@ -734,7 +725,7 @@ body:has(.osminok-landing) .ocean-surface {
   box-shadow: inset 0 0 60px 0 rgba(0, 0, 0, 0.6);
 }
 
-/* This and the two pseudo-elements are the sky; their rotating rounded edges draw the waves */
+/* The sky, with the two pseudo-elements; their rotating edges draw the waves */
 .ringswell {
   position: absolute;
   top: 0;
@@ -813,7 +804,7 @@ body:has(.osminok-landing) .ocean-surface {
 }
 
 .ring-nav a {
-  font-family: "Capriola", sans-serif;
+  font-family: var(--picked-font, "Capriola", sans-serif);
   font-size: clamp(0.75rem, 2vw, 1rem);
   color: #CCC3C1;
   text-decoration: none;
@@ -856,7 +847,7 @@ body:has(.osminok-landing) .ocean-surface {
 }
 
 .dive-overlay__card p {
-  font-family: "Capriola", sans-serif;
+  font-family: var(--picked-font, "Capriola", sans-serif);
   font-size: 0.9rem;
   color: #CCC3C1;
   line-height: 1.6;
@@ -900,7 +891,7 @@ body:has(.osminok-landing) .ocean-surface {
 }
 
 .dive-overlay__volume label {
-  font-family: "Capriola", sans-serif;
+  font-family: var(--picked-font, "Capriola", sans-serif);
   font-size: 0.75rem;
   color: rgba(204, 195, 193, 0.5);
   flex-shrink: 0;
@@ -1203,7 +1194,6 @@ body:has(.osminok-next) .osm-volume input[type="range"] {
   background: none;
 }
 
-/* The invisible native thumb matches the drawn one, so clicks land where they look */
 body:has(.osminok-next) .osm-volume input[type="range"]::-webkit-slider-thumb {
   width: var(--thumb);
   height: var(--thumb);
@@ -1274,7 +1264,7 @@ body:has(.osminok-next) .md-sidebar--secondary .md-sidebar__scrollwrap {
   mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--osm-toc-top, 1)), #000 var(--osm-toc-reach, 0%));
 }
 
-/* Each glyph fades out as --osm-eat nears its roll, --r */
+/* Fades out as --osm-eat nears the glyph's roll, --r */
 body:has(.osminok-next) .osm-bit {
   opacity: clamp(0, calc((var(--r) - var(--osm-eat, 0)) * 14), 1);
 }

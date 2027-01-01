@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="darkreader-lock">
   <title>Mommyship</title>
   <link rel="icon" href="assets/favicon.png">
   <link rel="manifest" href="manifest.webmanifest">
@@ -13,8 +14,8 @@
     (function () {
       var choice = null;
       try { choice = localStorage.getItem('mommyship-open-page'); } catch (e) {}
-      var target = choice === '2d' ? 'galaxy.html?view=2d'
-                 : choice === '3d' ? 'galaxy.html?view=3d'
+      var target = choice === '2d' ? 'galaxy#2d'
+                 : choice === '3d' ? 'galaxy#3d'
                  : './';
       location.replace(target);
     })();

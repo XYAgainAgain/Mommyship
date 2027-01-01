@@ -15,12 +15,10 @@ export function createAudio(camera) {
   var ctx = null;
   var masterGain = null;
   var loopTrack = null;
-  var started = false;
+  var awake = false;
 
-  function initOnGesture() {
-    if (started) return;
-    /* Latched first, so concurrent gestures can't double-init */
-    started = true;
+  function start() {
+    if (!awake) return;
     if (!ctx) {
       ctx = new AudioContext();
       masterGain = ctx.createGain();
@@ -29,20 +27,29 @@ export function createAudio(camera) {
       loopTrack = createLoopTrack(ctx, SRC_PATH, masterGain);
     }
     if (ctx.state === 'suspended') ctx.resume().catch(function() {});
-    Promise.resolve(loopTrack.play()).catch(function(err) {
-      started = false;
+    loopTrack.play().catch(function(err) {
+      /* A sleep cuts off a play that is still starting */
+      if (!awake || err.name === 'AbortError') return;
       warnPlay(err);
       armGesture();
     });
   }
 
+  /* Loops at zero gain cost decoding */
+  function setAwake(v) {
+    if (awake === v) return;
+    awake = v;
+    if (!v) loopTrack?.rest();
+    else if (ctx || navigator.userActivation?.hasBeenActive) start();
+    else armGesture();
+  }
+
   var gestureEvents = ['click', 'keydown', 'pointerdown'];
   function armGesture() {
     gestureEvents.forEach(function(evt) {
-      window.addEventListener(evt, initOnGesture, { once: true });
+      window.addEventListener(evt, start, { once: true });
     });
   }
-  armGesture();
 
   var externalGain = 1.0;
 
@@ -60,7 +67,7 @@ export function createAudio(camera) {
     masterGain.gain.value = vol * externalGain;
   }
 
-  return { update, setGain };
+  return { update, setGain, setAwake };
 }
 
 function createLoopTrack(ctx, src, outputNode) {
@@ -85,11 +92,14 @@ function createLoopTrack(ctx, src, outputNode) {
   var active = 'A';
   var crossfading = false;
   var xfadeTimer = null;
+  var endCrossfade = null;
+  var activeEl = function() { return active === 'A' ? elA : elB; };
 
   function onTimeUpdate() {
     if (crossfading) return;
-    var el = active === 'A' ? elA : elB;
-    if (!el.duration || el.duration === Infinity) return;
+    var el = activeEl();
+    /* A pause can leave one more of these events queued */
+    if (el.paused || !el.duration || el.duration === Infinity) return;
     if (el.currentTime >= el.duration - XFADE) startCrossfade();
   }
 
@@ -106,29 +116,29 @@ function createLoopTrack(ctx, src, outputNode) {
     fadingIn.currentTime = 0;
     fadingIn.play().catch(warnPlay);
 
-    /* A time constant of XFADE/4 reaches about 98% in XFADE seconds */
+    /* Reaches about 98% in XFADE seconds */
     gOut.gain.setTargetAtTime(0, now, XFADE / 4);
     gIn.gain.setTargetAtTime(1, now, XFADE / 4);
 
-    xfadeTimer = setTimeout(function() {
-      xfadeTimer = null;
+    endCrossfade = function() {
+      clearTimeout(xfadeTimer);
+      xfadeTimer = endCrossfade = null;
       fadingOut.pause();
       fadingOut.currentTime = 0;
       active = active === 'A' ? 'B' : 'A';
       crossfading = false;
-    }, XFADE * 1000 + 200);
+    };
+    xfadeTimer = setTimeout(endCrossfade, XFADE * 1000 + 200);
   }
 
   elA.addEventListener('timeupdate', onTimeUpdate);
   elB.addEventListener('timeupdate', onTimeUpdate);
 
   return {
-    play: function() { return elA.play(); },
-    pause: function() {
-      elA.pause();
-      elB.pause();
-      if (xfadeTimer) { clearTimeout(xfadeTimer); xfadeTimer = null; }
-      crossfading = false;
+    play: function() { return activeEl().play(); },
+    rest: function() {
+      if (endCrossfade) endCrossfade();
+      activeEl().pause();
     }
   };
 }

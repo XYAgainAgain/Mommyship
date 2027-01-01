@@ -1,4 +1,4 @@
-// Zensical's scroll-spy marks the section being read --passed too, so this class exempts it from the dimming
+// Zensical's scroll-spy also marks the section being read --passed; this class exempts it from the dimming
 function updateCurrentTocItem() {
   var toc = document.querySelector(".md-sidebar--secondary .md-nav");
   if (!toc) return;
@@ -12,66 +12,117 @@ function updateCurrentTocItem() {
 }
 
 var TEXT_SCALE_KEY = "mommyship-text-scale";
-var TEXT_SCALE_DEFAULT = 1.0;
+var FONT_KEY = "mommyship-font";
 var TEXT_SCALE_MIN = 0.7;
 var TEXT_SCALE_MAX = 1.5;
 var TEXT_SCALE_STEP = 0.1;
-
-function applyTextScale(scale) {
-  document.documentElement.style.setProperty("--md-text-scale", scale);
-}
+var root = document.documentElement;
 
 function getTextScale() {
-  try {
-    var stored = localStorage.getItem(TEXT_SCALE_KEY);
-    if (stored !== null) {
-      var val = parseFloat(stored);
-      if (!isNaN(val) && val >= TEXT_SCALE_MIN && val <= TEXT_SCALE_MAX) return val;
-    }
-  } catch (e) { /* localStorage unavailable */ }
-  return TEXT_SCALE_DEFAULT;
+  return parseFloat(getComputedStyle(root).getPropertyValue("--md-text-scale")) || 1;
 }
 
-function setTextScale(scale) {
+function savePreference(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (e) { /* localStorage unavailable */ }
+}
+
+/* Keeps the line under the header in place while change() reflows the page */
+function holdPlace(change) {
   var header = document.querySelector(".md-header");
-  var headerH = header ? header.offsetHeight : 0;
-  var anchor = document.elementFromPoint(window.innerWidth / 2, headerH + 10);
-  var oldTop = anchor ? anchor.getBoundingClientRect().top : 0;
+  var line = (header ? header.offsetHeight : 0) + 10;
+  var anchor = window.scrollY > 0 && Array.from(document.querySelectorAll(".md-content :is(h1, h2, h3, h4, p, li, tr, img)")).find(function(el) {
+    var box = el.getBoundingClientRect();
+    return box.height > 0 && box.bottom > line;
+  });
+  var before = anchor && anchor.getBoundingClientRect();
+  change();
+  if (!anchor) return;
+  var after = anchor.getBoundingClientRect();
+  var read = Math.max(0, line - before.top) / before.height;
+  window.scrollBy({ top: after.top - before.top + read * (after.height - before.height), behavior: "instant" });
+}
 
-  applyTextScale(scale);
-  try { localStorage.setItem(TEXT_SCALE_KEY, scale.toString()); }
-  catch (e) { /* localStorage unavailable */ }
+function updateTextRocker() {
+  var rocker = document.querySelector(".text-size-rocker");
+  if (!rocker) return;
+  var scale = getTextScale();
+  var size = Math.round(scale * 100) + "%";
+  var reset = rocker.querySelector('[data-text="reset"]');
+  reset.textContent = size;
+  reset.setAttribute("aria-label", size + " text size, reset");
+  /* Not disabled, which drops the keyboard focus */
+  rocker.querySelector('[data-text="decrease"]').setAttribute("aria-disabled", scale <= TEXT_SCALE_MIN);
+  rocker.querySelector('[data-text="increase"]').setAttribute("aria-disabled", scale >= TEXT_SCALE_MAX);
+  rocker.querySelector('[data-text="font"]').setAttribute("aria-pressed", root.dataset.font === "dyslexic");
+}
 
-  if (anchor) {
-    window.scrollBy(0, anchor.getBoundingClientRect().top - oldTop);
-  }
+function announceText(message) {
+  var status = document.getElementById("text-status");
+  if (status) status.textContent = message;
 }
 
 function adjustTextScale(action) {
-  var current = getTextScale();
-  if (action === "decrease") {
-    current = Math.max(TEXT_SCALE_MIN, Math.round((current - TEXT_SCALE_STEP) * 10) / 10);
-  } else if (action === "increase") {
-    current = Math.min(TEXT_SCALE_MAX, Math.round((current + TEXT_SCALE_STEP) * 10) / 10);
-  } else if (action === "reset") {
-    current = TEXT_SCALE_DEFAULT;
+  var scale = null;
+  if (action !== "reset") {
+    scale = getTextScale() + (action === "increase" ? TEXT_SCALE_STEP : -TEXT_SCALE_STEP);
+    scale = Math.min(TEXT_SCALE_MAX, Math.max(TEXT_SCALE_MIN, Math.round(scale * 10) / 10));
   }
-  setTextScale(current);
+  holdPlace(function() {
+    if (scale === null) root.style.removeProperty("--md-text-scale");
+    else root.style.setProperty("--md-text-scale", scale);
+  });
+  savePreference(TEXT_SCALE_KEY, scale);
+  updateTextRocker();
+  announceText(Math.round(getTextScale() * 100) + "% text size");
 }
 
-var textSizeRockerBound = false;
+/* The last press; the font may still be loading */
+var wantsDyslexic = root.dataset.font === "dyslexic";
 
-function bindTextSizeRocker() {
-  if (textSizeRockerBound) return;
+function toggleFont() {
+  var dyslexic = wantsDyslexic = !wantsDyslexic;
+  /* Loaded first, so the page reflows once */
+  (dyslexic ? document.fonts.load("1em OpenDyslexic") : Promise.resolve()).then(function() {
+    if (dyslexic !== wantsDyslexic || dyslexic === (root.dataset.font === "dyslexic")) return;
+    holdPlace(function() {
+      if (dyslexic) root.dataset.font = "dyslexic";
+      else delete root.dataset.font;
+    });
+    savePreference(FONT_KEY, dyslexic ? "dyslexic" : null);
+    updateTextRocker();
+    announceText(dyslexic ? "OpenDyslexic font" : "Standard font");
+    /* The page jump retakes its snapshot on a resize, and can't see a font change */
+    window.dispatchEvent(new Event("resize"));
+  }, function() {
+    if (!wantsDyslexic) return;
+    wantsDyslexic = false;
+    announceText("The OpenDyslexic font didn't load");
+  });
+}
+
+var textRockerBound = false;
+
+function bindTextRocker() {
+  updateTextRocker();
+  if (textRockerBound) return;
   var rocker = document.querySelector(".text-size-rocker");
   if (!rocker) return;
-  textSizeRockerBound = true;
+  textRockerBound = true;
 
   rocker.addEventListener("click", function(e) {
-    var btn = e.target.closest("[data-text-size]");
-    if (!btn) return;
-    adjustTextScale(btn.getAttribute("data-text-size"));
+    var btn = e.target.closest("[data-text]");
+    if (!btn || btn.getAttribute("aria-disabled") === "true") return;
+    if (navigator.vibrate) navigator.vibrate(8);
+    if (btn.dataset.text === "font") toggleFont();
+    else adjustTextScale(btn.dataset.text);
   });
+  rocker.addEventListener("keydown", function(e) {
+    if (e.repeat && e.key === "Enter") e.preventDefault();
+  });
+  window.matchMedia("screen and (width < 45em)").addEventListener("change", updateTextRocker);
 }
 
 var smoothScroll = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -163,6 +214,8 @@ function bindKeyboardShortcuts() {
     if (e.target.matches("input, textarea, select, [contenteditable]")) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+    if (e.repeat && "-+=0".includes(e.key)) return;
+
     switch (e.key) {
       case "-":
         adjustTextScale("decrease");
@@ -175,10 +228,12 @@ function bindKeyboardShortcuts() {
         adjustTextScale("reset");
         break;
       case "ArrowRight":
+        if (e.target.closest(".table-scrolls")) return;
         e.preventDefault();
         navigateSection(1);
         break;
       case "ArrowLeft":
+        if (e.target.closest(".table-scrolls")) return;
         e.preventDefault();
         navigateSection(-1);
         break;
@@ -205,7 +260,7 @@ function notationTitle(token) {
 }
 
 function wrapNotation() {
-  /* Not bare .md-typeset: Zensical also puts that class on nav labels, which come first */
+  /* Not .md-typeset: Zensical also puts it on nav labels, which come first */
   var content = document.querySelector(".md-content__inner");
   if (!content) return;
 
@@ -241,7 +296,7 @@ function wrapNotation() {
   });
 }
 
-/* A clone sheds the hover listener Zensical binds, which pops an empty tooltip once title is gone */
+/* A clone sheds Zensical's hover listener, which pops an empty tooltip once title is gone */
 function unifyAbbrTooltips() {
   document.querySelectorAll(".md-typeset abbr[title]").forEach(function(abbr) {
     var clean = abbr.cloneNode(true);
@@ -266,7 +321,7 @@ function applyQuickGuideWidth() {
   }
 }
 
-/* Markdown tables can't colspan, so title rows and ———— bands arrive as one labeled cell plus padding */
+/* Markdown can't colspan, so title rows and ———— bands arrive as one label plus padding cells */
 function spanTableBands() {
   var FILLER = "————";
   var rows = document.querySelectorAll(".md-typeset table:not([class]) tr");
@@ -285,11 +340,47 @@ function spanTableBands() {
     if (!isBand) continue;
     cells[0].setAttribute("colspan", cells.length);
     cells[0].classList.add("table-band");
+    /* Markdown writes its alignment inline, which beats the stylesheet */
+    cells[0].style.textAlign = "";
     while (cells.length > 1) rows[i].removeChild(cells[1]);
   }
 }
 
-/* Moved, not cloned, so listeners and state come along */
+/* In a frame, because marking a table can resize it */
+var tableSizes = new ResizeObserver(function() {
+  requestAnimationFrame(function() { document.querySelectorAll(".md-typeset__scrollwrap").forEach(markTable); });
+});
+
+function markTable(wrap) {
+  var room = wrap.scrollWidth - wrap.clientWidth, scrolls = room > 1;
+  wrap.classList.toggle("table-more", scrolls && wrap.scrollLeft < room - 1);
+  if (scrolls === wrap.classList.contains("table-scrolls")) return;
+  wrap.classList.toggle("table-scrolls", scrolls);
+  if (!scrolls) {
+    ["tabindex", "role", "aria-label"].forEach(function(name) { wrap.removeAttribute(name); });
+    return;
+  }
+  /* "0 | Item | 25 | Item": a fixed first column would sit beside the wrong items */
+  var dice = /^\d+(–\d+)?$/;
+  wrap.classList.toggle("table-pairs", Array.from(wrap.querySelectorAll("tbody tr")).some(function(row) {
+    return row.cells.length > 2 && dice.test(row.cells[0].textContent.trim()) && dice.test(row.cells[2].textContent.trim());
+  }));
+  wrap.tabIndex = 0;
+  wrap.setAttribute("role", "region");
+  for (var el = wrap; el && !/^H[1-6]$/.test(el.tagName);) el = el.previousElementSibling;
+  wrap.setAttribute("aria-label", (el ? el.firstChild.textContent.trim() : "Table") + ", scrolls sideways");
+}
+
+function bindTableScroll() {
+  tableSizes.disconnect();
+  /* The column changes on rotation, the tables on a new text size */
+  document.querySelectorAll(".md-content__inner, .md-typeset table:not([class])").forEach(function(el) { tableSizes.observe(el); });
+}
+
+document.addEventListener("scroll", function(e) {
+  if (e.target.classList && e.target.classList.contains("table-scrolls")) markTable(e.target);
+}, { capture: true, passive: true });
+
 var TRAY_GROUPS = [".galacticity-control", ".text-size-rocker", ".open-page-control"];
 
 function placeHeaderTray() {
@@ -312,13 +403,13 @@ document.addEventListener("pointerdown", function(e) {
 document$.subscribe(function() {
   updateCurrentTocItem();
   spanTableBands();
+  bindTableScroll();
   placeHeaderTray();
   if (!scrollListenerBound) {
     scrollListenerBound = true;
     window.addEventListener("scroll", onScrollThrottled, { passive: true });
   }
-  applyTextScale(getTextScale());
-  bindTextSizeRocker();
+  bindTextRocker();
   bindKeyboardShortcuts();
   handleNavBottom();
   wrapNotation();
@@ -344,7 +435,6 @@ function bindCuckbloxGates() {
     document.addEventListener("keydown", function(e) {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.matches("input, textarea, select, [contenteditable]")) return;
-      /* Named keys such as Shift don't break the word */
       if (e.key.length !== 1) return;
       cuckbloxTyped = /^[a-z]$/i.test(e.key) ? (cuckbloxTyped + e.key.toUpperCase()).slice(-8) : "";
       if (cuckbloxTyped === "CUCKBLOX") openCuckblox();
@@ -380,7 +470,7 @@ function bindCuckbloxGates() {
   });
 }
 
-/* pwa.js is a module, so its global can land after this classic script runs */
+/* pwa.js is a module, so its global can land after this script runs */
 var openPageTries = 0;
 
 function bindOpenPageSelect() {
@@ -406,7 +496,6 @@ function bindFooterSplit() {
   credits._splitBound = true;
   var parts = credits.querySelectorAll(".footer-credits__part");
   if (parts.length < 2) return;
-  /* Instant navigation swaps in a new footer each page */
   if (footerSplitObserver) footerSplitObserver.disconnect();
   footerSplitObserver = new ResizeObserver(function() {
     credits.classList.toggle("footer-credits--split", parts[1].offsetTop > parts[0].offsetTop);
@@ -424,7 +513,7 @@ function bindMassholeNav() {
     if (document.querySelector('.osminok-ocean')) return;
     sessionStorage.setItem('mommyship-return-url', window.location.href);
     /* Absolute: __config.base goes stale under navigation.instant and 404s from nested pages */
-    window.location.href = '/galaxy.html';
+    window.location.href = '/galaxy';
   });
   topic._massholebound = true;
 }

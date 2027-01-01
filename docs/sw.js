@@ -8,9 +8,13 @@ const AUDIO_CACHE = 'mommyship-audio';
 const KEEP = new Set([SHELL_CACHE, RUNTIME_CACHE, GALAXY_CACHE, AUDIO_CACHE]);
 
 const GALAXY_LIST = '/galaxy/offline.json';
+/* GitHub Pages also serves this at /galaxy; both share one saved copy */
+const GALAXY_PAGE = '/galaxy.html';
 
-/* For the dev server, which has no precache.json */
+/* The dev server has no precache.json */
 const SHELL_FALLBACK = ['/', '/launch.html', '/manifest.webmanifest', '/galaxy.html'];
+
+const PICKED_FONT = '/assets/fonts/OpenDyslexic-Regular.woff2';
 
 const HTML_TIMEOUT_MS = 6000;
 
@@ -45,6 +49,9 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
+    /* Absent from precache.json, so a picked font carries over here */
+    const font = await caches.match(PICKED_FONT);
+    if (font) await (await caches.open(SHELL_CACHE)).put(PICKED_FONT, font);
     const names = await caches.keys();
     await Promise.all(names.filter((n) => n.startsWith('mommyship-') && !KEEP.has(n)).map((n) => caches.delete(n)));
     const stale = await sweepGalaxyCache();
@@ -59,17 +66,17 @@ async function contentHash(res) {
   return Array.from(new Uint8Array(digest, 0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/* Staged in the shell cache at install, so activation never waits on downloads */
+/* Staged in the shell cache, so activation never waits on downloads */
 async function fetchReplacements(shell, files) {
   const galaxy = await caches.open(GALAXY_CACHE);
   const paths = new Set((await galaxy.keys()).map((key) => new URL(key.url).pathname));
   const lastList = await galaxy.match(GALAXY_LIST);
   const complete = !!lastList && (await lastList.json()).files.every((f) => paths.has(f.url));
-  /* A complete offline copy takes every new file; a partial one, only scripts its saved code may import */
-  const wanted = (url) => complete || (url.endsWith('.js') && paths.has('/galaxy/galaxy.js'));
-  for (const { url, hash } of files) {
-    const saved = await galaxy.match(url);
-    if (saved ? await contentHash(saved) === hash : !wanted(url)) continue;
+  /* A complete offline copy takes every new file; a partial one, only scripts its saved code needs to start */
+  const wanted = ({ url, map, onDemand }) => complete || (!onDemand && url.endsWith('.js') && paths.has(map ? '/galaxy/galaxy-ui.js' : '/galaxy/galaxy.js'));
+  for (const file of files) {
+    const { url, hash } = file, saved = await galaxy.match(url);
+    if (saved ? await contentHash(saved) === hash : !wanted(file)) continue;
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) await shell.put(url, res);
@@ -125,6 +132,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
+  if (path === '/galaxy') { event.respondWith(networkFirst(event, SHELL_CACHE, true, new Request(GALAXY_PAGE))); return; }
   /* Never cached: a stale latest.zip outlives a version bump */
   if (path.startsWith('/downloads/') || path.startsWith('/assets/rules/')) return;
 
@@ -157,13 +165,12 @@ async function fromAnyCache(req) {
   return (await caches.match(cacheKey(req))) || null;
 }
 
-/* waitUntil, because the worker may be killed once respondWith settles */
+/* waitUntil: the worker may be killed once respondWith settles */
 function store(event, cacheName, req, res) {
   event.waitUntil(caches.open(cacheName).then((c) => c.put(cacheKey(req), res)).catch(() => {}));
 }
 
-async function networkFirst(event, cacheName, offlinePage) {
-  const req = event.request;
+async function networkFirst(event, cacheName, offlinePage, req = event.request) {
   if (!navigator.onLine) {
     const hit = await fromAnyCache(req);
     if (hit) return hit;
@@ -216,9 +223,9 @@ function fetchWithTimeout(req, ms) {
   return fetchFresh(req, { signal: ctl.signal }).finally(() => clearTimeout(timer));
 }
 
-/* <audio> asks in byte ranges, which the Cache API can't store: one full download answers them all, then gets cached */
+/* <audio> asks in byte ranges, which the Cache API can't store, so one full download answers them all */
 const audioFills = new Map();
-/* Bytes past the download's front that a request waits for */
+/* Bytes ahead of the download that a request waits for */
 const FILL_REACH = 512 * 1024;
 
 async function audioResponse(event) {
@@ -286,7 +293,7 @@ function startFill(event, cache, url) {
   return fill;
 }
 
-/* One stored chunk per pull, so a paused element holds nothing extra */
+/* One chunk per pull, so a paused element holds nothing extra */
 function fillStream(fill, start, end) {
   let at = start;
   let index = 0;

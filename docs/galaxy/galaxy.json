@@ -437,24 +437,20 @@
       }
     },
     "commecha": {
-      "type": "moon",
-      "subtype": null,
+      "type": "station",
+      "subtype": null,
       "name": "Commecha",
       "description": "",
       "notes": "",
       "class": "S",
       "position": null,
       "parentId": "westwood",
-      "orbital": {
-        "km": 191000
-      },
+      "orbital": null,
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00422,
-      "radius": 0.191,
-      "surfaceGravity": 0.12,
-      "surfacePressure": 0,
+      "mass": 2.13e-15,
+      "surfaceGravity": 0.88,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -1007,7 +1003,8 @@
     },
     "midona-moon": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "MM-I",
       "description": "",
       "notes": "",
@@ -1233,7 +1230,7 @@
         "class": "B",
         "habitability": 82,
         "size": "S",
-        "population": 45100000,
+        "population": 1690000000,
         "toxic": false
       }
     },
@@ -1268,7 +1265,7 @@
         "class": "A",
         "habitability": 75,
         "size": "XS",
-        "population": 30937500,
+        "population": 620000000,
         "toxic": false
       }
     },
@@ -1305,7 +1302,7 @@
         "class": "A",
         "habitability": 46,
         "size": "XS",
-        "population": 18975000,
+        "population": 8690000000,
         "toxic": false
       }
     },
@@ -1622,7 +1619,7 @@
       "radius": 0.013,
       "surfaceGravity": 99200,
       "temperature": 25200,
-      "factionId": "comexo",
+      "factionId": "the-board",
       "zoneId": "a-b",
       "tags": [],
       "hasFuddruckers": false,
@@ -1650,7 +1647,7 @@
       "radius": 1,
       "surfaceGravity": 1,
       "surfacePressure": 1,
-      "factionId": "comexo",
+      "factionId": "the-board",
       "zoneId": null,
       "tags": [
         "settlement"
@@ -1666,7 +1663,7 @@
     },
     "xen-draco": {
       "type": "station",
-      "subtype": "port",
+      "subtype": "military",
       "name": "Xen Draco",
       "description": "",
       "notes": "",
@@ -1677,12 +1674,12 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 3.05e-14,
-      "surfaceGravity": 0.91,
-      "factionId": "neo-gio",
+      "mass": 1.9e-14,
+      "surfaceGravity": 0.97,
+      "factionId": "the-board",
       "zoneId": null,
       "tags": [
-        "port"
+        "military"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -1759,7 +1756,7 @@
       "radius": 0.85,
       "surfaceGravity": 0.85,
       "surfacePressure": 0.903,
-      "factionId": "neo-gio",
+      "factionId": "comexo",
       "zoneId": null,
       "tags": [
         "settlement"
@@ -1926,7 +1923,7 @@
       "luminosity": null,
       "mass": 8.37e-17,
       "surfaceGravity": 0.75,
-      "factionId": "independent",
+      "factionId": "the-board",
       "zoneId": null,
       "tags": [
         "settlement"
@@ -2058,7 +2055,8 @@
     },
     "mercgolia-planet-1": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "ocean",
+      "typeRolled": true,
       "name": "Mercgolia I",
       "description": "",
       "notes": "",
@@ -2085,7 +2083,8 @@
     },
     "mercgolia-planet-2": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "rocky",
+      "typeRolled": true,
       "name": "Mercgolia II",
       "description": "",
       "notes": "",
@@ -2117,7 +2116,8 @@
     },
     "mercgolia-planet-3": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "Mercgolia III",
       "description": "",
       "notes": "",
@@ -2146,7 +2146,7 @@
       "type": "star",
       "subtype": "red-supergiant",
       "name": "Dunroid",
-      "description": "Between Vopva and Plopidor. Closest Gas-N-Gripe 16.",
+      "description": "Between Vopva and Plopidor. Closest to Gas-N-Gripe 16.",
       "notes": "",
       "position": {
         "x": -236,
@@ -2207,7 +2207,8 @@
     },
     "dunroid-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "volcanic",
+      "typeRolled": true,
       "name": "Dunroid Moon I",
       "description": "",
       "notes": "",
@@ -2240,7 +2241,8 @@
     },
     "dunroid-moon-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "fungal",
+      "typeRolled": true,
       "name": "Dunroid Moon II",
       "description": "",
       "notes": "",
@@ -2336,7 +2338,8 @@
     },
     "wodden-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "volcanic",
+      "typeRolled": true,
       "name": "Wodden Moon I",
       "description": "",
       "notes": "",
@@ -2407,7 +2410,8 @@
     },
     "wodden-moon-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Wodden Moon II",
       "description": "",
       "notes": "",
@@ -2473,7 +2477,8 @@
     },
     "wodden-moon-3": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "Wodden Moon III",
       "description": "",
       "notes": "",
@@ -2537,7 +2542,8 @@
     },
     "wodden-moon-4": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "rocky",
+      "typeRolled": true,
       "name": "Wodden Moon IV",
       "description": "",
       "notes": "",
@@ -3079,7 +3085,7 @@
     },
     "caronia-station-1": {
       "type": "station",
-      "subtype": "fueling",
+      "subtype": "recreation",
       "name": "Caronia OSS 1",
       "description": "",
       "notes": "",
@@ -3090,12 +3096,12 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 5.02e-16,
-      "surfaceGravity": 0.82,
+      "mass": 3.35e-16,
+      "surfaceGravity": 0.93,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "fueling"
+        "recreation"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -3105,7 +3111,7 @@
     },
     "caronia-station-2": {
       "type": "station",
-      "subtype": "recreation",
+      "subtype": "military",
       "name": "Caronia OSS 2",
       "description": "",
       "notes": "",
@@ -3116,12 +3122,12 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 3.35e-16,
-      "surfaceGravity": 0.91,
+      "mass": 8.37e-16,
+      "surfaceGravity": 0.97,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "recreation"
+        "military"
       ],
       "hasFuddruckers": true,
       "stats": {
@@ -3194,7 +3200,8 @@
     },
     "rho-bees-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ocean",
+      "typeRolled": true,
       "name": "Rho Bees Moon I",
       "description": "",
       "notes": "",
@@ -3227,7 +3234,8 @@
     },
     "rho-bees-moon-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Rho Bees Moon II",
       "description": "",
       "notes": "",
@@ -3432,7 +3440,8 @@
     },
     "kipple-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Kipple Moon I",
       "description": "",
       "notes": "",
@@ -3809,7 +3818,8 @@
     },
     "phytos-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "rocky",
+      "typeRolled": true,
       "name": "Phytos Moon I",
       "description": "",
       "notes": "",
@@ -3873,7 +3883,8 @@
     },
     "phytos-moon-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "fungal",
+      "typeRolled": true,
       "name": "Phytos Moon II",
       "description": "",
       "notes": "",
@@ -3921,7 +3932,7 @@
       "radius": 2,
       "surfaceGravity": 1.5,
       "surfacePressure": 2.1,
-      "factionId": "unowned",
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "uninhabited"
@@ -4193,7 +4204,9 @@
       "temperature": 2680,
       "factionId": "comexo",
       "zoneId": null,
-      "tags": [],
+      "tags": [
+        "quarantined"
+      ],
       "hasFuddruckers": true,
       "stats": {
         "class": "C",
@@ -4203,7 +4216,8 @@
     },
     "neotyp-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Neotyp 1",
       "description": "",
       "notes": "",
@@ -4233,7 +4247,8 @@
     },
     "neotyp-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Neotyp 2",
       "description": "",
       "notes": "",
@@ -4263,7 +4278,8 @@
     },
     "neotyp-3": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Neotyp 3",
       "description": "",
       "notes": "",
@@ -4293,7 +4309,8 @@
     },
     "neotyp-4": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "Neotyp 4",
       "description": "",
       "notes": "",
@@ -4353,7 +4370,8 @@
     },
     "neotyp-6": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Neotyp 6",
       "description": "",
       "notes": "",
@@ -4383,7 +4401,8 @@
     },
     "neotyp-7": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "Neotyp 7",
       "description": "",
       "notes": "",
@@ -4672,7 +4691,7 @@
       "name": "Gas-N-Gripe World",
       "description": "",
       "notes": "",
-      "class": "D",
+      "class": "C",
       "position": null,
       "parentId": "bruminax",
       "orbital": {
@@ -4873,7 +4892,8 @@
     },
     "gunonine-planet-3": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "ocean",
+      "typeRolled": true,
       "name": "Gunonine III",
       "description": "",
       "notes": "",
@@ -5307,7 +5327,8 @@
     },
     "fonox-planet-2": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "rocky",
+      "typeRolled": true,
       "name": "Fonox II",
       "description": "",
       "notes": "",
@@ -5395,7 +5416,7 @@
       "name": "Splorida",
       "description": "",
       "notes": "",
-      "class": "C",
+      "class": "X",
       "position": null,
       "parentId": "vamburdia-lesser",
       "orbital": {
@@ -5427,7 +5448,7 @@
       "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "colony"
       ],
       "hasFuddruckers": true,
       "stats": {
@@ -5477,7 +5498,7 @@
       "name": "Gorgia",
       "description": "",
       "notes": "",
-      "class": "X",
+      "class": "C",
       "position": null,
       "parentId": "vamburdia-lesser",
       "orbital": {
@@ -5498,7 +5519,7 @@
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "colony"
+        "settlement"
       ],
       "hasFuddruckers": true,
       "stats": {
@@ -5572,7 +5593,7 @@
       "name": "Meteorissippi",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "C",
       "position": null,
       "parentId": "vamburdia-greater",
       "orbital": {
@@ -5593,7 +5614,7 @@
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": true,
       "stats": {
@@ -5645,7 +5666,7 @@
       "name": "New Old Comexico",
       "description": "",
       "notes": "",
-      "class": "C",
+      "class": "B",
       "position": null,
       "parentId": "vamburdia-greater",
       "orbital": {
@@ -5807,7 +5828,7 @@
       "name": "Loosnoos",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "B",
       "position": null,
       "parentId": "plopidor",
       "orbital": {
@@ -5821,10 +5842,10 @@
       "radius": 1.3,
       "surfaceGravity": 0.52,
       "surfacePressure": 0,
-      "factionId": "unowned",
+      "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -6373,7 +6394,8 @@
     },
     "comoda-planet-2": {
       "type": "planet",
-      "subtype": null,
+      "subtype": "rocky",
+      "typeRolled": true,
       "name": "Comoda II",
       "description": "",
       "notes": "",
@@ -6758,7 +6780,8 @@
     },
     "sunurdan-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "Sunurdan Moon I",
       "description": "",
       "notes": "",
@@ -6789,7 +6812,8 @@
     },
     "sunurdan-moon-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "rocky",
+      "typeRolled": true,
       "name": "Sunurdan Moon II",
       "description": "",
       "notes": "",
@@ -6982,7 +7006,8 @@
     },
     "homi-eaomi-moon-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "Homi Eaomi Moon II",
       "description": "",
       "notes": "",
@@ -7068,7 +7093,7 @@
       "type": "station",
       "subtype": null,
       "name": "Inebrax Station",
-      "description": "Where the player crew is currently docked. In the Homi Eaomi system.",
+      "description": "In the Homi Eaomi system.",
       "notes": "",
       "position": null,
       "parentId": "homi-eaomi",
@@ -7159,16 +7184,17 @@
     },
     "xamskaro": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "Xamskaro",
       "subtitle": "The Blood Moon",
       "description": "",
       "notes": "",
       "class": "X",
       "position": null,
-      "parentId": "majestlon-planet-1",
+      "parentId": "horozant",
       "orbital": {
-        "km": 69700
+        "km": 72300
       },
       "visual": null,
       "spectralClass": null,
@@ -7229,7 +7255,7 @@
       "notes": "",
       "class": "X",
       "position": null,
-      "parentId": "majestlon",
+      "parentId": "xamskaro",
       "orbital": null,
       "visual": null,
       "spectralClass": null,
@@ -7315,7 +7341,8 @@
     },
     "halcyon-1-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "rocky",
+      "typeRolled": true,
       "name": "Halcyon I Moon I",
       "description": "",
       "notes": "",
@@ -7956,7 +7983,8 @@
     },
     "bw-moon-1": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "BW-I",
       "description": "",
       "notes": "",
@@ -7985,7 +8013,8 @@
     },
     "bw-moon-2": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "BW-II",
       "description": "",
       "notes": "",
@@ -8014,7 +8043,8 @@
     },
     "bw-moon-3": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-III",
       "description": "",
       "notes": "Cryovolcanic.",
@@ -8045,7 +8075,8 @@
     },
     "bw-moon-4": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "BW-IV",
       "description": "",
       "notes": "",
@@ -8105,7 +8136,8 @@
     },
     "bw-moon-6": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "BW-VI",
       "description": "",
       "notes": "",
@@ -8135,7 +8167,8 @@
     },
     "bw-moon-7": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "BW-VII",
       "description": "",
       "notes": "",
@@ -8197,7 +8230,8 @@
     },
     "bw-moon-9": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-IX",
       "description": "",
       "notes": "",
@@ -8227,7 +8261,8 @@
     },
     "bw-moon-10": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-X",
       "description": "",
       "notes": "Cryovolcanic.",
@@ -8259,7 +8294,8 @@
     },
     "bw-moon-11": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "fungal",
+      "typeRolled": true,
       "name": "BW-XI",
       "description": "",
       "notes": "",
@@ -8289,7 +8325,8 @@
     },
     "bw-moon-12": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XII",
       "description": "",
       "notes": "Cryovolcanic.",
@@ -8321,7 +8358,8 @@
     },
     "bw-moon-13": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XIII",
       "description": "",
       "notes": "",
@@ -8351,7 +8389,8 @@
     },
     "bw-moon-14": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XIV",
       "description": "",
       "notes": "Cryovolcanic.",
@@ -8383,7 +8422,8 @@
     },
     "bw-moon-15": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "fungal",
+      "typeRolled": true,
       "name": "BW-XV",
       "description": "",
       "notes": "",
@@ -8413,7 +8453,8 @@
     },
     "bw-moon-16": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XVI",
       "description": "",
       "notes": "Cryovolcanic.",
@@ -8445,7 +8486,8 @@
     },
     "bw-moon-17": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XVII",
       "description": "",
       "notes": "",
@@ -8475,7 +8517,8 @@
     },
     "bw-moon-18": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XVIII",
       "description": "",
       "notes": "Cryovolcanic.",
@@ -8507,7 +8550,8 @@
     },
     "bw-moon-19": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XIX",
       "description": "",
       "notes": "",
@@ -8537,7 +8581,8 @@
     },
     "bw-moon-20": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "BW-XX",
       "description": "",
       "notes": "",
@@ -8567,7 +8612,8 @@
     },
     "bw-moon-21": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "ice",
+      "typeRolled": true,
       "name": "BW-XXI",
       "description": "",
       "notes": "",
@@ -8597,7 +8643,8 @@
     },
     "bw-moon-22": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XXII",
       "description": "",
       "notes": "",
@@ -8627,7 +8674,8 @@
     },
     "bw-moon-23": {
       "type": "moon",
-      "subtype": null,
+      "subtype": "barren",
+      "typeRolled": true,
       "name": "BW-XXIII",
       "description": "",
       "notes": "",

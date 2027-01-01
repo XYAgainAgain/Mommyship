@@ -1,17 +1,22 @@
-import { createMap2D } from './map2d.js';
+import { createMap2D, openingCamera } from './map2d.js';
 import { keepAwake, getOpenPage, setOpenPage, getGalaxyOfflineStatus, downloadGalaxy } from '../javascripts/pwa.js';
+import { bodyPlace, sassyPlace } from './address.js';
+import { mkDescriptor, typeName } from './body-types.js';
+import { bindSpoogle, bindCopy, endSearch, saveSearch, restoreSearch, recheckSearch } from './spoogle-link.js';
 import {
-  lsGet, lsSet, bindEditor, setEditorSystems, editorMode, editorSystems, mkDescriptor,
+  lsGet, lsSet, bindEditor, setEditorSystems, editorMode, editorSystems,
   buildEditorPanel, buildEditorEmpty, wireEditorEvents, editorUndo, editorRedo,
-  toggleEditorMode, resetEditorPopups, escapeColorPicker, wireExportNav
+  toggleEditorMode, resetEditorPopups, escapeColorPicker, wireExportNav,
+  finishEdit, lockEdits, saveEdits, restoreEdits, revertEdits
 } from './galaxy-editor.js';
 import {
   bindNavicomputer, buildSystemTree, renderTreeHTML, updateNavicomputer, naviPush, naviStep,
-  naviHistory, IS_MAC, hideNaviIndex
+  naviHistory, IS_MAC, hideNaviIndex, saveNavi, restoreNavi
 } from './navicomputer.js';
 import { escapeHtml } from './escape-html.js';
 import * as mapFilter from './map-filter.js';
 import * as filterPanel from './filter-panel.js';
+import { bindSheet, showPlace, closeSheet, placeFocus } from './panel-sheet.js';
 import {
   NICE_KG, KG_PER_LB, escapeSpeed, density, habitableZone, myWeight,
   fmtGravity, fmtSpeed, fmtPressure, fmtDensity, fmtWeight, fmtBrightness, fmtAU,
@@ -23,7 +28,7 @@ import { surfaceColor } from './planet-params.js';
 let galaxyData = null;
 let selectedId = null;
 let callbacks = {};
-let isTracking = false;
+let trackedId = null;
 
 let map2dView = null;
 
@@ -39,7 +44,7 @@ const TOXIC_SVG = '<svg class="gx-p-toxic" viewBox="0 0 988.6 988.6" xmlns="http
   '<path d="M843.8,144.8C753.5,54.5,633.2,0,494.3,0S235.1,54.5,144.8,144.8C54.5,235.1,0,355.4,0,494.3s54.5,259.2,144.8,349.5S355.4,988.6,494.3,988.6s259.2-54.5,349.5-144.8c90.3-90.3,144.8-210.6,144.8-349.5S934.1,235.1,843.8,144.8zM862.3,649.7c-20.1,47.5-48.9,90.2-85.6,126.9s-79.4,65.5-126.9,85.6C600.6,883,548.3,893.6,494.4,893.6s-106.2-10.6-155.4-31.4c-47.5-20.1-90.2-48.9-126.9-85.6c-36.7-36.7-65.5-79.4-85.6-126.9C105.6,600.5,95,548.2,95,494.3s10.6-106.2,31.4-155.4c20.1-47.5,48.9-90.2,85.6-126.9s79.4-65.5,126.9-85.6C388.2,105.6,440.5,95,494.4,95s106.2,10.6,155.4,31.4c47.5,20.1,90.2,48.9,126.9,85.6c36.7,36.7,65.5,79.4,85.6,126.9c20.8,49.2,31.4,101.5,31.4,155.4S883.1,600.5,862.3,649.7z"/>' +
   '</svg>';
 
-/* Getters, because both modules bind before init() sets the values */
+/* Getters, because both modules bind before init() */
 const uiCtx = {
   get galaxyData() { return galaxyData; },
   get selectedId() { return selectedId; },
@@ -55,34 +60,41 @@ const TYPE_COLORS = {
   anomaly: 'var(--gx-accent)', nebula: '#aa66cc'
 };
 
+const copyBtn = document.getElementById('panel-link');
+
 let tooltipEl = null;
 let tooltipTimer = 0;
-function wireTooltips() {
+function showTooltip(el, text, centered = false) {
   if (!tooltipEl) {
     tooltipEl = document.createElement('div');
     tooltipEl.className = 'gx-ed-tooltip';
     document.body.appendChild(tooltipEl);
   }
+  tooltipEl.textContent = text;
+  const rect = el.getBoundingClientRect(), { offsetWidth } = tooltipEl;
+  const left = centered ? rect.left + (rect.width - offsetWidth) / 2 : rect.left;
+  tooltipEl.style.left = Math.max(8, Math.min(left, innerWidth - offsetWidth - 8)) + 'px';
+  const fits = rect.top > tooltipEl.offsetHeight + 8;
+  tooltipEl.style.top = (fits ? rect.top - 6 : rect.bottom + 6) + 'px';
+  tooltipEl.style.transform = fits ? 'translateY(-100%)' : '';
+  tooltipEl.classList.add('visible');
+}
+
+function hideTooltip() {
+  clearTimeout(tooltipTimer);
+  tooltipEl?.classList.remove('visible');
+}
+
+function wireTooltips() {
   document.querySelectorAll('[data-tooltip]').forEach(el => {
     el.addEventListener('pointerenter', () => {
       clearTimeout(tooltipTimer);
-      tooltipTimer = setTimeout(() => {
-        tooltipEl.textContent = el.dataset.tooltip;
-        const rect = el.getBoundingClientRect();
-        tooltipEl.style.left = rect.left + 'px';
-        tooltipEl.style.top = (rect.top - 6) + 'px';
-        tooltipEl.style.transform = 'translateY(-100%)';
-        tooltipEl.classList.add('visible');
-      }, 1250);
+      tooltipTimer = setTimeout(() => showTooltip(el, el.dataset.tooltip), 1250);
     });
-    el.addEventListener('pointerleave', () => {
-      clearTimeout(tooltipTimer);
-      tooltipEl.classList.remove('visible');
-    });
+    el.addEventListener('pointerleave', hideTooltip);
   });
 }
 
-/* CUCKBLOX's pieces as [x, y] cells */
 const CUCKNOMINOS = [
   [[0, 0], [1, 0], [2, 0], [3, 0]], [[1, 0], [0, 1], [1, 1], [2, 1]], [[2, 0], [0, 1], [1, 1], [2, 1]],
   [[0, 0], [0, 1], [1, 1], [2, 1]], [[0, 0], [1, 0], [1, 1], [2, 1]], [[1, 0], [2, 0], [0, 1], [1, 1]],
@@ -110,18 +122,20 @@ function updatePanelHeader(body) {
     const mkTip = 'Morgan-Keenan Classification: Letter = temp class, Number = subclass, Roman = luminosity';
     typeText += ' / <span data-tooltip="' + mkTip + '">' + escapeHtml(mk) + (desc ? ' (' + escapeHtml(desc.toUpperCase()) + ')' : '') + '</span>';
   } else if (body.subtype) {
-    typeText += ' / ' + escapeHtml(body.subtype.toUpperCase());
+    typeText += ' / ' + escapeHtml(body.subtype.replaceAll('-', ' ').toUpperCase());
   }
   typeEl.innerHTML = typeText + (body.stats?.toxic ? ' ' + TOXIC_SVG : '');
 
   const nameEl = document.getElementById('panel-name');
+  const lastWord = body.name.lastIndexOf(' ') + 1;
+  nameEl.innerHTML = '<span>' + escapeHtml(body.name.slice(0, lastWord)) +
+    '<span class="gx-name-end">' + escapeHtml(body.name.slice(lastWord)) + '</span></span>';
+  nameEl.querySelector('.gx-name-end').append(copyBtn);
   if (body.colonizedCode != null) {
-    nameEl.innerHTML = escapeHtml(body.name) + ' <span class="gx-colony-badge" title="Colonization order: System ' +
+    nameEl.insertAdjacentHTML('beforeend', ' <span class="gx-colony-badge" title="Colonization order: System ' +
       escapeHtml(body.colonizedCode) + '"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">' +
       '<polygon points="12,1 15.6,10.4 22,18.2 12,16.7 2,18.2 8.4,10.4" fill="#f0a030"/>' +
-      '</svg><span class="gx-colony-num">' + escapeHtml(body.colonizedCode) + '</span></span>';
-  } else {
-    nameEl.textContent = body.name;
+      '</svg><span class="gx-colony-num">' + escapeHtml(body.colonizedCode) + '</span></span>');
   }
   if (body.factionId === 'cuck' && body.type === 'station') nameEl.insertAdjacentHTML('beforeend', recTermLink());
   nameEl.style.cursor = 'context-menu';
@@ -217,7 +231,6 @@ function buildPhysicsItems(body, id) {
   return html + buildOrbitItems(body, id);
 }
 
-/* Includes the distance from the parent, alone when there's no weight */
 function buildWeight(body) {
   let html = '';
   const km = realOrbitKm(body, galaxyData.bodies[body.parentId]);
@@ -244,7 +257,7 @@ function buildWeight(body) {
   return html || distance;
 }
 
-/* { worldId, starId, au } or null. A planet's moon takes the planet's distance. */
+/* null without a star; a planet's moon takes the planet's distance */
 function sunOf(id) {
   const { bodies } = galaxyData;
   const body = bodies[id];
@@ -274,7 +287,6 @@ function worldLabel(name, starName) {
   return /^[IVX]+$/.test(rest) ? rest : name;
 }
 
-/* ringId rings that world and drops the labels */
 function buildStrip(starId, ringId = null) {
   const { bodies } = galaxyData;
   const star = bodies[starId];
@@ -375,7 +387,7 @@ function buildStarlight(body, id) {
   return html + '</div>' + buildStrip(id) + '</div>';
 }
 
-/* Not a panel rebuild, so the field keeps its focus and caret while typing */
+/* Not a panel rebuild, which drops the field's focus and caret */
 myWeight.onChange(() => {
   const { kg } = myWeight.get();
   document.querySelectorAll('#panel-body [data-gx-weight]').forEach(el => {
@@ -414,7 +426,7 @@ function wireWeightEditor(panelBody) {
     const to = b.dataset.unit;
     if (to === unit) return;
     const inUnit = (fromKg) => (to === 'lb' ? fromKg / KG_PER_LB : fromKg);
-    /* From the stored weight, since the field is rounded and toggling it drifts */
+    /* Not the field's value: it's rounded, so toggling it drifts */
     if (!myWeight.set(inUnit(kg), to)) return;
     input.value = String(Math.round(inUnit(myWeight.get().kg) * 10) / 10);
     input.removeAttribute('aria-invalid');
@@ -462,7 +474,9 @@ function buildViewPanel(body, id) {
       html += '<div class="gx-p-meta-item" data-tooltip="Safety/vibe rating; no visuals, but stations inherit as subtitle"><label>Class</label><div class="value gx-p-warning">' + escapeHtml(body.stats.class) + '</div></div>';
     }
     if (body.stats.population != null) {
-      html += '<div class="gx-p-meta-item"><label>Population</label><div class="value gx-p-mono">~' + body.stats.population.toLocaleString() + '</div></div>';
+      const count = '~' + escapeHtml(body.stats.population.toLocaleString());
+      html += body.tags?.includes('destroyed') ? metaItem('Population', 'Formerly <span class="gx-p-mono">' + count + '</span>')
+        : metaItem('Population', count, 'gx-p-mono');
     }
   }
   html += buildPhysicsItems(body, id);
@@ -516,7 +530,8 @@ function buildViewPanel(body, id) {
 
 function selectBody(id) {
   if (!galaxyData || !galaxyData.bodies[id]) return;
-  if (id !== selectedId) hideNaviIndex();
+  const isNew = id !== selectedId;
+  if (isNew) hideNaviIndex();
   selectedId = id;
   mapFilter.setSelected(id);
   naviPush(id);
@@ -542,7 +557,7 @@ function selectBody(id) {
     });
     wireEditorEvents(id);
   } else {
-    /* Scoped to this panel, since the Navicomputer wires its items with the same classes */
+    /* Scoped, because the Navicomputer wires items with the same classes */
     const panelBody = document.getElementById('panel-body');
     wireWeightEditor(panelBody);
     panelBody.querySelectorAll('.gx-nav-item[data-id], .gx-p-lane[data-id], .gx-strip-world[data-id]').forEach(el => {
@@ -571,6 +586,7 @@ function selectBody(id) {
     });
   }
   updateNavicomputer(id);
+  showPlace(isNew);
   wireTooltips();
 
   if (callbacks.onSelect) callbacks.onSelect(id, body);
@@ -584,6 +600,7 @@ function deselectBody() {
   panel.classList.remove('gx-editor-active');
   document.getElementById('panel-subtitle').textContent = '';
   setPanelPortrait(null);
+  closeSheet();
   map2dView?.setSelected(null);
 
   updateNavicomputer(null);
@@ -595,11 +612,7 @@ function deselectBody() {
     document.getElementById('panel-name').textContent = 'The Known Galaxy';
     document.getElementById('panel-subtitle').textContent = '';
     document.getElementById('panel-body').innerHTML = buildEditorEmpty();
-    const revBtn = document.getElementById('ed-revert');
-    if (revBtn) revBtn.addEventListener('click', () => {
-      if (!confirm('Revert all changes to the last saved version?')) return;
-      if (editorSystems) editorSystems.revertToSaved();
-    });
+    document.getElementById('ed-revert')?.addEventListener('click', revertEdits);
   }
 
   if (callbacks.onDeselect) callbacks.onDeselect();
@@ -622,61 +635,68 @@ function closeResults() {
   clearTimeout(blurTimer);
   searchResults.classList.remove('open');
   searchResults.innerHTML = '';
-  searchHighlight = -1;
+  searchResults.parentElement.classList.remove('gx-timed');
+  clearHighlight();
+}
+
+/* [id, body] pairs, best first; a blank search finds what the filter shows */
+function findBodies(text) {
+  const test = mapFilter.searchFor(text), all = Object.entries(galaxyData.bodies);
+  if (!test) return all.filter(([, b]) => mapFilter.matches(b)).sort(([, a], [, b]) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const typed = text.trim().toLowerCase(), exact = (id, b) => id === typed || b.name.toLowerCase() === typed;
+  const rank = new Map(all.map(([id, b]) => [id, test(id, b)]));
+  return all.filter(([id]) => rank.get(id)).sort(([idA, a], [idB, b]) =>
+    exact(idB, b) - exact(idA, a) || rank.get(idB) - rank.get(idA) || mapFilter.matches(b) - mapFilter.matches(a)).slice(0, 60);
 }
 
 function showResults() {
   clearTimeout(blurTimer);
   filterPanel.close();
-  const q = searchInput.value.trim().toLowerCase();
-  if (!galaxyData || (!q && !mapFilter.isOn())) { closeResults(); return; }
+  if (!galaxyData || (!searchInput.value.trim() && !mapFilter.isOn())) { closeResults(); return; }
 
-  const qNum = /^\d+$/.test(q) ? parseInt(q) : null;
-  const matches = !q ? Object.entries(galaxyData.bodies)
-    .filter(([, b]) => mapFilter.matches(b))
-    .sort((a, b) => a[1].name.localeCompare(b[1].name, undefined, { numeric: true }))
-  : Object.entries(galaxyData.bodies)
-    .filter(([id, b]) => {
-      if (qNum !== null && b.colonizedCode === qNum) return true;
-      if (qNum !== null) return false;
-      return b.name.toLowerCase().includes(q) || id.includes(q);
-    })
-    .sort((a, b) => {
-      const aCode = qNum !== null && a[1].colonizedCode === qNum ? 0 : 1;
-      const bCode = qNum !== null && b[1].colonizedCode === qNum ? 0 : 1;
-      return aCode - bCode || mapFilter.matches(b[1]) - mapFilter.matches(a[1]);
-    })
-    .slice(0, 15);
-
+  const matches = findBodies(searchInput.value), test = mapFilter.searchFor(searchInput.value);
   if (!matches.length) { closeResults(); return; }
 
-  searchHighlight = -1;
-  searchResults.innerHTML = matches.map(([id, b]) => {
+  searchResults.innerHTML = matches.map(([id, b], i) => {
     const faction = b.factionId ? galaxyData.factions[b.factionId] : null;
     const color = faction ? faction.color : '#555';
     const codeTag = b.colonizedCode != null
       ? '<span class="gx-search-code">System ' + escapeHtml(b.colonizedCode) + '</span>' : '';
-    return '<div class="gx-search-item' + (mapFilter.matches(b) ? '' : ' gx-filtered') + '" data-id="' + escapeHtml(id) + '">' +
+    return '<div class="gx-search-item' + (mapFilter.matches(b) ? '' : ' gx-filtered') + '" role="option" id="search-option-' + i + '" aria-selected="false" data-id="' + escapeHtml(id) + '">' +
       '<span class="gx-search-dot" style="background:' + escapeHtml(color) + '"></span>' +
       '<span class="gx-search-name">' + escapeHtml(b.name) + '</span>' +
       codeTag +
-      '<span class="gx-search-type">' + escapeHtml(b.type) + '</span></div>';
+      '<span class="gx-search-type">' + escapeHtml(test && test(id, b) < 3 ? typeName(b) : b.type) + '</span></div>';
   }).join('');
   searchResults.scrollTop = 0;
   searchResults.classList.add('open');
+  clearHighlight();
+}
+
+/* A sassy link hides the list from screen readers while it types */
+function clearHighlight() {
+  searchHighlight = -1;
+  searchInput.removeAttribute('aria-activedescendant');
+  searchInput.setAttribute('aria-expanded', String(searchResults.matches('.open:not([aria-hidden="true"])')));
 }
 
 searchInput.addEventListener('input', showResults);
 searchInput.addEventListener('focus', showResults);
-/* Keeps focus in the box while the list's scrollbar is dragged */
+/* Dragging the list's scrollbar must not blur the box */
 searchResults.addEventListener('mousedown', (e) => e.preventDefault());
 
 let searchHighlight = -1;
 
 function updateSearchHighlight() {
   const items = searchResults.querySelectorAll('.gx-search-item');
-  items.forEach((el, i) => el.classList.toggle('highlighted', i === searchHighlight));
-  items[searchHighlight]?.scrollIntoView({ block: 'nearest' });
+  items.forEach((el, i) => {
+    el.classList.toggle('highlighted', i === searchHighlight);
+    el.setAttribute('aria-selected', String(i === searchHighlight));
+  });
+  const item = items[searchHighlight];
+  if (!item) return;
+  searchInput.setAttribute('aria-activedescendant', item.id);
+  item.scrollIntoView({ block: 'nearest' });
 }
 
 function confirmSearch() {
@@ -684,23 +704,21 @@ function confirmSearch() {
   const target = searchHighlight >= 0 && searchHighlight < items.length
     ? items[searchHighlight] : searchInput.value.trim() ? items[0] : null;
   if (!target) return;
-  const id = target.dataset.id;
+  pickResult(target.dataset.id);
+}
+
+function pickResult(id) {
   selectBody(id);
   flyToBody(id);
   searchInput.value = '';
   searchInput.blur();
   closeResults();
+  endSearch();
 }
 
 searchResults.addEventListener('click', e => {
   const item = e.target.closest('.gx-search-item');
-  if (!item) return;
-  const id = item.dataset.id;
-  selectBody(id);
-  flyToBody(id);
-  searchInput.value = '';
-  searchInput.blur();
-  closeResults();
+  if (item) pickResult(item.dataset.id);
 });
 
 searchInput.addEventListener('keydown', (e) => {
@@ -748,7 +766,7 @@ document.getElementById('controls-toggle').addEventListener('click', () => {
 function updateControlsVisibility() {
   const activeModes = new Set();
   activeModes.add(viewMode);
-  if (viewMode === '3d' && isTracking) activeModes.add('track');
+  if (viewMode === '3d' && trackedId) activeModes.add('track');
   if (editorMode) activeModes.add('edit');
 
   document.querySelectorAll('#controls-popup [data-mode]').forEach(el => {
@@ -769,17 +787,20 @@ function toggleScreenshot() {
 
 screenshotBtn.addEventListener('click', toggleScreenshot);
 document.addEventListener('keydown', (e) => {
-  /* The editor keys come before the editable check, so they work while typing */
+  /* Before the editable check, so the editor keys work while typing */
   if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyE') {
     e.preventDefault();
     toggleEditorMode();
     if (editorMode) mapFilter.clear();
     return;
   }
+  /* Canceled even while edits are locked, or the browser undoes the last field */
   if (editorMode && e.ctrlKey && e.key === 'z' && !e.shiftKey) { e.preventDefault(); editorUndo(); return; }
   if (editorMode && e.ctrlKey && (e.key === 'Z' || (e.key === 'z' && e.shiftKey))) { e.preventDefault(); editorRedo(); return; }
+  /* inert while loading */
+  if (document.querySelector('.gx-ui').inert && e.key !== '2' && e.key !== '3') return;
   const editable = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
-  /* Handled whenever there's history, even at its end, so an extra press can't leave the page */
+  /* Canceled at either end of the history too, or an extra press leaves the page */
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     /* Option+Arrow jumps by word in Mac text fields */
     if (editable && IS_MAC) return;
@@ -791,14 +812,12 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') escapeColorPicker();
   if (editable) return;
-  /* In 2D, Photo Mode hides only half the UI and leaves no visible way back */
+  /* In 2D, Photo Mode hides the button that ends it */
   if (e.key === 'F2' && viewMode === '3d') { e.preventDefault(); toggleScreenshot(); }
-  /* Never during Muse, because 2D hides its exit button */
-  const museOn = document.getElementById('btn-muse')?.classList.contains('active');
-  if (!e.ctrlKey && !e.altKey && !e.metaKey && !museOn) {
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && !isMuseOn()) {
     if (e.key === '1') resetView();
-    else if (e.key === '2') setViewMode('2d');
-    else if (e.key === '3') setViewMode('3d');
+    else if (e.key === '2') callbacks.onView?.('2d');
+    else if (e.key === '3') callbacks.onView?.('3d');
   }
   if (e.key?.toLowerCase() === 'f' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) factionBox.click();
 });
@@ -844,10 +863,6 @@ function updateStatus() {
 let viewMode = '3d';
 const VIEW_KEY = 'mommyship-galaxy-view';
 
-/* No WebGPU, so 3D means reloading into the slow WebGL2 mode */
-let mapOnly = false;
-/* A view picked while loading waits here until init() knows whether to save it */
-let uiReady = false, earlyView = null;
 const SLOW_3D_TEXT = {
   title: '3D Heads Up!',
   noWebGPU: 'This browser doesn\u2019t support WebGPU, the graphics tech the 3D galaxy map is built on. ',
@@ -883,11 +898,10 @@ function offerSlow3d() {
     slow3dDialog.querySelector('#slow-3d-load')?.addEventListener('click', () => {
       const url = new URL(location.href);
       url.searchParams.set('webgl', '1');
-      url.searchParams.set('view', '3d');
-      close(); // the Back button can restore this page as it was left
-      location.assign(url);
+      close(); // Back can restore this page as it was left
+      callbacks.onSlow3D(url);
     });
-    /* Only the backdrop reports the dialog as its target, because the padding sits on the children */
+    /* Only the backdrop targets the dialog, because the padding sits on the children */
     slow3dDialog.addEventListener('click', (e) => { if (e.target === slow3dDialog) close(); });
     /* The map listens for its keys on window */
     slow3dDialog.addEventListener('keydown', (e) => e.stopPropagation());
@@ -896,28 +910,30 @@ function offerSlow3d() {
   if (!slow3dDialog.open) slow3dDialog.showModal();
 }
 
-function setViewMode(mode) {
-  if (mapOnly && mode === '3d') { offerSlow3d(); return; }
-  /* A forced 2D map must not replace the saved view */
-  if (!uiReady) earlyView = mode;
-  else if (!mapOnly) lsSet(VIEW_KEY, mode);
+const saveView = (mode) => lsSet(VIEW_KEY, mode);
+
+function showView(mode) {
+  if (mode === '2d') makeMap();
   viewMode = mode;
   document.getElementById('btn-3d').classList.toggle('active', mode === '3d');
   document.getElementById('btn-2d').classList.toggle('active', mode === '2d');
   map2d.classList.toggle('active', mode === '2d');
   document.body.classList.toggle('view-2d', mode === '2d');
+  if (mode === '2d' && document.body.classList.contains('screenshot-active')) toggleScreenshot();
+  placeFocus();
   map2dView?.setActive(mode === '2d');
   updateControlsVisibility();
   updateStatus();
-
-  if (callbacks.onViewChange) callbacks.onViewChange(mode);
 }
 
-document.getElementById('btn-3d').addEventListener('click', () => setViewMode('3d'));
-document.getElementById('btn-2d').addEventListener('click', () => {
-  if (document.getElementById('btn-muse')?.classList.contains('active')) return;
-  setViewMode('2d');
-});
+/* 2D hides the button that ends Muse */
+const isMuseOn = () => document.getElementById('btn-muse').classList.contains('active');
+
+document.getElementById('btn-3d').addEventListener('click', () => callbacks.onView?.('3d'));
+document.getElementById('btn-2d').addEventListener('click', () => { if (!isMuseOn()) callbacks.onView?.('2d'); });
+
+bindSpoogle({ get data() { return galaxyData; }, showResults, closeResults, showTooltip, hideTooltip });
+bindCopy(copyBtn, () => bodyPlace(selectedId), () => sassyPlace(selectedId));
 
 const FACTION_COLORS_KEY = 'mommyship-galaxy-faction-colors';
 const factionBox = document.getElementById('faction-colors');
@@ -936,7 +952,7 @@ function bindStationSettings(systems) {
   let cb = document.getElementById('stations-3d');
   if (!cb) {
     const row = document.createElement('label');
-    row.className = 'gx-settings-row';
+    row.className = 'gx-settings-row gx-needs-3d';
     cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.id = 'stations-3d';
@@ -1015,44 +1031,61 @@ if (fullscreenBtn) {
   });
 }
 
-export function init(data, cbs, systems, opts = {}) {
-  mapOnly = !!opts.mapOnly;
-  uiReady = true;
-  if (earlyView && !mapOnly) lsSet(VIEW_KEY, earlyView);
-  galaxyData = data;
-  mapFilter.setData(data);
-  filterPanel.init(data, { onOpen: closeResults });
-  callbacks = cbs || {};
-  setEditorSystems(systems || null);
-  updateStatus();
+const mapStart = { camera: null, targetId: null };
 
+/* Not in init(), because baking the map's sky slows a 3D load */
+export function makeMap() {
+  if (map2dView) return;
   map2dView = createMap2D({
     canvas: document.getElementById('map2d-canvas'),
     labelLayer: document.getElementById('map2d-labels'),
-    systems,
+    systems: editorSystems,
+    start: mapStart,
     callbacks: {
       onSelect: selectBody,
       onDeselect: deselectBody,
-      onTrack: (id) => { mapFilter.setTracked(id); if (callbacks.onFlyTo) callbacks.onFlyTo(id); },
-      onUntrack: () => { mapFilter.setTracked(null); if (callbacks.onUntrack) callbacks.onUntrack(); },
-      onWake: () => callbacks.onWake2D?.()
+      onTrack: (id) => { trackedId = id; mapFilter.setTracked(id); },
+      onUntrack: () => { trackedId = null; mapFilter.setTracked(null); },
+      onWake: () => callbacks.onWake2D()
     }
   });
-  systems?.onDataChanged?.(() => { mapFilter.refresh(); map2dView?.dataChanged(); });
-  /* ?view= comes from the launcher and app shortcuts; viewMode holds a key pressed during load */
-  const urlView = new URLSearchParams(location.search).get('view');
-  const savedView = lsGet(VIEW_KEY);
-  const wanted = mapOnly ? '2d' : urlView === '2d' || urlView === '3d' ? urlView : savedView === '2d' ? '2d' : viewMode;
-  if (wanted !== viewMode) setViewMode(wanted);
-  else map2dView.setActive(viewMode === '2d');
+  if (selectedId) map2dView.setSelected(selectedId);
+  if (trackedId) map2dView.setTracked(trackedId);
+  placeFocus();
+}
+
+bindSheet((at) => {
+  map2dView?.setFocus(at);
+  callbacks.onFocus?.(at);
+});
+
+/* saved: from saveState(). targetId: the body a link names. wide: open on the whole galaxy. */
+export function init(systems, cbs, { saved, targetId, wide } = {}) {
+  galaxyData = systems.getData();
+  mapFilter.setData(galaxyData);
+  filterPanel.init(galaxyData, { onOpen: closeResults });
+  callbacks = cbs;
+  setEditorSystems(systems);
+  updateStatus();
+  /* A link to the selected body changes nothing */
+  const linked = targetId !== saved?.selectedId ? targetId : null;
+  mapStart.camera = saved?.camera2d ?? (wide ? { cx: 0, cz: 0, k: 0 } : null);
+  mapStart.targetId = linked;
+
+  systems.onDataChanged(() => { recheckSearch(); mapFilter.refresh(); map2dView?.dataChanged(); });
   bindAppSettings();
-  if (!mapOnly) bindStationSettings(systems);
+  bindStationSettings(systems);
   keepAwake();
 
   wireExportNav();
 
-  if (editorMode && editorSystems) deselectBody();
+  if (editorMode) deselectBody();
   updateControlsVisibility();
+  if (saved) restoreState(saved);
+  if (linked) {
+    selectBody(linked);
+    setTracking(true, linked);
+  }
 
   const compassEl = document.getElementById('gx-compass');
   const smbhCircle = compassEl?.querySelector('#SMBH');
@@ -1060,10 +1093,12 @@ export function init(data, cbs, systems, opts = {}) {
     smbhCircle.style.cursor = 'pointer';
     smbhCircle.style.pointerEvents = 'auto';
     const COMPASS_KEY = 'mommyship-galaxy-compass-mini';
-    let mini = lsGet(COMPASS_KEY) === 'true';
+    const chosen = lsGet(COMPASS_KEY);
+    let mini = chosen ? chosen === 'true' : matchMedia('(width < 600px), (height < 500px) and (pointer: coarse)').matches;
     function applyCompass() {
       compassEl.style.transform = mini ? 'scale(0.5) translate(-200px, -200px)' : '';
       compassEl.style.opacity = mini ? '0.85' : '';
+      compassEl.classList.toggle('gx-mini', mini);
     }
     applyCompass();
     smbhCircle.addEventListener('click', () => {
@@ -1072,23 +1107,44 @@ export function init(data, cbs, systems, opts = {}) {
       applyCompass();
     });
   }
+}
 
-  if (mapOnly && urlView === '3d') offerSlow3d();
+export function saveState() {
+  return {
+    selectedId, trackedId, camera2d: map2dView ? map2dView.getCamera() : openingCamera(editorSystems, mapStart),
+    picks: mapFilter.savePicks(), search: saveSearch(), navi: saveNavi(), edits: saveEdits()
+  };
+}
+
+function restoreState(saved) {
+  const { bodies } = galaxyData;
+  mapFilter.restorePicks(saved.picks);
+  restoreSearch(saved.search);
+  restoreEdits(saved.edits);
+  if (bodies[saved.selectedId]) selectBody(saved.selectedId);
+  /* After the selection, which records a step */
+  restoreNavi(saved.navi);
+  if (bodies[saved.trackedId]) setTracking(true, saved.trackedId);
+}
+
+export function on3DBuilt() {
+  editorSystems.setStations3DEnabled(document.getElementById('stations-3d').checked);
 }
 
 export function getSelectedId() { return selectedId; }
-export function getViewMode() { return viewMode; }
+export function getTrackedId() { return trackedId; }
 export function setTracking(v, id) {
-  isTracking = v;
-  mapFilter.setTracked(v ? id : null);
+  trackedId = v ? id : null;
+  mapFilter.setTracked(trackedId);
   updateControlsVisibility();
-  /* Every 3D untrack path lands here */
-  if (!map2dView) return;
-  if (!v) map2dView.clearTracking();
-  else if (id) map2dView.setTracked(id);
+  if (!v) map2dView?.clearTracking();
+  else map2dView?.setTracked(id);
 }
 /* Returns false once 2D has nothing left to draw */
-export function frame2d(delta, rotationTime, rotating, cinema) { return map2dView ? map2dView.frame(delta, rotationTime, rotating, cinema) : true; }
-export function get2DCamera() { return map2dView?.getCamera() || null; }
+export function frame2d(delta, rotationTime, rotating) { return map2dView.frame(delta, rotationTime, rotating); }
+export function get2DCamera() { return map2dView.getCamera(); }
 
-export { selectBody, deselectBody, setViewMode, flyToBody, naviPush as recordNaviStep };
+export {
+  selectBody, deselectBody, showView, saveView, isMuseOn, offerSlow3d, flyToBody,
+  finishEdit, lockEdits, resetView, findBodies, pickResult, closeResults, naviPush as recordNaviStep
+};

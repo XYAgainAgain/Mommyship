@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { uniform, texture, float, vec3 } from 'three/tsl';
 import { bakeVolumeTexture } from './volume-bake.js';
+import { LIGHT_SPEED } from './orbital.js';
 
 import { main as dustTorusVert } from './tsl/vert/dust-torus.tsl.js';
 import { main as dustTorusFrag, uVolume, uLightmap, uTime, uCameraDist, uOpacity } from './tsl/frag/dust-torus.tsl.js';
@@ -15,8 +16,6 @@ const TORUS_DEFS = [
     ySquash: 0.15,
     boxHalfXZ: 360, boxHalfY: 21,
     speedFraction: 0.95,
-    /* 1 tracks the galaxy's rotation, lower drifts */
-    lightmapLag: 1.0,
     baseColor: new THREE.Color(0.45, 0.40, 0.30),
     densityScale: 0.7,
     noiseScale: 3.0, noiseStrength: 0.7,
@@ -31,7 +30,6 @@ const TORUS_DEFS = [
     ySquash: 0.18,
     boxHalfXZ: 500, boxHalfY: 27,
     speedFraction: 0.85,
-    lightmapLag: 0.7,
     baseColor: new THREE.Color(0.25, 0.22, 0.40),
     densityScale: 0.28,
     noiseScale: 2.5, noiseStrength: 0.7,
@@ -46,7 +44,6 @@ const TORUS_DEFS = [
     ySquash: 0.40,
     boxHalfXZ: 720, boxHalfY: 68,
     speedFraction: 0.70,
-    lightmapLag: 0.4,
     baseColor: new THREE.Color(0.18, 0.15, 0.35),
     densityScale: 0.18,
     noiseScale: 1.8, noiseStrength: 0.6,
@@ -109,7 +106,7 @@ export async function createDustTorus(scene, renderer, lightmap) {
   }
 
   function update(elapsed, rotationTime, camera, cinemaMode) {
-    const galaxyAngle = -rotationTime * BASE_SPEED;
+    const lightAngle = -rotationTime * LIGHT_SPEED;
 
     uTime.value = elapsed;
     uCameraDist.value = cinemaMode ? 0 : camera.position.length();
@@ -117,8 +114,8 @@ export async function createDustTorus(scene, renderer, lightmap) {
     for (const { mesh, def, pLightmapAngle, pLocalCam } of tori) {
       const torusAngle = -rotationTime * BASE_SPEED * def.speedFraction;
       mesh.rotation.y = torusAngle;
-      /* Three.js's RotY(t) is a 2D rotation by −t in XZ, so this is galaxy − torus, not the reverse */
-      pLightmapAngle.value = (galaxyAngle - torusAngle) * def.lightmapLag;
+      /* Three.js's RotY(t) is a 2D rotation by −t in XZ, so this is light − torus, not the reverse */
+      pLightmapAngle.value = lightAngle - torusAngle;
       mesh.updateMatrixWorld();
       _tmpCamLocal.copy(camera.position);
       mesh.worldToLocal(_tmpCamLocal);

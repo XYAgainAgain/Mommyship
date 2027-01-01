@@ -4,6 +4,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 const MAX_ORIGIN_DIST = 900;
 const PAN_SPEED_WASD = 150;
 const ROTATE_SPEED_QE = 1.5;
+const REVEAL_MS = 400;
+/* CSS px; mirrors map2d.js */
+const REVEAL_EDGE = 12;
+/* ms; world units; the power its distance eases out by */
+const ARRIVAL = { ms: 3500, from: 4500, brake: 2.5 };
 
 const CAPTURED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC',
@@ -43,28 +48,58 @@ export function createCamera(renderer) {
   const SUCK_TARGET_DIST = 1;
   const SUCK_REVOLUTIONS = 1.5;
 
+  let awake = false;
+  function setAwake(v) {
+    awake = v;
+    if (v) snapSlide = true;
+    else landNow();
+    for (const k in keys) keys[k] = false;
+  }
+
+  const listeners = new AbortController(), { signal } = listeners;
+  function dispose() {
+    listeners.abort();
+    controls.dispose();
+  }
+
+  function restorePose({ position, target }) {
+    camera.position.fromArray(position);
+    controls.target.fromArray(target);
+    maxDist = camera.position.length();
+    maxTargetDist = controls.target.length();
+    endArrival();
+    seeTo(maxDist);
+  }
+
+  function seeTo(dist) {
+    camera.far = Math.max(camera.far, dist + 1000);
+    camera.updateProjectionMatrix();
+  }
+
   const keys = {};
   window.addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (!awake || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    revealAnim = null;
     if (CAPTURED_KEYS.has(e.code)) e.preventDefault();
     keys[e.code] = true;
-  });
+  }, { signal });
   window.addEventListener('keyup', e => {
+    if (!awake) return;
     if (CAPTURED_KEYS.has(e.code)) e.preventDefault();
     keys[e.code] = false;
-  });
+  }, { signal });
   /* Alt-Tab swallows the keyup */
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }, { signal });
 
+  /* Past MAX_ORIGIN_DIST only after reveal(), restorePose(), or an arrival, until the camera moves back in */
+  let maxDist = MAX_ORIGIN_DIST, maxTargetDist = MAX_ORIGIN_DIST * 0.8;
   function enforceBounds() {
     const dist = camera.position.length();
-    if (dist > MAX_ORIGIN_DIST) {
-      camera.position.setLength(MAX_ORIGIN_DIST);
-    }
+    maxDist = Math.max(MAX_ORIGIN_DIST, Math.min(maxDist, dist));
+    if (dist > maxDist) camera.position.setLength(maxDist);
     const targetDist = controls.target.length();
-    if (targetDist > MAX_ORIGIN_DIST * 0.8) {
-      controls.target.setLength(MAX_ORIGIN_DIST * 0.8);
-    }
+    maxTargetDist = Math.max(MAX_ORIGIN_DIST * 0.8, Math.min(maxTargetDist, targetDist));
+    if (targetDist > maxTargetDist) controls.target.setLength(maxTargetDist);
   }
 
   function handleKeyboard(delta) {
@@ -133,8 +168,125 @@ export function createCamera(renderer) {
     }
   }
 
+  /* CSS px; centers a tracked body in what the info panel leaves free */
+  const slide = { x: 0, y: 0, step: 0 };
+  let focusAt = { x: null, y: null };
+  let snapSlide = true;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+  const slideTo = () => ({
+    toX: trackMode && focusAt.x !== null ? focusAt.x - window.innerWidth / 2 : 0,
+    toY: trackMode && focusAt.y !== null ? focusAt.y - window.innerHeight / 2 : 0
+  });
+
+  function applySlide() {
+    const { innerWidth: w, innerHeight: h } = window;
+    if (slide.x || slide.y) camera.setViewOffset(w, h, -slide.x, -slide.y, w, h);
+    else if (camera.view?.enabled) camera.clearViewOffset();
+  }
+
+  /* Mirrors stepFocus and BOOST_TAU in map2d.js */
+  function stepSlide() {
+    const { toX, toY } = slideTo();
+    if (slide.x === toX && slide.y === toY) return false;
+    const now = performance.now(), dt = slide.step ? Math.min(0.1, (now - slide.step) / 1000) : 0;
+    const ease = 1 - Math.exp(-dt / 0.12);
+    slide.step = now;
+    slide.x += (toX - slide.x) * ease;
+    slide.y += (toY - slide.y) * ease;
+    if (snapSlide || calm.matches || Math.hypot(toX - slide.x, toY - slide.y) < 0.25) {
+      slide.x = toX;
+      slide.y = toY;
+      slide.step = 0;
+    }
+    applySlide();
+    return true;
+  }
+
+  function setFocus(at) {
+    focusAt = at;
+  }
+
+  let revealAnim = null;
+  controls.addEventListener('start', () => { revealAnim = null; });
+
+  /* Pans a place out from under the info panel. radius: world units. */
+  function reveal(wp, radius) {
+    if (trackMode || museMode || flyAnim || museExit) return;
+    const { innerWidth: w, innerHeight: h } = window;
+    _move.set(wp.x, wp.y, wp.z).applyMatrix4(camera.matrixWorldInverse);
+    const perPx = -_move.z * 2 * Math.tan(camera.fov * Math.PI / 360) / h;
+    if (perPx <= 0) return;
+    /* Ignores the slide, which ends at zero with nothing tracked */
+    const x = _move.x / perPx, y = -_move.y / perPx, r = Math.min(REVEAL_EDGE, radius / perPx);
+    if (!(x + w / 2 + r > focusAt.right || y + h / 2 + r > focusAt.bottom)) return;
+    const toX = focusAt.x === null ? 0 : focusAt.x - w / 2, toY = focusAt.y === null ? 0 : focusAt.y - h / 2;
+    /* Leftover damping overshoots, and OrbitControls r188 drops it only in reset(), which moves the camera */
+    controls._sphericalDelta.set(0, 0, 0);
+    controls._panOffset.set(0, 0, 0);
+    const shift = new THREE.Vector3((x - toX) * perPx, (toY - y) * perPx, 0).applyQuaternion(camera.quaternion);
+    endArrival();
+    revealAnim = { shift, done: 0, start: performance.now() };
+  }
+
+  function stepReveal() {
+    const { shift, done, start } = revealAnim;
+    const raw = calm.matches ? 1 : Math.min(1, (performance.now() - start) / REVEAL_MS);
+    const t = raw * raw * (3 - 2 * raw);
+    camera.position.addScaledVector(shift, t - done);
+    controls.target.addScaledVector(shift, t - done);
+    maxDist = Math.max(maxDist, camera.position.length());
+    maxTargetDist = Math.max(maxTargetDist, controls.target.length());
+    revealAnim.done = t;
+    if (raw >= 1) revealAnim = null;
+  }
+
+  let arrival = null;
+
+  /* Waits far out until start(performance.now()). null when the camera sits on its target. */
+  function holdFar() {
+    const offset = camera.position.clone().sub(controls.target), near = offset.length();
+    if (!near) return null;
+    const { ms, from, brake } = ARRIVAL;
+    /* A close-up starts nearer, or its speed hides the galaxy */
+    const far = Math.max(near * 4, Math.min(from, near * 16));
+    seeTo(far + controls.target.length());
+    const flight = arrival = {
+      ms, near, far, brake, offset, began: null, done: 0, over: false,
+      /* Distance at t (0–1), as a multiple of the final one */
+      times: (t) => (far / near) ** ((1 - t) ** brake),
+      start(at) { flight.began = at; },
+      land() { if (arrival === flight) landArrival(); },
+      cut() { if (arrival === flight) endArrival(); }
+    };
+    stepArrival();
+    return flight;
+  }
+
+  function stepArrival() {
+    const { began, ms, offset, times } = arrival;
+    const t = arrival.done = began === null ? 0 : Math.min(1, Math.max(0, (performance.now() - began) / ms));
+    camera.position.copy(offset).multiplyScalar(times(t)).add(controls.target);
+    maxDist = camera.position.length();
+    if (t === 1) endArrival();
+  }
+
+  /* Anything that takes the camera must call this; galaxy.js finishes the arrival when it sees over */
+  function endArrival() {
+    if (arrival) arrival.over = true;
+    arrival = null;
+  }
+
+  function landArrival() {
+    camera.position.copy(arrival.offset).add(controls.target);
+    maxDist = camera.position.length();
+    arrival.done = 1;
+    endArrival();
+  }
+
   const _suckSph = new THREE.Spherical();
 
+  /* True when the picture slid with the camera in place */
   function update(delta) {
     updateFly();
 
@@ -169,16 +321,23 @@ export function createCamera(renderer) {
     }
 
     if (museMode) controls.target.set(0, 0, 0);
+    if (revealAnim) stepReveal();
+    if (arrival) stepArrival();
 
     handleKeyboard(delta);
     controls.update();
     enforceBounds();
+    const slid = stepSlide();
+    snapSlide = false;
+    return slid;
   }
 
   function setMuseMode(enabled) {
     museMode = enabled;
+    revealAnim = null;
+    endArrival();
     if (enabled) {
-      /* Re-entry mid-exit: that ease ends at the true pre-Muse pose, and left running it fights the spiral */
+      /* Re-entry mid-exit: the exit ease fights the spiral, and ends at the true pre-Muse pose */
       const exiting = museExit;
       museExit = null;
       preMuse = {
@@ -218,11 +377,12 @@ export function createCamera(renderer) {
     }
   }
 
-  /* While tracking, galaxy.js moves controls.target, so this animates only the camera's offset */
+  /* While tracking, galaxy.js moves controls.target, so this eases only the offset */
   let flyAnim = null;
 
   function flyTo(target, distance) {
     if (museMode) return;
+    endArrival();
     const d = distance || 30;
     /* Not from controls.target, which may be on another body */
     const startOffset = camera.position.clone().sub(target);
@@ -255,15 +415,33 @@ export function createCamera(renderer) {
     if (raw >= 1) flyAnim = null;
   }
 
+  /* Moves run on the wall clock, so one left open jumps after a sleep */
+  function landNow() {
+    revealAnim = null;
+    if (arrival) landArrival();
+    if (flyAnim) {
+      flyAnim.start = -Infinity;
+      updateFly();
+    }
+    if (museExit) {
+      camera.position.copy(museExit.to);
+      controls.target.copy(museExit.toTarget);
+      museExit = null;
+      controls.enabled = true;
+    }
+  }
+
   function resize() {
     camera.aspect = window.innerWidth / window.innerHeight;
+    applySlide();
     camera.updateProjectionMatrix();
   }
 
   function setTrackMode(v, bodyRadius) {
     trackMode = v;
     if (v) {
-      /* Floors only the keyboard dolly; the wheel goes all the way in */
+      revealAnim = null;
+      /* Keyboard dolly only; the wheel goes all the way in */
       trackMinDist = Math.max(TRACK_MIN_DIST_BASE, (bodyRadius || 2) * 0.5);
       controls.minDistance = 0;
     } else if (!museMode) {
@@ -274,6 +452,7 @@ export function createCamera(renderer) {
 
   function snapToOrbit() {
     if (!trackMode || museMode || flyAnim) return;
+    endArrival();
     const target = controls.target;
     const dist = Math.max(trackMinDist * 2.5, 15);
     const phi = Math.PI / 6;
@@ -296,6 +475,8 @@ export function createCamera(renderer) {
 
   function flyHome() {
     if (museMode) return;
+    revealAnim = null;
+    endArrival();
     const homePos = new THREE.Vector3(0, 350, 550);
     flyAnim = {
       startOffset: camera.position.clone().sub(controls.target),
@@ -307,5 +488,5 @@ export function createCamera(renderer) {
     };
   }
 
-  return { camera, controls, update, resize, setMuseMode, setTrackMode, flyTo, flyHome, snapToOrbit };
+  return { camera, controls, update, resize, setFocus, reveal, restorePose, setMuseMode, setTrackMode, holdFar, flyTo, flyHome, snapToOrbit, setAwake, dispose };
 }

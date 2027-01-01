@@ -18,11 +18,10 @@ import { main as torusVertFn, uTime as torusVertUTime } from './tsl/vert/pulsar-
 import { main as torusFragFn, uTime as torusFragUTime } from './tsl/frag/pulsar-torus.tsl.js';
 import { createRng, hashString } from './rng.js';
 import {
-  TWO_PI, ORBIT_RADIUS, nudgeToResonance, generateOrbitalDefaults, solveKepler, orbitMatrix,
-  pointSegDist, lineHitsSphere, orbitalOffsetInto, orbitalPointXZ, angularSpeed,
+  TWO_PI, solveKepler, orbitMatrix, pointSegDist, lineHitsSphere, orbitalOffsetInto, angularSpeed,
   canonicalToRotatedInto, canonicalToRotated, rotatedToCanonical,
-  compareOrbits, realOrbitKm, keplerPeriod, logSpread, spaceOrbits,
 } from './orbital.js';
+import { MARKER_RADIUS, DEPTH_SCALE, isGasNGripe } from './galaxy-data.js';
 import { bakeStarAtlas } from './star-bake.js';
 import { createStarDetail, PULSAR_VISUAL_RADIUS } from './star-detail.js';
 import { parseMK } from './star-params.js';
@@ -34,85 +33,46 @@ import { createStationDetail } from './station-detail.js';
 import { uploadFirst } from './upload.js';
 import * as mapFilter from './map-filter.js';
 
-const STORAGE_KEY = 'mommyship-galaxy-data';
-const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { console.error('Galaxy read from localStorage failed:', e); return null; } };
-const lsRemove = (k) => { try { localStorage.removeItem(k); } catch { } };
-const MARKER_RADIUS = 2.5;
-/* Enough to look round when a marker fills the screen mid-crossfade */
 const MARKER_SEGMENTS = 24;
 const MARKER_RINGS = 16;
-/* Textured markers draw at this fraction of their click radius */
+/* Fraction of the click radius */
 const ATLAS_SHELL = 0.87;
 /* 0.95 mirrors the surface mesh scale in planet-detail.js */
 const DETAIL_ATLAS_RATIO = 0.95 / ATLAS_SHELL;
-/* Apparent size (radius/distance): faction color below LOW, surface texture above HIGH */
+/* Radius/distance: faction color below LOW, surface above HIGH */
 const STAR_CF_LOW = 0.0113, STAR_CF_HIGH = 0.0533;
 const PLANET_CF_LOW = 0.005, PLANET_CF_HIGH = 0.0267;
 const CLICK_THRESHOLD = 5;
-/* Body labels while faction colors are hidden */
 const PLAIN_LABEL = '#fffaff';
 /* [near, far] by hierarchy depth */
 const LABEL_FADE = [[200, 300], [60, 120], [25, 50]];
 const LABEL_POOL_SIZE = 80;
 const LABEL_REASSIGN_EVERY = 10;
 
-const SPHERE_VOL = (4 / 3) * Math.PI * Math.pow(MARKER_RADIUS, 3);
-const CUBE_SMALL = Math.cbrt(SPHERE_VOL * 2 / 3);
-const CUBE_FULL = Math.cbrt(SPHERE_VOL);
 /* Mirrors stationMarkerRadius in station-detail.js */
 const CUBE_REACH = 0.75;
 
 const LANDMARK_IDS = new Set(['smbh', 'broken-arm-nebula', 'gantropic-gulch']);
-const FULL_SIZE_CUBES = new Set(['gas-n-gripe-alpha', 'gas-n-gripe-premium']);
-
-function isGasNGripe(id, body) {
-  return id.startsWith('gas-n-gripe') && body?.type === 'station';
-}
-
-/* By hierarchy depth */
-const DEPTH_SCALE = [0.8, 0.24, 0.06, 0.015];
-
-/* For crowded systems: the share of its distance a moon keeps, and the widest drawn eccentricity */
-const MOON_PULL = 0.475;
-const ELLIPSE_MAX = 0.276;
-
-const SIZE_TO_RADIUS = { XXXS: 0.3, XXS: 0.5, XS: 0.7, S: 0.85, M: 1.0, L: 1.3, XL: 1.6, XXL: 2.0, XXXL: 3.0 };
-function getBodyRadius(body) {
-  const sz = body.stats?.size ?? body.visual?.size;
-  if (typeof sz === 'string') return SIZE_TO_RADIUS[sz.toUpperCase()] ?? 1.0;
-  if (typeof sz === 'number') return sz;
-  return 1.0;
-}
 
 const _worldRot = { x: 0, z: 0 };
 const _worldOff = { x: 0, y: 0, z: 0 };
-const _flatOff = { x: 0, y: 0, z: 0 };
 
 function smoothstep(lo, hi, x) {
   const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
   return t * t * (3 - 2 * t);
 }
 
-function createEmptyGalaxy() {
-  return {
-    meta: { version: '1.0.0', name: 'The Known Galaxy',
-      lastModified: new Date().toISOString(), authors: ['Sam', 'Jaz'] },
-    zones: {}, factions: {}, bodies: {}, hyperlanes: {}, regions: {}
-  };
-}
+export async function createSystems(data, scene, camera, renderer) {
+  const { bodyMeta, bodyWorldPos, depthBuckets, preferStation } = data;
+  const galaxyData = data.getData();
 
-/* All three may be null, but then update(), picking, and selection don't work */
-export async function createSystems(scene, camera, renderer) {
-
-  const labelRenderer = renderer ? new CSS2DRenderer() : null;
-  if (labelRenderer) {
-    labelRenderer.setSize(window.innerWidth, window.innerHeight);
-    labelRenderer.domElement.style.position = 'absolute';
-    labelRenderer.domElement.style.top = '0';
-    labelRenderer.domElement.style.left = '0';
-    labelRenderer.domElement.style.pointerEvents = 'none';
-    document.querySelector('.experience').appendChild(labelRenderer.domElement);
-  }
+  const labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(window.innerWidth, window.innerHeight);
+  labelRenderer.domElement.style.position = 'absolute';
+  labelRenderer.domElement.style.top = '0';
+  labelRenderer.domElement.style.left = '0';
+  labelRenderer.domElement.style.pointerEvents = 'none';
+  document.querySelector('.experience').appendChild(labelRenderer.domElement);
 
   const ZONE_FACTIONS = { 'cuck-core': 'cuck', 'neo-gio-core': '#6b8cbf', 'clp': 'comexo' };
   const ZONE_BREAKS = {
@@ -130,18 +90,21 @@ export async function createSystems(scene, camera, renderer) {
   /* Drawn after the main scene, against its depth */
   const markerScene = new THREE.Scene();
 
-  let galaxyData = null;
   let selectedId = null;
   let hoveredId = null;
+  let trackedId = null;
   let museActive = false;
   let lastRotationTime = 0;
   let cubeSpins = [];
+  /* Mirrors the phone query in galaxy.css */
+  const phone = matchMedia('(width < 600px), (height < 500px) and (pointer: coarse)');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let onPhone = phone.matches, namesBusy = false;
+  let viewW = window.innerWidth, viewH = window.innerHeight;
+
   let labelsDirty = false;
   let needsLabelRender = false;
   let hlThrottle = 0;
-
-  /* Body id → its outermost station, where its hyperlanes end */
-  const preferStation = new Map();
 
   const orbitLines = new Map();
   let orbitGeo = null;
@@ -151,7 +114,6 @@ export async function createSystems(scene, camera, renderer) {
   const ORBIT_ATTENUATE = 0.69;
 
   const hyperlaneLines = [];
-  /* One mesh for every lane; the first instanceCount segments are the visible ones */
   let laneMesh = null;
   const HL_OPACITY = 0.69;
   const HL_ORANGE = vec3(1.0, 0.6, 0.25);
@@ -162,7 +124,7 @@ export async function createSystems(scene, camera, renderer) {
     return mix(HL_ORANGE, HL_YELLOW, gT);
   })();
   function makeLaneMaterial() {
-    /* transparent must stay false, or Line2NodeMaterial composites over a sampled copy of the framebuffer */
+    /* transparent must stay false, or Line2NodeMaterial composites over a copy of the framebuffer */
     const mat = new Line2NodeMaterial({
       color: 0xffffff, transparent: false,
       depthWrite: false, worldUnits: true, linewidth: 0.8,
@@ -184,7 +146,7 @@ export async function createSystems(scene, camera, renderer) {
   const starGeo = new THREE.SphereGeometry(MARKER_RADIUS * ATLAS_SHELL, MARKER_SEGMENTS, MARKER_RINGS);
   const sphereGeo = new THREE.SphereGeometry(MARKER_RADIUS * ATLAS_SHELL, MARKER_SEGMENTS, MARKER_RINGS);
   const hitGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
-  /* Rebuilds the bounds per click, since cached ones go stale as the galaxy turns */
+  /* Cached bounds go stale as the galaxy turns */
   function raycastFullSize(raycaster, hits) {
     const { geometry, boundingSphere } = this;
     this.geometry = hitGeo;
@@ -196,7 +158,7 @@ export async function createSystems(scene, camera, renderer) {
       this.boundingSphere = boundingSphere;
     }
   }
-  /* Not shared with planetMarkers: per-instance attributes must match each mesh's count */
+  /* Not shared with planetMarkers: instanced attributes must match each mesh's count */
   const markerSphereGeo = new THREE.SphereGeometry(MARKER_RADIUS, MARKER_SEGMENTS, MARKER_RINGS);
   const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
   const markerMat = new MeshBasicNodeMaterial({ color: 0xffffff });
@@ -238,7 +200,6 @@ export async function createSystems(scene, camera, renderer) {
   }
 
   function restoreMarkerColors() {
-    /* An edit can change the instance count after the snapshot */
     const put = (mesh, base) => {
       if (!mesh || !mesh.instanceColor || !base) return;
       const arr = mesh.instanceColor.array;
@@ -250,7 +211,7 @@ export async function createSystems(scene, camera, renderer) {
     put(cubeMarkers, museBaseColors.cube);
   }
 
-  /* While Muse runs, it derives the drawn colors from its snapshot, so paint that instead */
+  /* Muse derives the drawn colors from its snapshot, so paint that while it runs */
   const _steel = new THREE.Color(mapFilter.STEEL);
   let paintedPlain = 0;
   function paintMarkers(plain) {
@@ -268,7 +229,7 @@ export async function createSystems(scene, camera, renderer) {
   }
 
   let filterRev = 0;
-  /* radius is the marker's at instanceScale 1 */
+  /* radius: at instanceScale 1 */
   function markerReveal(id, wp, radius) {
     if (mapFilter.alpha(id) >= 1) return 1;
     const { instanceScale, planetRadius = 1 } = bodyMeta.get(id);
@@ -276,9 +237,9 @@ export async function createSystems(scene, camera, renderer) {
     return mapFilter.reveal(id, radius * instanceScale * planetRadius / dist, mapFilter.BODY_REVEAL);
   }
 
-  /* Cinema loads detail at any distance, so filtered-out models must shrink like their markers */
+  /* Cinema loads detail at any distance, so filtered-out models shrink too */
   function revealDetails(container) {
-    if (!mapFilter.isOn() && !mapFilter.animating()) return;
+    if (!mapFilter.isHiding()) return;
     for (const { visible, userData, position, scale } of container.children) {
       if (visible && userData.bodyId) scale.multiplyScalar(markerReveal(userData.bodyId, position, MARKER_RADIUS));
     }
@@ -315,24 +276,285 @@ export async function createSystems(scene, camera, renderer) {
   const _invSpin = new THREE.Quaternion();
   const _color = new THREE.Color();
 
-  const bodyMeta = new Map();
-  const systemMembers = new Map();
-  let hierarchyBodies = null;
-  const bodyWorldPos = new Map();
-  const depthBuckets = [[], [], [], []];
-
   const labelPool = [];
   let labelAssignFrame = 0;
 
   function initLabelPool() {
     for (let i = 0; i < LABEL_POOL_SIZE; i++) {
-      const div = document.createElement('div');
+      const div = document.createElement('div'), text = document.createElement('span'), line = document.createElement('div');
       div.className = 'system-label';
+      line.className = 'label-class';
+      div.append(text, line);
       const obj = new CSS2DObject(div);
       obj.visible = false;
       scene.add(obj);
-      labelPool.push({ css2d: obj, el: div, bodyId: null, labelColor: '#fff', factionColor: '#fff' });
+      labelPool.push({
+        css2d: obj, el: div, text, bodyId: null, labelColor: '#fff', factionColor: '#fff',
+        w: 0, h: 0, x: 0, y: 0, drawnX: 0, drawnY: 0, reach: 0, dist: 0, key: 0, alpha: 0, name: null, stale: false, solid: false, kind: 0,
+        line: { el: line, w: 0, h: 0, x: 0, y: 0, stale: false, opacity: -1 }
+      });
     }
+  }
+
+  /* CSS px of clearance for a shown name to stay, and for a hidden one to return */
+  const NAME_GAP = 4, NAME_ROOM = 14;
+  /* s */
+  const NAME_FADE = 0.25;
+  /* s that a name stays put or hidden, except under the pointer */
+  const NAME_REST = 1.5;
+  /* CSS px */
+  const NAME_DROP = 3;
+  /* Ranks among the zones' rx × rz */
+  const LANDMARK_AREA = 5000;
+  const TYPE_RANK = { star: 0, station: 1, planet: 2, moon: 3 };
+  const bodyNames = new Map();
+  const newName = () => ({ shown: true, fade: -1, below: false, drawnBelow: false, rest: 0, weak: false, alpha: 0, lineShown: true, lineFade: -1 });
+  function nameOf(id) {
+    let name = bodyNames.get(id);
+    if (!name) bodyNames.set(id, name = newName());
+    return name;
+  }
+  const ranked = [];
+  const bySizeEl = new Map();
+  let lineH = 13;
+  const nameSizes = new ResizeObserver((sizes) => {
+    for (const { target, borderBoxSize: [box] } of sizes) {
+      /* A label that CSS2DRenderer hides reports zero */
+      if (!box.inlineSize) continue;
+      const label = bySizeEl.get(target);
+      label.w = box.inlineSize;
+      label.h = box.blockSize;
+      label.stale = false;
+      if (target.className === 'label-class') lineH = label.h;
+    }
+    namesBusy = true;
+  });
+
+  /* Observing again reports even an unchanged size */
+  function remeasure(label) {
+    label.stale = true;
+    nameSizes.observe(label.el);
+  }
+
+  function watchNames() {
+    nameSizes.disconnect();
+    bySizeEl.clear();
+    for (const label of labelPool) {
+      for (const box of [label, label.line]) {
+        bySizeEl.set(box.el, box);
+        nameSizes.observe(box.el);
+      }
+    }
+    for (const zl of zoneLabels) {
+      if (onPhone) {
+        bySizeEl.set(zl.el, zl);
+        nameSizes.observe(zl.el);
+      } else {
+        zl.name.shown = true;
+        zl.name.fade = 1;
+        zl.el.style.opacity = String(zl.alpha);
+      }
+    }
+    labelsDirty = true;
+  }
+
+  const rootOf = (id) => {
+    for (let up = bodyMeta.get(id)?.parentId; up; up = bodyMeta.get(id)?.parentId) id = up;
+    return id;
+  };
+
+  function rankKey(id, name, trackedRoot) {
+    if (id === selectedId) return 0;
+    if (id === hoveredId) return 1;
+    if (id === trackedId) return 2;
+    const { type, tags } = galaxyData.bodies[id], byType = TYPE_RANK[type] ?? 0;
+    if (trackedRoot && rootOf(id) === trackedRoot) return 3 + byType;
+    name.weak = name.alpha < (name.weak ? 0.4 : 0.25);
+    return (name.weak ? 20 : 0) + (tags?.includes('landmark') ? 10 : tags?.includes('capital') ? 11 : 12 + byType);
+  }
+
+  /* A shown name beats a hidden equal, so two never swap as distances change */
+  const byRank = (a, b) => a.key - b.key || b.area - a.area || b.name.shown - a.name.shown || a.dist - b.dist;
+
+  function rankNames() {
+    ranked.length = 0;
+    const trackedRoot = trackedId && rootOf(trackedId);
+    for (const entry of labelPool) {
+      if (museActive || !entry.bodyId) continue;
+      const id = entry.bodyId;
+      entry.name = nameOf(id);
+      entry.key = rankKey(id, entry.name, trackedRoot);
+      entry.area = id === 'smbh' ? 1e9 : galaxyData.bodies[id].tags?.includes('landmark') ? LANDMARK_AREA : 0;
+      ranked.push(entry);
+    }
+    if (onPhone) ranked.push(...zoneLabels);
+    ranked.sort(byRank);
+  }
+
+  const boxesTouch = (x, y, a, bx, by, b, gap) => Math.abs(x - bx) < (a.w + b.w) / 2 + gap && Math.abs(y - by) < (a.h + b.h) / 2 + gap;
+  const NAME_FAINT = 0.05;
+
+  function inTheWay(i, x, y, gap) {
+    const label = ranked[i];
+    for (let j = 0; j < i; j++) {
+      const other = ranked[j];
+      if (other.solid && other.name.shown && boxesTouch(x, y, label, other.x, other.y, other, gap)) return other;
+    }
+    return null;
+  }
+
+  const liftOf = (label) => label.line.text ? lineH / 2 - 1 : 0;
+
+  function placeName(label) {
+    const { name, css2d: { position } } = label;
+    if (!label.bodyId) {
+      _proj.copy(position).project(camera);
+      label.drawnX = label.x = (_proj.x + 1) / 2 * viewW;
+      label.drawnY = label.y = (1 - _proj.y) / 2 * viewH;
+    } else {
+      const { x, y, z } = bodyWorldPos.get(label.bodyId);
+      _proj.set(x, y - label.reach, z).project(camera);
+      label.lowX = (_proj.x + 1) / 2 * viewW;
+      label.lowY = (1 - _proj.y) / 2 * viewH + label.h / 2 + NAME_DROP;
+      _proj.set(x, y + label.reach, z).project(camera);
+      label.topX = (_proj.x + 1) / 2 * viewW;
+      label.topY = (1 - _proj.y) / 2 * viewH - liftOf(label);
+      label.x = name.below ? label.lowX : label.topX;
+      label.y = name.below ? label.lowY : label.topY;
+      label.drawnX = name.drawnBelow ? label.lowX : label.topX;
+      label.drawnY = name.drawnBelow ? label.lowY : label.topY;
+    }
+    label.solid = label.w > 0 && Math.abs(_proj.z) <= 1 && label.alpha > NAME_FAINT;
+  }
+
+  const underPointer = ({ bodyId }) => !!bodyId && bodyId === hoveredId;
+
+  function choosePlace(i) {
+    const label = ranked[i], { name, bodyId } = label;
+    if (bodyId && bodyId === selectedId) { name.shown = true; return; }
+    const hovered = underPointer(label);
+    const blocker = inTheWay(i, label.x, label.y, name.shown ? NAME_GAP : NAME_ROOM);
+    if (!blocker) {
+      if (name.shown) return;
+      if (name.rest > 0 && !hovered) { namesBusy = true; return; }
+      name.shown = true;
+      name.rest = NAME_REST;
+      return;
+    }
+    if (bodyId && (name.rest <= 0 || hovered || name.fade < 0)) {
+      const x = name.below ? label.topX : label.lowX, y = name.below ? label.topY : label.lowY;
+      if (!inTheWay(i, x, y, NAME_ROOM)) {
+        name.below = !name.below;
+        name.shown = true;
+        name.rest = NAME_REST;
+        label.x = x;
+        label.y = y;
+        if (underPointer(blocker)) name.fade = Math.min(name.fade, 0);
+        return;
+      }
+    }
+    if (hovered) { name.shown = true; return; }
+    /* Retries after the rest, even with nothing moving */
+    if (bodyId && name.rest > 0) namesBusy = true;
+    if (name.shown) name.rest = NAME_REST;
+    name.shown = false;
+    if (underPointer(blocker)) name.fade = Math.min(name.fade, 0);
+  }
+
+  const fadeStep = (now, to, delta) => now < 0 || calm.matches ? to
+    : now < to ? Math.min(to, now + delta / NAME_FADE) : Math.max(to, now - delta / NAME_FADE);
+
+  function fadeName(i, delta) {
+    const label = ranked[i], { name, bodyId } = label;
+    if (!label.solid || (label.stale && name.fade < 0)) {
+      name.fade = name.lineFade = -1;
+      name.below = name.drawnBelow = false;
+      label.el.style.opacity = '0';
+      return;
+    }
+    if (name.fade <= 0 || underPointer(label)) {
+      if (name.drawnBelow !== name.below) needsLabelRender = true;
+      name.drawnBelow = name.below;
+      label.drawnX = label.x;
+      label.drawnY = label.y;
+    }
+    let to = name.shown && name.drawnBelow === name.below ? 1 : 0;
+    if (to && underPointer(label)) name.fade = 1;
+    else if (to && name.fade === 0) {
+      for (const other of ranked) {
+        if (other !== label && other.solid && other.name.fade > 0 && (!other.name.shown || other.name.drawnBelow !== other.name.below)
+          && boxesTouch(label.x, label.y, label, other.drawnX, other.drawnY, other, 0)) { to = 0; namesBusy = true; break; }
+      }
+    }
+    name.fade = fadeStep(name.fade, to, delta);
+    if (name.fade !== (name.shown ? 1 : 0) || name.drawnBelow !== name.below) namesBusy = true;
+    if (bodyId) {
+      const middle = name.drawnBelow ? -NAME_DROP / label.h : 0.5 + liftOf(label) / label.h;
+      if (label.css2d.center.y !== middle) {
+        label.css2d.center.y = middle;
+        needsLabelRender = true;
+      }
+      label.css2d.position.y = bodyWorldPos.get(bodyId).y + (name.drawnBelow ? -label.reach : label.reach);
+    }
+    label.el.style.opacity = String(label.alpha * name.fade);
+  }
+
+  function placeLine(i, delta) {
+    const { name, line, solid, drawnX: x, drawnY, h } = ranked[i];
+    if (!line?.text || !solid || !line.h) return;
+    line.x = x;
+    line.y = drawnY + h / 2 - 2 + line.h / 2;
+    let free = name.fade > 0;
+    const gap = name.lineShown ? 1 : NAME_ROOM;
+    for (let j = 0; free && j < ranked.length; j++) {
+      const other = ranked[j];
+      if (!other.solid || other.name.fade <= 0 || j === i) continue;
+      free = !boxesTouch(x, line.y, line, other.drawnX, other.drawnY, other, gap)
+        && !(j < i && other.line?.text && other.name.lineShown && boxesTouch(x, line.y, line, other.line.x, other.line.y, other.line, gap));
+    }
+    name.lineShown = free;
+    name.lineFade = fadeStep(name.lineFade, free ? 1 : 0, delta);
+    if (name.lineFade !== (free ? 1 : 0)) namesBusy = true;
+    const opacity = 0.7 * name.lineFade;
+    if (line.opacity !== opacity) line.el.style.opacity = line.opacity = opacity;
+  }
+
+  function placeNames(delta) {
+    namesBusy = false;
+    let settled = true;
+    for (const label of ranked) {
+      label.name.rest = Math.max(0, label.name.rest - delta);
+      placeName(label);
+      if (label.solid && label.stale) settled = false;
+    }
+    /* A choice made on an old size sticks */
+    if (settled) for (let i = 0; i < ranked.length; i++) if (ranked[i].solid) choosePlace(i);
+    for (let i = 0; i < ranked.length; i++) fadeName(i, delta);
+    for (let i = 0; i < ranked.length; i++) placeLine(i, delta);
+  }
+
+  const mouse = { x: 0, y: 0, on: false, moved: false };
+  /* CSS px */
+  const HOVER_SLOP = 5;
+  /* Tests markers, because the meshes are too slow to raycast on every move */
+  function findHovered() {
+    mouse.moved = false;
+    let found = null, nearest = Infinity;
+    const pxAt1 = viewH / 2 / Math.tan(camera.fov * Math.PI / 360);
+    for (let i = 0; mouse.on && i < labelPool.length; i++) {
+      const { bodyId, alpha, dist } = labelPool[i], wp = bodyWorldPos.get(bodyId), meta = bodyMeta.get(bodyId);
+      if (!wp || !meta || alpha <= NAME_FAINT || dist >= nearest) continue;
+      _proj.set(wp.x, wp.y, wp.z).project(camera);
+      if (Math.abs(_proj.z) > 1) continue;
+      const r = MARKER_RADIUS * meta.instanceScale * (meta.mkRadius || meta.planetRadius || 1) * pxAt1 / dist + HOVER_SLOP;
+      if (Math.hypot((_proj.x + 1) / 2 * viewW - mouse.x, (1 - _proj.y) / 2 * viewH - mouse.y) > r) continue;
+      found = bodyId;
+      nearest = dist;
+    }
+    if (found === hoveredId) return;
+    hoveredId = found;
+    labelsDirty = true;
+    labelAssignFrame = LABEL_REASSIGN_EVERY;
   }
 
   const LANDMARKS = [
@@ -352,88 +574,8 @@ export async function createSystems(scene, camera, renderer) {
   let pointerDownPos = null;
   let clickDisabled = false;
 
-  /* Swaps the contents, because galaxy-ui, ships, and asteroids hold this object */
-  function adoptData(next) {
-    if (!galaxyData) { galaxyData = next; return; }
-    for (const k of Object.keys(galaxyData)) delete galaxyData[k];
-    Object.assign(galaxyData, next);
-  }
-
-  async function loadData() {
-    const saved = lsGet(STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        /* Matches double-encoded UTF-8 */
-        if (!/\u00c3[\u0080-\u00bf]/.test(saved)) {
-          if (parsed?.bodies) { adoptData(parsed); return; }
-          console.error('Saved galaxy has no bodies — discarding it, re-fetching galaxy.json');
-        }
-        lsRemove(STORAGE_KEY);
-      } catch (e) { console.error('Saved galaxy is unparseable, re-fetching:', e); }
-    }
-    let failure;
-    try {
-      const resp = await fetch('galaxy/galaxy.json');
-      if (resp.ok) { adoptData(await resp.json()); return; }
-      failure = 'HTTP ' + resp.status + ' ' + resp.statusText;
-    } catch (e) { failure = e.message; }
-    console.error('galaxy.json failed to load (' + failure + ') — rendering an EMPTY galaxy');
-    adoptData(createEmptyGalaxy());
-  }
-
-  /* Every edit ends in autosave() or rebuildMarkers(), so both must notify */
-  const dataListeners = [];
-  function notifyDataChanged() {
-    for (const fn of dataListeners) fn();
-  }
-
-  function autosave() {
-    galaxyData.meta.lastModified = new Date().toISOString();
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(galaxyData)); }
-    catch (e) { console.error('Galaxy autosave to localStorage failed:', e); }
-    notifyDataChanged();
-  }
-
-  function exportJSON() {
-    const blob = new Blob([JSON.stringify(galaxyData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'galaxy-update.json'; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 500);
-  }
-
-  function importJSON(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        try {
-          const next = JSON.parse(e.target.result);
-          if (!next?.bodies) throw new Error('imported JSON has no bodies');
-          adoptData(next);
-          await rebakeStarAtlas();
-          await rebakePlanetAtlas();
-          rebuildMarkers();
-          autosave();
-          resolve(galaxyData);
-        } catch (err) { reject(err); }
-      };
-      reader.onerror = reject;
-      reader.readAsText(file);
-    });
-  }
-
-  async function revertToSaved() {
-    lsRemove(STORAGE_KEY);
-    await loadData();
-    await rebakeStarAtlas();
-    await rebakePlanetAtlas();
-    rebuildMarkers();
-  }
-
   let planetAtlasLive = false;
 
-  /* Rebakes call this too, so a failed first bake can recover */
   function enableLivePlanetAtlas() {
     if (planetAtlasLive || !planetAtlasMat) return;
     if (!planetAtlasData?.paramsCache?.size || !planetAtlasData?.layerMap?.size) return;
@@ -489,7 +631,7 @@ export async function createSystems(scene, camera, renderer) {
     const parentStar = findParentStar(bodyId, galaxyData.bodies);
     const params = parsePlanetType(body, bodyId, parentStar, galaxyData.bodies);
     const old = planetAtlasData?.paramsCache?.get(bodyId);
-    /* Deletes the old cache entry, so it must run before the write */
+    /* Deletes the cache entry, so it must precede the write */
     planetDetail.invalidateBody(bodyId);
     if (planetAtlasData?.paramsCache) planetAtlasData.paramsCache.set(bodyId, params);
     if (planetAtlasData?.churnMap) planetAtlasData.churnMap.set(bodyId, params.churn || 0);
@@ -521,9 +663,10 @@ export async function createSystems(scene, camera, renderer) {
     }
   }
 
-  /* A river map that lands in the first seconds on screen stalls Firefox for a second */
   function startRivers() {
-    if (planetAtlasData?.target) setTimeout(() => { riversOpen = true; addRivers(terrainWorlds()); }, 4000);
+    if (riversOpen || !planetAtlasData?.target) return;
+    riversOpen = true;
+    addRivers(terrainWorlds());
   }
 
   window.terrainTweak = createTerrainTweak({
@@ -547,7 +690,6 @@ export async function createSystems(scene, camera, renderer) {
   async function rebakeStarAtlas() {
     if (!starAtlasMat) return;
     try {
-      /* Markers sample the old atlas until the bake finishes, and keep it if the bake fails */
       const newData = await bakeStarAtlas(renderer, galaxyData.bodies);
       if (newData.atlas) {
         const oldAtlas = starAtlasData?.atlas;
@@ -562,15 +704,6 @@ export async function createSystems(scene, camera, renderer) {
     } catch (e) {
       console.warn('Star atlas re-bake failed:', e);
     }
-  }
-
-  function generateId(name) {
-    const base = (name || 'unnamed-body')
-      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    if (!galaxyData.bodies[base]) return base;
-    let n = 2;
-    while (galaxyData.bodies[base + '-' + n]) n++;
-    return base + '-' + n;
   }
 
   function getBodyColor(body) {
@@ -621,278 +754,6 @@ export async function createSystems(scene, camera, renderer) {
     return '#' + _color.getHexString();
   }
 
-  /* A cube counts to its corners */
-  function drawnRadius(id) {
-    const body = galaxyData.bodies[id];
-    const { instanceScale } = bodyMeta.get(id);
-    if (isGasNGripe(id, body)) return instanceScale * Math.sqrt(3) / 2;
-    if (body.type === 'star') return MARKER_RADIUS * instanceScale * parseMK(body.spectralClass, body.visual?.size).radius;
-    return MARKER_RADIUS * instanceScale * (body.type === 'station' ? 1 : getBodyRadius(body));
-  }
-
-  /* Deepest first, so planets make room for their moons */
-  function placeRealOrbits(childrenOf) {
-    const bodies = galaxyData.bodies;
-    const reach = new Map();
-    for (let depth = 3; depth > 0; depth--) {
-      for (const parentId of depthBuckets[depth - 1]) {
-        const { orbitScale } = bodies[bodyMeta.get(parentId).rootId];
-        const crowded = orbitScale > 0;
-        const scale = !crowded ? 1 : depth > 1 ? MOON_PULL : orbitScale;
-        const margin = MARKER_RADIUS * DEPTH_SCALE[depth] * (crowded && depth === 1 ? Math.max(0.5, scale) : 0.5);
-        const parentRadius = drawnRadius(parentId);
-        const family = (childrenOf.get(parentId) || []).map(id => {
-          const { orbital } = bodyMeta.get(id);
-          const km = realOrbitKm(bodies[id], bodies[parentId]);
-          const { a, e } = bodies[id].orbital ?? {};
-          /* A hand-set distance may lie inside the parent, as Amary's does */
-          const inside = a != null && a < parentRadius + drawnRadius(id);
-          const fixed = inside || (km === null && !crowded);
-          const wanted = e ?? generateOrbitalDefaults(id, depth).e;
-          return { id, orbital, km, inside, fixed, a: orbital.a, wide: crowded && e != null,
-            radius: Math.max(drawnRadius(id), reach.get(id) ?? 0),
-            e: fixed ? orbital.e : crowded ? Math.min(wanted, ELLIPSE_MAX) : wanted };
-        });
-        for (const o of family) {
-          if (o.km !== null) o.orbital.period = keplerPeriod(o.km, bodies[o.id], bodies[parentId]);
-        }
-        const real = family.filter(o => o.km !== null);
-        if (real.length || (crowded && family.length)) {
-          const layout = real.map(o => o.a);
-          const lo = Math.min(...layout) * (depth > 1 ? (1 + scale) / 2 : scale);
-          const spread = logSpread(real.map(o => o.km), lo, Math.max(lo, Math.max(...layout) * scale));
-          for (const o of family) {
-            if (!o.fixed) o.a = o.km === null ? o.a * scale : spread[real.indexOf(o)];
-          }
-          family.sort((x, y) => x.a - y.a);
-
-          /* Hand-set ellipses get room, except in a big swarm of moons, whose orbits may cross */
-          const swarm = depth > 1 && family.filter(o => o.wide).length > 3;
-          const row = o => ({ a: o.a, fixed: o.fixed, size: o.radius + (o.fixed || (o.wide && !swarm) ? o.a * o.e : 0) });
-          const rows = family.map(row);
-          if (!family[0].inside) rows.unshift({ a: 0, size: parentRadius, fixed: true });
-          const first = rows.length - family.length;
-          let placed;
-          /* A kept ellipse widens with distance, so the spacing has to iterate */
-          for (let pass = crowded ? 40 : 1; pass > 0; pass--) {
-            placed = spaceOrbits(rows, margin);
-            family.forEach((o, i) => { rows[i + first].size = row({ ...o, a: placed[i + first] }).size; });
-          }
-
-          family.forEach((o, i) => {
-            if (o.fixed) return;
-            const at = i + first;
-            /* Neighbors split the free space between them */
-            const room = j => (Math.abs(placed[at] - placed[j]) - rows[at].size - rows[j].size - margin / 2) / 2;
-            const free = Math.min(at > 0 ? room(at - 1) : Infinity, at < rows.length - 1 ? room(at + 1) : Infinity);
-            o.orbital.e = o.wide ? o.e : Math.max(0, Math.min(o.e, free / placed[at]));
-            o.orbital.a = placed[at];
-          });
-          family.forEach((o, i) => { bodyMeta.get(o.id).computedOrder = i + 1; });
-        }
-        reach.set(parentId, Math.max(0, ...family.map(o => o.orbital.a * (1 + o.orbital.e) + o.radius)));
-      }
-    }
-  }
-
-  function resolveHierarchy() {
-    bodyMeta.clear();
-    bodyWorldPos.clear();
-    for (let d = 0; d < 4; d++) depthBuckets[d] = [];
-
-    const bodies = galaxyData.bodies;
-    const childrenOf = new Map();
-    for (const [id, body] of Object.entries(bodies)) {
-      if (body.parentId) {
-        if (!childrenOf.has(body.parentId)) childrenOf.set(body.parentId, []);
-        childrenOf.get(body.parentId).push(id);
-      }
-    }
-
-    for (const [id, body] of Object.entries(galaxyData.bodies)) {
-      if (!body.position || body.parentId) continue;
-      const instanceScale = isGasNGripe(id, body)
-        ? (FULL_SIZE_CUBES.has(id) ? CUBE_FULL : CUBE_SMALL) * DEPTH_SCALE[0] : DEPTH_SCALE[0];
-      bodyMeta.set(id, {
-        depth: 0, parentId: null, rootId: id, parentStarId: null, starRootId: id, orbital: null, instanceScale,
-      });
-      depthBuckets[0].push(id);
-      bodyWorldPos.set(id, { x: 0, y: 0, z: 0 });
-    }
-
-    preferStation.clear();
-    for (let depth = 1; depth < 4; depth++) {
-      for (const parentId of depthBuckets[depth - 1]) {
-        const childIds = (childrenOf.get(parentId) || []).filter(id => galaxyData.bodies[id]);
-        if (childIds.length === 0) continue;
-
-        let maxChildRadius = 1.0;
-        for (const cid of childIds) {
-          const r = getBodyRadius(galaxyData.bodies[cid]);
-          if (r > maxChildRadius) maxChildRadius = r;
-        }
-        /* 2.8 is the diameter plus 40% */
-        const radiusPadding = MARKER_RADIUS * DEPTH_SCALE[Math.min(depth, 3)] * maxChildRadius * 2.8;
-
-        let minR, spacing;
-        if (depth === 1) {
-          minR = ORBIT_RADIUS[1][0];
-          spacing = Math.max(2.0, radiusPadding);
-        } else {
-          const parentA = bodyMeta.get(parentId)?.orbital?.a || 3;
-          const maxR = parentA * 0.35;
-          minR = maxR * 0.25;
-          spacing = Math.max(radiusPadding, 0.15, (maxR - minR) / Math.max(childIds.length, 1));
-        }
-
-        const orbitals = childIds.map(id => {
-          const body = galaxyData.bodies[id];
-          const defaults = generateOrbitalDefaults(id, depth);
-          return { id, orbital: body.orbital ? { ...defaults, ...body.orbital } : defaults };
-        });
-        orbitals.sort(compareOrbits(bodies));
-
-        for (let i = 0; i < orbitals.length; i++) {
-          const src = galaxyData.bodies[orbitals[i].id]?.orbital;
-          const hasExplicitA = src?.a != null;
-          const a = hasExplicitA ? orbitals[i].orbital.a : minR + (i + 0.5) * spacing;
-          orbitals[i].orbital.a = a;
-          if (src?.e == null)
-            orbitals[i].orbital.e = Math.min(orbitals[i].orbital.e, spacing / (2 * a + spacing));
-        }
-
-        /* Weaker in big families, because the nudges compound outward */
-        const resStrength = orbitals.length <= 4 ? 0.6 : 0.3;
-        for (let i = 1; i < orbitals.length; i++) {
-          if (galaxyData.bodies[orbitals[i].id]?.orbital?.a != null) continue;
-          const inner = orbitals[i - 1].orbital.a;
-          const outer = orbitals[i].orbital.a;
-          const ratio = Math.pow(outer / inner, 1.5);
-          const resRng = createRng(hashString(orbitals[i].id) + 314);
-          const nudged = nudgeToResonance(ratio, resRng, resStrength);
-          if (nudged === ratio) continue;
-          const maxA = minR + (i + 0.5) * spacing * 1.5;
-          const newA = Math.min(inner * Math.pow(nudged, 2 / 3), maxA);
-          orbitals[i].orbital.a = newA;
-          if (galaxyData.bodies[orbitals[i].id]?.orbital?.e == null)
-            orbitals[i].orbital.e = Math.min(orbitals[i].orbital.e,
-              spacing / (2 * newA + spacing));
-        }
-
-        /* Must run after the nudges above settle the radii */
-        let outerStation = null, outerA = -Infinity;
-        for (const o of orbitals) {
-          if (galaxyData.bodies[o.id]?.type !== 'station') continue;
-          if (o.orbital.a > outerA) { outerA = o.orbital.a; outerStation = o.id; }
-        }
-        if (outerStation) preferStation.set(parentId, outerStation);
-
-        if (depth >= 2) {
-          const parentOrb = bodyMeta.get(parentId)?.orbital;
-          const poleRng = createRng(hashString(parentId) + 84);
-          const baseTilt = (parentOrb?.incl || 0) + (10 + poleRng.next() * 20) * (Math.PI / 180);
-          const baseAz = (parentOrb?.Omega || 0) + (poleRng.next() - 0.5) * 0.5;
-          for (let i = 0; i < orbitals.length; i++) {
-            const src = galaxyData.bodies[orbitals[i].id]?.orbital;
-            const scatter = createRng(hashString(orbitals[i].id) + 199);
-            if (src?.incl != null)
-              orbitals[i].orbital.incl = src.incl * (Math.PI / 180);
-            else
-              orbitals[i].orbital.incl = Math.max(0, baseTilt + scatter.gauss() * 5 * (Math.PI / 180));
-            if (src?.Omega != null)
-              orbitals[i].orbital.Omega = src.Omega * (Math.PI / 180);
-            else
-              orbitals[i].orbital.Omega = baseAz + scatter.gauss() * 8 * (Math.PI / 180);
-            if (src?.omega != null)
-              orbitals[i].orbital.omega = src.omega * (Math.PI / 180);
-            if (src?.M0 != null)
-              orbitals[i].orbital.M0 = src.M0 * (Math.PI / 180);
-          }
-        } else {
-          const poleRng = createRng(hashString(parentId) + 42);
-          const parentBody = galaxyData.bodies[parentId];
-          const poleTilt = parentBody?.poleAngle != null
-            ? parentBody.poleAngle * (Math.PI / 180)
-            : (15 + poleRng.next() * 35) * (Math.PI / 180);
-          const poleAzimuth = poleRng.next() * TWO_PI;
-          for (let i = 0; i < orbitals.length; i++) {
-            const src = galaxyData.bodies[orbitals[i].id]?.orbital;
-            const scatter = createRng(hashString(orbitals[i].id) + 99);
-            if (src?.incl != null)
-              orbitals[i].orbital.incl = src.incl * (Math.PI / 180);
-            else
-              orbitals[i].orbital.incl = Math.max(0, poleTilt + scatter.gauss() * 3 * (Math.PI / 180));
-            if (src?.Omega != null)
-              orbitals[i].orbital.Omega = src.Omega * (Math.PI / 180);
-            else
-              orbitals[i].orbital.Omega = poleAzimuth + scatter.gauss() * 2 * (Math.PI / 180);
-            if (src?.omega != null)
-              orbitals[i].orbital.omega = src.omega * (Math.PI / 180);
-            if (src?.M0 != null)
-              orbitals[i].orbital.M0 = src.M0 * (Math.PI / 180);
-          }
-        }
-
-        const parentMeta = bodyMeta.get(parentId);
-        const parentIsStar = bodies[parentId].type === 'star';
-        const parentStarId = parentIsStar ? parentId : parentMeta.parentStarId;
-        const depthFactor = DEPTH_SCALE[Math.min(depth, 3)];
-        for (let oi = 0; oi < orbitals.length; oi++) {
-          const o = orbitals[oi];
-          const instanceScale = isGasNGripe(o.id, galaxyData.bodies[o.id])
-            ? (FULL_SIZE_CUBES.has(o.id) ? CUBE_FULL : CUBE_SMALL) * depthFactor
-            : depthFactor;
-          bodyMeta.set(o.id, {
-            depth, parentId, rootId: parentMeta.rootId, parentStarId,
-            starRootId: parentIsStar ? parentMeta.starRootId : o.id,
-            orbital: o.orbital, instanceScale, computedOrder: oi + 1,
-          });
-          depthBuckets[depth].push(o.id);
-          bodyWorldPos.set(o.id, { x: 0, y: 0, z: 0 });
-        }
-      }
-    }
-
-    placeRealOrbits(childrenOf);
-
-    const starFamilies = new Map();
-    for (const [id, meta] of bodyMeta) {
-      if (bodies[id].type !== 'star') continue;
-      const rootId = meta.starRootId;
-      if (!starFamilies.has(rootId)) {
-        // Breadth-first JSON order sets pool priority, even for stars past the render depth
-        const family = [rootId];
-        for (let i = 0; i < family.length; i++) {
-          for (const childId of childrenOf.get(family[i]) || []) {
-            if (bodies[childId].type === 'star') family.push(childId);
-          }
-        }
-        starFamilies.set(rootId, family);
-      }
-      meta.starFamily = starFamilies.get(rootId);
-    }
-
-    systemMembers.clear();
-    // Ship spawning depends on JSON order and needs unpositioned bodies too
-    for (const id in bodies) {
-      const meta = bodyMeta.get(id);
-      let rootId = meta?.rootId ?? id;
-      if (!meta) {
-        let guard = 0;
-        while (bodies[rootId] && bodies[rootId].parentId && guard++ < 16) rootId = bodies[rootId].parentId;
-      }
-      if (!systemMembers.has(rootId)) systemMembers.set(rootId, []);
-      systemMembers.get(rootId).push(id);
-    }
-    for (const ids of systemMembers.values()) Object.freeze(ids);
-    hierarchyBodies = bodies;
-
-    const orphaned = depthBuckets[3].flatMap(id => childrenOf.get(id) || []);
-    if (orphaned.length) {
-      console.warn('Galaxy hierarchy deeper than 3 levels; not rendered: ' + orphaned.join(', '));
-    }
-  }
-
   function rebuildMarkers() {
     if (starMarkers) { markerScene.remove(starMarkers); starMarkers.dispose(); }
     if (sphereMarkers) { markerScene.remove(sphereMarkers); sphereMarkers.dispose(); }
@@ -921,9 +782,6 @@ export async function createSystems(scene, camera, renderer) {
     hitboxes.forEach(hb => { if (hb.parent) hb.removeFromParent(); });
     hitboxes.length = 0;
 
-    resolveHierarchy();
-    if (!renderer) { notifyDataChanged(); return; }
-
     starIds = [];
     sphereIds = [];
     cubeIds = [];
@@ -942,7 +800,6 @@ export async function createSystems(scene, camera, renderer) {
       starMarkers = new THREE.InstancedMesh(starGeo, starAtlasMat, starIds.length);
       starMarkers.raycast = raycastFullSize;
       starMarkers.renderOrder = 5;
-      /* Culling uses cached bounds, which go stale as the instances move */
       starMarkers.frustumCulled = false;
 
       const layers = new Float32Array(starIds.length);
@@ -1073,14 +930,10 @@ export async function createSystems(scene, camera, renderer) {
         ).normalize();
         const autoSpinSpeed = (0.08 + spinRng.next() * 0.12) * (spinRng.next() > 0.5 ? 1 : -1);
         const spinSpeed = bodyObj?.visual?.spinSpeed ?? autoSpinSpeed;
-        const spin = hasLandmarks(pcache) ? detailSpin(pcache) : { axis: spinAxis, speed: spinSpeed, autoTilt: tiltRad * 180 / Math.PI, autoSpeed: autoSpinSpeed };
-        planetSpins.push(spin);
-        /* Shown by the editor */
-        meta.computedAxialTilt = +spin.autoTilt.toFixed(1);
-        meta.computedSpinSpeed = +spin.autoSpeed.toFixed(3);
+        planetSpins.push(hasLandmarks(pcache) ? detailSpin(pcache) : { axis: spinAxis, speed: spinSpeed });
       }
 
-      /* [layer, crossfade, churn, detail fade], packed because WebGPU guarantees only 8 vertex buffers */
+      /* [layer, crossfade, churn, detail fade]; WebGPU guarantees only 8 vertex buffers */
       const packedInfo = new Float32Array(planetIds.length * 4);
       for (let i = 0; i < planetIds.length; i++) {
         packedInfo[i * 4]     = pLayers[i];
@@ -1148,7 +1001,7 @@ export async function createSystems(scene, camera, renderer) {
     for (const [, ol] of orbitLines) { markerScene.remove(ol.line); ol.mat.dispose(); }
     orbitLines.clear();
     if (!orbitGeo) {
-      /* position.x is the curve parameter; the last vertex repeats the first, since WebGPU has no line loop */
+      /* position.x is the curve parameter; the last vertex closes the loop, since WebGPU has no line loop */
       const ORBIT_VERTS = 512;
       const totalVerts = ORBIT_VERTS + 1;
       const verts = new Float32Array(totalVerts * 3);
@@ -1171,7 +1024,7 @@ export async function createSystems(scene, camera, renderer) {
 
       const pA = uniform(float(meta.orbital.a));
       const pE = uniform(float(meta.orbital.e));
-      const pOrbitMat = uniform(mat3(orbitMatrix(meta.orbital.omega, meta.orbital.Omega, meta.orbital.incl)));
+      const pOrbitMat = uniform(mat3(new THREE.Matrix3().fromArray(orbitMatrix(meta.orbital.omega, meta.orbital.Omega, meta.orbital.incl).elements)));
       const pTrailStart = uniform(float(0.0));
       const pTrailLength = uniform(float(0.95));
       const pAttenuate = uniform(float(ORBIT_ATTENUATE));
@@ -1221,7 +1074,7 @@ export async function createSystems(scene, camera, renderer) {
     }
 
     labelAssignFrame = LABEL_REASSIGN_EVERY;
-    /* A slot repaints only when its body changes, so clear them for renames and the like */
+    /* A slot repaints only when its body changes, so a rename needs this */
     for (const entry of labelPool) entry.bodyId = null;
     labelsDirty = true;
 
@@ -1234,7 +1087,6 @@ export async function createSystems(scene, camera, renderer) {
     }
 
     if (trackedOrbitId) showOrbitsForBody(trackedOrbitId);
-    notifyDataChanged();
   }
 
   function showOrbitsForBody(bodyId) {
@@ -1254,6 +1106,7 @@ export async function createSystems(scene, camera, renderer) {
   function reassignLabels() {
     if (museActive) {
       for (const entry of labelPool) entry.css2d.visible = false;
+      rankNames();
       return;
     }
 
@@ -1269,7 +1122,7 @@ export async function createSystems(scene, camera, renderer) {
       const dx = camPos.x - wp.x, dy = camPos.y - wp.y, dz = camPos.z - wp.z;
       const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-      if (body.tags?.includes('landmark') && id !== selectedId && id !== hoveredId) {
+      if (body.tags?.includes('landmark') && id !== selectedId) {
         if (dist < (id === 'smbh' ? 100 : 60)) continue;
       }
       const tier = getLabelTier(id);
@@ -1286,41 +1139,39 @@ export async function createSystems(scene, camera, renderer) {
       return a.dist - b.dist;
     });
 
-    for (let i = 0; i < LABEL_POOL_SIZE; i++) {
-      const entry = labelPool[i];
-      if (i < scored.length) {
-        const { id } = scored[i];
-        const body = galaxyData.bodies[id];
-        if (entry.bodyId !== id) {
-          entry.bodyId = id;
-          entry.el.textContent = '';
-          const isDestroyed = body.tags?.includes('destroyed');
-          const nameSpan = document.createElement('span');
-          nameSpan.textContent = body.name || id;
-          if (isDestroyed) nameSpan.style.textDecoration = 'line-through';
-          entry.el.appendChild(nameSpan);
-          /* Some stations carry it only under stats */
-          const stationClass = body.class ?? body.stats?.class;
-          if (body.type === 'station' && stationClass) {
-            const sub = document.createElement('div');
-            sub.className = 'label-class';
-            sub.textContent = stationClass + '-Class';
-            entry.el.appendChild(sub);
-          } else if (body.subtitle) {
-            const sub = document.createElement('div');
-            sub.className = 'label-class';
-            sub.textContent = '(' + body.subtitle + ')';
-            entry.el.appendChild(sub);
-          }
-          entry.labelColor = getLabelColor(id, body);
-          entry.factionColor = getBodyColor(body);
-        }
-        entry.css2d.visible = true;
-      } else {
-        entry.bodyId = null;
-        entry.css2d.visible = false;
-      }
+    /* A body keeps its label, because new text costs a layout */
+    if (scored.length > LABEL_POOL_SIZE) scored.length = LABEL_POOL_SIZE;
+    const waiting = new Map(scored.map((s) => [s.id, s]));
+    for (const entry of labelPool) {
+      const kept = waiting.get(entry.bodyId);
+      if (kept) { entry.dist = kept.dist; waiting.delete(entry.bodyId); }
+      else entry.bodyId = null;
+      entry.css2d.visible = !!kept;
     }
+    const arriving = waiting.values();
+    for (const entry of labelPool) {
+      if (entry.bodyId) continue;
+      const next = arriving.next().value;
+      if (!next) break;
+      const { id, dist } = next, { line } = entry;
+      const body = galaxyData.bodies[id];
+      entry.bodyId = id;
+      entry.dist = dist;
+      entry.css2d.visible = true;
+      entry.text.textContent = body.name || id;
+      entry.text.style.textDecoration = body.tags?.includes('destroyed') ? 'line-through' : '';
+      /* Some stations carry it only under stats */
+      const stationClass = body.class ?? body.stats?.class;
+      line.text = body.type === 'station' && stationClass ? stationClass + '-Class' : body.subtitle ? '(' + body.subtitle + ')' : '';
+      line.el.textContent = line.text;
+      line.h = 0;
+      line.el.style.opacity = line.opacity = 0;
+      nameSizes.observe(line.el);
+      remeasure(entry);
+      entry.labelColor = getLabelColor(id, body);
+      entry.factionColor = getBodyColor(body);
+    }
+    rankNames();
   }
 
   function updatePool(rotationTime, bhNdcX, bhNdcY, bhScreenR) {
@@ -1333,7 +1184,8 @@ export async function createSystems(scene, camera, renderer) {
 
       const meta = bodyMeta.get(entry.bodyId);
       const scale = DEPTH_SCALE[Math.min(meta?.depth || 0, 3)];
-      entry.css2d.position.set(wp.x, wp.y + MARKER_RADIUS * scale + 0.5, wp.z);
+      entry.reach = MARKER_RADIUS * scale + 0.5;
+      entry.css2d.position.set(wp.x, wp.y + entry.reach, wp.z);
 
       const el = entry.el;
       const isSelected = entry.bodyId === selectedId;
@@ -1343,13 +1195,10 @@ export async function createSystems(scene, camera, renderer) {
         el.style.color = '#ffffff';
         const dark = mixHex(darkenHex(entry.factionColor, 0.55), '#000000', plain);
         el.style.textShadow = '0 0 10px ' + dark + ', 0 0 20px ' + dark;
-        el.classList.add('selected');
-        el.classList.remove('label-landmark');
         opacity = 1;
       } else {
         el.style.color = mixHex(entry.labelColor, PLAIN_LABEL, plain);
         el.style.textShadow = '';
-        el.classList.remove('selected');
 
         const tier = getLabelTier(entry.bodyId);
         if (tier === 1) {
@@ -1363,9 +1212,7 @@ export async function createSystems(scene, camera, renderer) {
           } else {
             opacity = 1;
           }
-          el.classList.add('label-landmark');
         } else {
-          el.classList.remove('label-landmark');
           const dx = camPos.x - wp.x, dy = camPos.y - wp.y, dz = camPos.z - wp.z;
           const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
           const [fadeNear, fadeFar] = LABEL_FADE[Math.min(meta?.depth || 0, 2)];
@@ -1379,15 +1226,46 @@ export async function createSystems(scene, camera, renderer) {
         opacity *= smoothstep(bhScreenR * 0.5, bhScreenR, d);
       }
 
-      el.style.opacity = String(opacity * mapFilter.alpha(entry.bodyId));
+      const kind = isSelected ? 2 : getLabelTier(entry.bodyId) === 1 ? 1 : 0;
+      if (entry.kind !== kind) {
+        entry.kind = kind;
+        el.classList.toggle('selected', kind === 2);
+        el.classList.toggle('label-landmark', kind === 1);
+        remeasure(entry);
+      }
+      entry.alpha = entry.name.alpha = opacity * mapFilter.alpha(entry.bodyId);
     }
   }
 
-  /* Kept for idle frames, which only refresh the labels */
   let cachedBhNdcX = 0, cachedBhNdcY = 0, cachedBhScreenR = 0;
 
-  function update(delta, rotationTime, lodFactor, worldDirty, trackedId, cinemaMode, camPos) {
+  function placeBodies(rotationTime) {
+    for (const id of depthBuckets[0]) {
+      const body = galaxyData.bodies[id];
+      if (!body?.position) continue;
+      const rot = canonicalToRotatedInto(_worldRot, body.position.x, body.position.z, rotationTime);
+      const wp = bodyWorldPos.get(id);
+      wp.x = rot.x; wp.y = body.position.y || 0; wp.z = rot.z;
+    }
+    for (let d = 1; d < 4; d++) {
+      for (const id of depthBuckets[d]) {
+        const meta = bodyMeta.get(id);
+        const pw = bodyWorldPos.get(meta.parentId);
+        const off = orbitalOffsetInto(meta.orbital, rotationTime, _worldOff);
+        const wp = bodyWorldPos.get(id);
+        wp.x = pw.x + off.x; wp.y = pw.y + off.y; wp.z = pw.z + off.z;
+      }
+    }
+  }
+
+  function update(delta, rotationTime, lodFactor, worldDirty, tracked, cinemaMode, camPos) {
     lastRotationTime = rotationTime;
+    if (tracked !== trackedId) {
+      trackedId = tracked;
+      labelsDirty = true;
+      labelAssignFrame = LABEL_REASSIGN_EVERY;
+    }
+    if (mouse.moved) findHovered();
     const hasStars = starMarkers && starIds.length > 0;
     const hasSpheres = sphereMarkers && sphereIds.length > 0;
     const hasCubes = cubeMarkers && cubeIds.length > 0;
@@ -1410,35 +1288,22 @@ export async function createSystems(scene, camera, renderer) {
         needsLabelRender = true;
         reassignLabels();
         updatePool(rotationTime, cachedBhNdcX, cachedBhNdcY, cachedBhScreenR);
+        namesBusy = true;
       }
+      if (namesBusy) placeNames(delta);
       return;
     }
     stationsDirty = false;
     const plain = mapFilter.plain();
     if (plain !== paintedPlain) paintMarkers(plain);
 
-    for (const id of depthBuckets[0]) {
-      const body = galaxyData.bodies[id];
-      if (!body?.position) continue;
-      const rot = canonicalToRotatedInto(_worldRot, body.position.x, body.position.z, rotationTime);
-      const wp = bodyWorldPos.get(id);
-      wp.x = rot.x; wp.y = body.position.y || 0; wp.z = rot.z;
-    }
-    for (let d = 1; d < 4; d++) {
-      for (const id of depthBuckets[d]) {
-        const meta = bodyMeta.get(id);
-        const pw = bodyWorldPos.get(meta.parentId);
-        const off = orbitalOffsetInto(meta.orbital, rotationTime, _worldOff);
-        const wp = bodyWorldPos.get(id);
-        wp.x = pw.x + off.x; wp.y = pw.y + off.y; wp.z = pw.z + off.z;
-      }
-    }
+    placeBodies(rotationTime);
 
     if (hasStars) {
-      /* Detail updates first, so the markers get matching dither fades */
+      /* Before the markers, which read its fades */
       if (starDetail) {
         const bodies = galaxyData.bodies;
-        const hierarchyCurrent = hierarchyBodies === bodies;
+        const hierarchyCurrent = data.isHierarchyCurrent();
         let starTrackId = trackedId || null;
         if (starTrackId && bodies[starTrackId]?.type !== 'star') {
           const meta = hierarchyCurrent ? bodyMeta.get(starTrackId) : null;
@@ -1481,7 +1346,7 @@ export async function createSystems(scene, camera, renderer) {
         _dummy.updateMatrix();
         starMarkers.setMatrixAt(i, _dummy.matrix);
         const appSize = MARKER_RADIUS * meta.instanceScale * (meta.mkRadius || 1) / dist;
-        /* A filtered-out body has no faction marker, so whatever shows of it is surface */
+        /* A filtered-out body shows its surface, not a faction marker */
         const cf = Math.max(smoothstep(STAR_CF_LOW, STAR_CF_HIGH, appSize), plain, 1 - mapFilter.alpha(id));
         if (crossfadeAttr.array[i] !== cf) {
           crossfadeAttr.array[i] = cf;
@@ -1502,11 +1367,10 @@ export async function createSystems(scene, camera, renderer) {
         const ptFade = detailActiveIds.has(pt.id) ? (starDetail?.fades.get(pt.id) ?? 1) : 0;
         if (ptFade >= 1) { pt.mesh.visible = false; continue; }
         pt.mesh.position.set(wp.x, wp.y, wp.z);
-        /* Sums to a constant with the 2.0 × fade in star-detail.js, whose wobble this mirrors too */
+        /* Crossfades with the 2.0 × fade in star-detail.js; the wobble mirrors it too */
         pt.pIntensity.value = 2.0 * (1 - ptFade);
         const wobble = Math.sin(rotationTime * 0.25) * 0.08;
         pt.mesh.rotation.set(Math.PI / 2, wobble, 0);
-        /* The geometry is at world size, so only the filter scales it */
         const { revealRadius, revealBand } = bodyMeta.get(pt.id);
         const size = mapFilter.reveal(pt.id, revealRadius / camera.position.distanceTo(pt.mesh.position), revealBand);
         pt.mesh.scale.setScalar(size);
@@ -1521,7 +1385,7 @@ export async function createSystems(scene, camera, renderer) {
       );
       revealDetails(stationDetail.container);
     }
-    /* Only the detail model zeroes a marker; under the far LOD it keeps full size, so clicks land */
+    /* The far LOD leaves markers at full size, so clicks land */
     const hasStationFades = stationDetailActiveIds.size > 0;
     const stationDetailFades = stationDetail?.detailFades;
 
@@ -1596,7 +1460,6 @@ export async function createSystems(scene, camera, renderer) {
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
         const visualRadius = MARKER_RADIUS * meta.instanceScale * (meta.planetRadius || 1);
         const appSize = visualRadius / dist;
-        /* Grows to the detail shell's size, so the silhouettes match while dithering */
         _dummy.scale.setScalar(meta.instanceScale * (meta.planetRadius || 1)
           * (1 + (DETAIL_ATLAS_RATIO - 1) * fadeW) * mapFilter.reveal(id, appSize, mapFilter.BODY_REVEAL));
         const spin = planetSpins[i];
@@ -1605,7 +1468,6 @@ export async function createSystems(scene, camera, renderer) {
         _dummy.updateMatrix();
         planetMarkers.setMatrixAt(i, _dummy.matrix);
 
-        /* The detail LOD's size-normalized distance, so giants get their octaves in time */
         const lodDist = dist * (LOD_REF_RADIUS / visualRadius);
         if (appSize > PLANET_SIZE_RELEASE && lodDist < minPlanetDist) minPlanetDist = lodDist;
         const cf = Math.max(smoothstep(PLANET_CF_LOW, PLANET_CF_HIGH, appSize), plain, 1 - mapFilter.alpha(id));
@@ -1622,7 +1484,7 @@ export async function createSystems(scene, camera, renderer) {
         if (starId) {
           const starWp = bodyWorldPos.get(starId);
           if (starWp) {
-            /* In instance-local space, because the atlas shader lights the unrotated normal */
+            /* Instance-local, because the atlas shader lights the unrotated normal */
             _lightLocal.set(starWp.x - wp.x, starWp.y - wp.y, starWp.z - wp.z).normalize();
             if (spin) _lightLocal.applyQuaternion(_invSpin.copy(_dummy.quaternion).invert());
             const idx3 = i * 3;
@@ -1724,7 +1586,7 @@ export async function createSystems(scene, camera, renderer) {
       const to = bodyWorldPos.get(toId);
       if (!from || !to) { hl.fade = 0; continue; }
 
-      /* Only the resolved endpoints are exempt, so a lane fades where it crosses its root star */
+      /* The lane's root star isn't exempt, so a lane that crosses it fades */
       if (runOcclusion) {
         let blocked = false;
         for (const bid of depthBuckets[0]) {
@@ -1793,55 +1655,22 @@ export async function createSystems(scene, camera, renderer) {
         const d = Math.hypot(_proj.x - cachedBhNdcX, _proj.y - cachedBhNdcY);
         opacity *= smoothstep(cachedBhScreenR * 0.5, cachedBhScreenR, d);
       }
+      zl.alpha = opacity;
       zl.el.style.opacity = String(opacity);
     }
 
     if (++labelAssignFrame >= LABEL_REASSIGN_EVERY) {
+      if (mouse.on) findHovered();
       labelAssignFrame = 0;
       reassignLabels();
     }
     labelsDirty = false;
     updatePool(rotationTime, cachedBhNdcX, cachedBhNdcY, cachedBhScreenR);
-  }
-
-  /* Roots skip galactic rotation, since the 2D map can't turn its lightmap. Reuses out's entries. */
-  function flattenPositionsInto(out, rotationTime) {
-    for (const id of depthBuckets[0]) {
-      const p = galaxyData.bodies[id]?.position;
-      if (!p) continue;
-      const e = out.get(id);
-      if (e) { e.x = p.x; e.z = p.z; } else out.set(id, { x: p.x, z: p.z });
-    }
-    for (let d = 1; d < 4; d++) {
-      for (const id of depthBuckets[d]) {
-        const meta = bodyMeta.get(id);
-        const pw = out.get(meta.parentId);
-        if (!pw) continue;
-        const off = orbitalOffsetInto(meta.orbital, rotationTime, _flatOff);
-        const e = out.get(id);
-        if (e) { e.x = pw.x + off.x; e.z = pw.z + off.z; } else out.set(id, { x: pw.x + off.x, z: pw.z + off.z });
-      }
-    }
-    return out;
-  }
-
-  const flattenPositions = (rotationTime) => flattenPositionsInto(new Map(), rotationTime);
-
-  /* A closed loop of [x, z] pairs relative to the parent */
-  function sampleOrbitXZ(id, count = 64) {
-    const orb = bodyMeta.get(id)?.orbital;
-    if (!orb) return null;
-    const pts = new Float32Array((count + 1) * 2);
-    for (let i = 0; i <= count; i++) {
-      const p = orbitalPointXZ(orb, (i / count) * TWO_PI);
-      pts[i * 2] = p.x;
-      pts[i * 2 + 1] = p.z;
-    }
-    return pts;
+    placeNames(delta);
   }
 
   function getLabelTier(bodyId) {
-    if (bodyId === selectedId || bodyId === hoveredId) return 1;
+    if (bodyId === selectedId) return 1;
     const body = galaxyData.bodies[bodyId];
     if (body?.tags?.includes('landmark')) return 1;
     if (body?.tags?.includes('capital')) return 1;
@@ -1860,7 +1689,7 @@ export async function createSystems(scene, camera, renderer) {
 
     if (mode === 'select' || mode === 'track' || !mode) {
       const allHits = [];
-      /* Tracking preloads detail meshes at zero fade; the markers take those clicks */
+      /* Tracking preloads detail meshes at zero fade, which must not take clicks */
       const isDrawn = (fades, id) => fades.get(id) > 0.01;
       if (detailActiveIds.size > 0 && starDetail) {
         for (const child of starDetail.container.children) {
@@ -1907,7 +1736,7 @@ export async function createSystems(scene, camera, renderer) {
       }
 
       if (hitboxes.length > 0) {
-        /* Only from far away, because a hitbox around the camera takes every click */
+        /* A hitbox around the camera takes every click */
         const farHitboxes = hitboxes.filter(hb => {
           const dx = camera.position.x - hb.position.x;
           const dy = camera.position.y - hb.position.y;
@@ -1939,6 +1768,17 @@ export async function createSystems(scene, camera, renderer) {
   function initClickDetection(canvas, onAction) {
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 
+    canvas.addEventListener('pointermove', (e) => {
+      mouse.on = e.pointerType === 'mouse' && !e.buttons;
+      mouse.moved = true;
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+    });
+    canvas.addEventListener('pointerleave', () => {
+      mouse.on = false;
+      mouse.moved = true;
+    });
+
     canvas.addEventListener('pointerdown', (e) => {
       if (clickDisabled) return;
       pointerDownPos = { x: e.clientX, y: e.clientY, button: e.button };
@@ -1960,51 +1800,16 @@ export async function createSystems(scene, camera, renderer) {
   }
 
   function resize() {
-    labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    labelRenderer.setSize(viewW, viewH);
+    if (onPhone !== phone.matches) {
+      onPhone = phone.matches;
+      watchNames();
+      rankNames();
+    }
     /* Far-LOD thresholds depend on the drawing buffer's height */
     stationsDirty = true;
-  }
-
-  function addBody(id, body) {
-    galaxyData.bodies[id] = body;
-    rebuildMarkers();
-    autosave();
-  }
-
-  function updateBody(id, changes) {
-    if (!galaxyData.bodies[id]) return;
-    Object.assign(galaxyData.bodies[id], changes);
-    rebuildMarkers();
-    autosave();
-  }
-
-  /* Takes the whole subtree, and returns everything removed so one undo can restore it */
-  function removeBody(id) {
-    const doomed = new Set([id]);
-    const queue = [id];
-    while (queue.length > 0) {
-      const parentId = queue.shift();
-      for (const [cid, body] of Object.entries(galaxyData.bodies)) {
-        if (body.parentId === parentId && !doomed.has(cid)) { doomed.add(cid); queue.push(cid); }
-      }
-    }
-    const removed = { bodies: {}, lanes: {} };
-    for (const doomedId of doomed) {
-      removed.bodies[doomedId] = galaxyData.bodies[doomedId];
-      delete galaxyData.bodies[doomedId];
-    }
-    for (const [hlId, hl] of Object.entries(galaxyData.hyperlanes)) {
-      if (doomed.has(hl.fromId) || doomed.has(hl.toId)) {
-        removed.lanes[hlId] = hl;
-        delete galaxyData.hyperlanes[hlId];
-      } else if (hl.via?.some(v => doomed.has(v))) {
-        removed.lanes[hlId] = JSON.parse(JSON.stringify(hl));
-        hl.via = hl.via.filter(v => !doomed.has(v));
-      }
-    }
-    rebuildMarkers();
-    autosave();
-    return removed;
   }
 
   function initZoneLabels() {
@@ -2022,13 +1827,12 @@ export async function createSystems(scene, camera, renderer) {
       const obj = new CSS2DObject(div);
       obj.position.set(zone.position.x, 0, zone.position.z);
       scene.add(obj);
-      zoneLabels.push({ css2d: obj, el: div, cx: zone.position.x, cz: zone.position.z });
+      const { rx = 0, rz = 0 } = zone.radius ?? {};
+      zoneLabels.push({ css2d: obj, el: div, cx: zone.position.x, cz: zone.position.z, area: rx * rz, key: 10, w: 0, h: 0, alpha: 0, name: newName() });
     }
   }
 
-  await loadData();
-
-  if (renderer) try {
+  try {
     starAtlasMat = new NodeMaterial();
     starAtlasMat.positionNode = starAtlasVertFn();
     starAtlasMat.fragmentNode = starAtlasFragFn();
@@ -2041,7 +1845,7 @@ export async function createSystems(scene, camera, renderer) {
     console.warn('Star atlas bake failed, falling back to basic material:', e);
   }
 
-  if (renderer) try {
+  try {
     planetAtlasMat = new NodeMaterial();
     planetAtlasMat.positionNode = planetAtlasVertFn();
     planetAtlasMat.fragmentNode = planetAtlasFragFn();
@@ -2057,7 +1861,7 @@ export async function createSystems(scene, camera, renderer) {
     console.warn('Planet atlas bake failed, falling back to basic material:', e);
   }
 
-  if (renderer) try {
+  try {
     stationDetail = await createStationDetail(renderer, galaxyData.bodies, () => {
       stationsDirty = true;
     });
@@ -2066,56 +1870,48 @@ export async function createSystems(scene, camera, renderer) {
     console.warn('Station detail init failed, falling back to basic markers:', e);
   }
 
-  if (renderer) {
-    initLabelPool();
-    initZoneLabels();
-  }
+  initLabelPool();
+  initZoneLabels();
+  watchNames();
   rebuildMarkers();
 
+  function setStations3DEnabled(v) {
+    if (!stationDetail) return;
+    stationDetail.setEnabled(v);
+    stationsDirty = true;
+  }
+
+  data.attach3D({
+    rebuildMarkers,
+    rebakeSinglePlanet,
+    rebakeSingleStar,
+    setStations3DEnabled,
+    async rebakeAtlases() {
+      await rebakeStarAtlas();
+      await rebakePlanetAtlas();
+    },
+  });
+
   return {
+    ...data,
     update,
+    placeBodies,
     resize,
     handleClick,
     initClickDetection,
     setClickDisabled: (v) => { clickDisabled = v; },
     setMuseActive: (v) => { museActive = v; labelsDirty = true; if (v) reassignLabels(); },
-    getData: () => galaxyData,
     getSelectedId: () => selectedId,
     setSelectedId: (id) => { selectedId = id; labelsDirty = true; reassignLabels(); },
-    setHoveredId: (id) => { hoveredId = id; labelsDirty = true; },
-    addBody,
-    updateBody,
-    removeBody,
-    generateId,
-    exportJSON,
-    importJSON,
-    revertToSaved,
-    rebuildMarkers,
-    autosave,
     rebakePlanetAtlas,
     startRivers,
     rebakeStarAtlas,
-    rebakeSinglePlanet,
-    rebakeSingleStar,
     rebakeSingleStation,
-    setStations3DEnabled: (v) => {
-      if (stationDetail) {
-        stationDetail.setEnabled(v);
-        stationsDirty = true;
-      }
-    },
     angularSpeed,
     canonicalToRotated,
     canonicalToRotatedInto,
     rotatedToCanonical,
     getBodyWorldPos: (id) => bodyWorldPos.get(id) || null,
-    getBodyMeta: (id, bodies = hierarchyBodies) => bodies === hierarchyBodies ? bodyMeta.get(id) || null : null,
-    getSystemMembers: (rootId) => hierarchyBodies === galaxyData.bodies ? systemMembers.get(rootId) ?? [] : null,
-    flattenPositions,
-    flattenPositionsInto,
-    onDataChanged: (fn) => { dataListeners.push(fn); },
-    sampleOrbitXZ,
-    getPreferStation: (id) => preferStation.get(id) || id,
     /* A star whose detail mesh is active, or null */
     getFocusedSystemId: () => { const it = detailActiveIds.values().next(); return it.done ? null : it.value; },
     showOrbitsForBody,
@@ -2145,7 +1941,6 @@ export async function createSystems(scene, camera, renderer) {
       for (const warm of [stationDetail?.warmMesh, stationDetail?.warmLodMesh, stationDetail?.warmBeamMesh]) {
         if (warm && !warm.visible) { warm.visible = true; targets.push(warm); }
       }
-      /* One visible orbit line compiles the pipeline they all share */
       const firstOrbit = orbitLines.values().next().value;
       if (firstOrbit && !firstOrbit.line.visible) { firstOrbit.line.visible = true; targets.push(firstOrbit.line); }
       for (const pt of pulsarFarTori) {

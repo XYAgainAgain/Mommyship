@@ -9,9 +9,8 @@
 {% endif %}
 <header class="{{ class }}" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="{{ lang.t('header') }}">
-    {#- On the homepage the ship flies you to the galaxy; everywhere else it flies you home -#}
     {% if page and page.url == '' %}
-      {% set logo_href = 'galaxy.html' | url %}
+      {% set logo_href = 'galaxy' | url %}
       {% set logo_title = "Fly to the Galaxy!" %}
     {% else %}
       {% set logo_href = config.extra.homepage | d(nav.homepage.url, true) | url %}
@@ -47,18 +46,26 @@
       <span class="galacticity-control__label" title="Galacticity">&#9734;</span>
       <input type="range" id="galacticity-slider" class="galacticity-control__slider" min="0" max="100" value="40" title="Galacticity">
       <span class="galacticity-control__label" title="Galacticity">&#9733;</span>
-      {#- Both labels share one grid cell so the button keeps one size in either state -#}
-      <button class="galacticity-control__jump" id="jump-btn" aria-label="Engage hyperdrive (max Galacticity only)" disabled>
-        <span class="galacticity-control__jump-idle" aria-hidden="true">JUMP?</span>
-        <span class="galacticity-control__jump-armed">JUMP!</span>
-      </button>
     </div>
-    <div class="text-size-rocker" role="group" aria-label="Text size controls">
-      <button class="text-size-rocker__btn" data-text-size="decrease" title="Decrease text size" aria-label="Decrease text size">&minus;</button>
-      <button class="text-size-rocker__btn" data-text-size="reset" title="Reset text size" aria-label="Reset text size">Aa</button>
-      <button class="text-size-rocker__btn" data-text-size="increase" title="Increase text size" aria-label="Increase text size">&plus;</button>
+    <div class="hyper-lever hyper-lever--locked" id="hyper-lever">
+      <span class="hyper-lever__slot" aria-hidden="true"><span class="hyper-lever__arm"></span></span>
+      <span class="hyper-lever__notches" aria-hidden="true">
+        <span>JUMP<span class="hyper-lever__bang"><span>?</span><span>!</span></span></span>
+        <span>JUMP!</span>
+        <span>JUMP</span>
+        <span>CRUISE</span>
+      </span>
+      <input type="range" class="hyper-lever__input" id="hyper-lever-input" min="0" max="3" step="1" value="0" autocomplete="off" aria-label="Hyperdrive lever (max Galacticity only)" aria-description="Arrow keys choose a stop. Enter engages it. Escape returns to Cruise." aria-orientation="vertical" aria-valuetext="Cruise" disabled>
     </div>
-    {#- Installed app only (CSS hides it in a browser tab): which page the app opens on -#}
+    <div class="text-size-rocker" role="group" aria-label="Text size and font">
+      <button type="button" data-text="decrease" aria-label="Decrease text size"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+      <button type="button" data-text="reset">100%</button>
+      <button type="button" data-text="font" aria-label="OpenDyslexic font" aria-pressed="false">Tt</button>
+      <button type="button" data-text="increase" aria-label="Increase text size"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10"/></svg></button>
+    </div>
+    {#- Outside the tray: a closed popover silences it -#}
+    <span id="text-status" class="md-visually-hidden" role="status"></span>
+    {#- CSS shows this only in the installed app -#}
     <label class="open-page-control" for="open-page-select">
       <span>App opens on</span>
       <select id="open-page-select">
@@ -67,8 +74,8 @@
         <option value="3d">3D Map</option>
       </select>
     </label>
-    {#- The control groups above move into this popover (extra.js placeHeaderTray) -#}
-    {#- No title: Material keeps a focused button's tooltip open, and the toggle stays focused while the tray is up -#}
+    {#- extra.js (placeHeaderTray) and warp-bg.js move the controls above into this popover -#}
+    {#- No title: its tooltip stays open while the toggle keeps the focus -#}
     <button class="md-header__button md-icon header-tray__toggle" popovertarget="header-tray" aria-label="Display controls">
       {% include ".icons/material/creation-outline.svg" %}
     </button>

@@ -1,20 +1,23 @@
-/* Camera {cx, cz, k}: screen = (world − c)·k + center. World is map units, ±500. */
-import { createFirmament, CANVAS_FILTER } from './map2d-firmament.js';
+/* Camera {cx, cz, k}: center in map units (±500), and CSS px per map unit */
+import { createFirmament, CANVAS_FILTER, SKY_DPR } from './map2d-firmament.js';
+import { diskStars } from './disk-stars.js';
 import * as mapFilter from './map-filter.js';
+import { FIREFOX, loadPicture } from './load-picture.js';
 import { surfaceColor } from './planet-params.js';
 
-/* Screen px per map unit */
 const K_DEFAULT = 0.8;
 const K_MIN = 0.52, K_MAX = 48;
 const WORLD_R = 500;
 const CORE_VOID_R = 35;
 const PAN_MAX = WORLD_R * 1.05;
-/* Disc share of the smaller viewport axis at min zoom */
+const REVEAL_MS = 400;
+/* CSS px. Mirrors camera.js */
+const REVEAL_EDGE = 12;
 const K_FILL = 0.78;
 const PAN_SPEED = 8;
 const ZOOM_SPEED = 0.03;
 
-/* Tier gates are in mapScale: k / K_DEFAULT */
+/* In mapScale: k / K_DEFAULT */
 const DOT_SHOW = { landmark: 0, star: 0, station: 5, gng: 8, child: 5, moon: 8 };
 const LANDMARK_FADE = 3;
 const DOT_SIZE = { landmark: 12, star: 10, child: 7, moon: 4.5, station: 5.5, gng: 6 };
@@ -22,14 +25,15 @@ const DOT_GROW_CAP = { landmark: 1.6, star: 2.0, child: 2.6, moon: 2.6, station:
 const DOT_GROW_RATE = 0.05;
 const PORTRAIT_SCALE = 1.6;
 const SELECT_BOOST = 2.5;
-/* Time constant, s */
+/* s */
 const BOOST_TAU = 0.12;
 
 const LABEL_SHOW = { landmark: 0, star: 2, station: 8, gng: 12, child: 12, moon: 40 };
 const LABEL_FADE_RANGE = { landmark: 1, star: 2, station: 3, gng: 3, child: 3, moon: 5 };
 const LABEL_OPACITY = { landmark: 0.9, star: 0.8, station: 0.7, gng: 0.6, child: 0.7, moon: 0.6 };
-/* Lower wins the spot; zones beat them all */
+/* Lower wins; forced labels are 0 */
 const LABEL_PRIO = { landmark: 1, star: 2, station: 3, child: 4, gng: 5, moon: 6 };
+const FOUND_PRIO = 0.5;
 const DECLUTTER_MS = 150;
 
 const HIDDEN_ZONES = new Set(['core', 'a-b', 'rim', 'arm-1', 'arm-2', 'arm-3']);
@@ -65,7 +69,6 @@ const NICE_DISTANCES = [
 function pinTier(id, body) {
   if (body.tags?.includes('landmark')) return 'landmark';
   if (body.type === 'star') return 'star';
-  /* Free-floating stations rank with stars */
   if (body.position && body.type === 'station' && !body.name?.startsWith('Gas-N-Gripe')) return 'star';
   if (body.name && body.name.startsWith('Gas-N-Gripe')) return 'gng';
   if (body.type === 'station') return 'station';
@@ -76,6 +79,12 @@ function pinTier(id, body) {
 function hexToRgb(hex) {
   const v = parseInt(hex.slice(1), 16);
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+/* Mirrors tsl/frag/galaxy-disk.tsl.js; d is 0.5 at the sprite's edge */
+function starShape(d) {
+  const ease = (a, b) => { const t = Math.max(0, Math.min(1, (d - a) / (b - a))); return 1 - t * t * (3 - 2 * t); };
+  return Math.min(1, ease(0.05, 0.3) + ease(0.15, 0.5) * 0.2);
 }
 
 const rgbStr = (c) => 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
@@ -104,57 +113,89 @@ function segCircleT(x1, z1, x2, z2, r) {
   return [Math.max(0, t0), Math.min(1, t1)];
 }
 
-/* Mirrors .gx-m2-lightmap in galaxy.css */
-const LM_FILTER = 'brightness(1.12) contrast(1.16)';
+/* The soft picture has no stars: up close they are stamped at one screen size */
+const GLOW = [
+  { n: 2048, src: 'galaxy/textures/galaxy-glow-2k.webp' },
+  { n: 2048, src: 'galaxy/textures/galaxy-glow-soft.webp', stamped: true }
+];
+/* Glow layer px. Matches the stars baked into galaxy-glow-2k */
+const STAR_PX = 5;
+const STRIP = 1024, STRIP_MS = 3000;
+const TOUCH = navigator.maxTouchPoints > 0;
+/* Device px. Mobile Safari blanks a canvas over 2^24, and stores round up a little. */
+const AREA_MAX = TOUCH ? 2 ** 24 * 0.999 : Infinity;
+/* Share of a pan the sky moves, and the oversize that lets a zoom out shrink its picture */
+const SKY_PAN = 0.12, SKY_SPARE = 1.08;
+const SPARE_MS = 10000;
+
+/* Firefox on computers draws these faster in memory, at half the graphics memory; elsewhere memory is several times slower */
+const DRAWN = { willReadFrequently: FIREFOX && !navigator.userAgent.includes('Android') };
 
 const CAM_KEY = 'mommyship-galaxy-map2d';
+const KEEP_MS = 30000;
+const TITLE_MS = 3000;
 
-export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
-  const ctx = canvas.getContext('2d');
-  /* ?mapperf logs draw timings and puts the counters on window.__map2dPerf */
+const VISIT_SCALE = { landmark: 2, star: 4, gng: 8 };
+const visitScale = (tier) => VISIT_SCALE[tier] ?? 6;
+
+/* camera defaults to the last visit's; targetId centers a body, no farther out than that. null means the whole galaxy. */
+export function openingCamera(systems, { camera, targetId } = {}) {
+  try { camera ??= JSON.parse(localStorage.getItem(CAM_KEY)); } catch { }
+  if (![camera?.cx, camera?.cz, camera?.k].every(Number.isFinite)) camera = null;
+  const { bodies } = systems.getData(), body = bodies[targetId];
+  if (!body) return camera;
+  let root = body;
+  while (!root.position && bodies[root.parentId]) root = bodies[root.parentId];
+  const { x: cx = 0, z: cz = 0 } = root.position ?? {};
+  return { cx, cz, k: Math.max(visitScale(pinTier(targetId, body)) * K_DEFAULT, camera?.k ?? 0) };
+}
+
+export function createMap2D({ canvas, labelLayer, systems, callbacks, start }) {
+  const ctx = canvas.getContext('2d', DRAWN);
+  /* penX and penY: the canvas's corner in the view, in whole device px */
+  let pen = ctx, penX = 0, penY = 0, penDpr = 1;
+  /* ?mapperf logs draw timings and sets window.__map2dPerf */
   const PERF = new URLSearchParams(location.search).has('mapperf');
   const pc = {
-    frames: 0, draws: 0, drawMs: 0, lmRebake: 0, astRebake: 0, bgRebake: 0, bgMs: 0, bakeMs: 0,
-    vecBuilds: 0, vecBlits: 0, starsDraws: 0,
+    frames: 0, draws: 0, drawMs: 0, glowRebake: 0, bgRebake: 0, bgMs: 0, bakeMs: 0,
+    vecBuilds: 0, starsDraws: 0,
     labelsCreated: 0, labelBatches: 0, labelTf: 0, zoneTf: 0, staticTf: 0, layerTf: 0, gradients: 0, zoneStrokes: 0
   };
   const perfEvent = (kind, layer, px, ms) => {
     if (ms > 2) console.log('[map2d] ' + kind + ' ' + layer + ' ' + (px / 1e6).toFixed(2) + ' Mpx ' + ms.toFixed(1) + ' ms');
   };
-  const lightmapImg = document.getElementById('lightmap-img');
-  const firmament = createFirmament(() => { bgBakedSide = 0; markDirty(); });
+  const firmament = createFirmament(() => { sky = null; markDirty(); });
 
   const bgLayerCanvas = document.getElementById('map2d-bg');
   const starsCanvas = document.getElementById('map2d-stars');
-  const lmLayerCanvas = document.getElementById('map2d-lightmap');
-  const asteroidsImg = document.getElementById('asteroids-img');
-  const astLayerCanvas = document.getElementById('map2d-asteroids');
+  const glowLayerCanvas = document.getElementById('map2d-glow');
   const starsCtx = starsCanvas.getContext('2d');
   if (CANVAS_FILTER) {
     starsCanvas.classList.add('gx-m2-baked');
     bgLayerCanvas.classList.add('gx-m2-baked');
   }
-  /* Labels that never move share one container, so a pan writes one transform */
+  /* Fixed labels share one container, so a pan writes one transform */
   const staticLabelLayer = document.createElement('div');
   staticLabelLayer.className = 'gx-m2-static-labels';
   labelLayer.appendChild(staticLabelLayer);
-  let bgBakedSide = 0, bgTf = '';
+  let sky = null, bgTf = '';
   const starsAt = { t: NaN, dx: NaN, dz: NaN, side: NaN };
-  const lmL = { name: 'lightmap', canvas: lmLayerCanvas, img: lightmapImg, tiers: [], bake: null, tf: '', src: '', rev: 0 };
-  const astL = { name: 'asteroids', canvas: astLayerCanvas, img: asteroidsImg, tiers: [], bake: null, tf: '', src: '', rev: 0 };
+  const glow = { tiers: [], bake: null, tf: '' };
   /* Smoothed, CSS px per draw */
   let panVx = 0, panVz = 0;
-  /* One big raster per draw; soft rebakes wait their turn */
+  /* One big raster per draw */
   let rasterFree = true, rasterDeferred = false;
-  /* settleAt ≠ 0 means mid-zoom */
   let lastKForSettle = 0, settleAt = 0;
 
   let cx = 0, cz = 0, k = K_DEFAULT;
   let kMin = K_MIN;
-  let viewW = 0, viewH = 0, dpr = 1;
+  let viewW = 0, viewH = 0, dpr = 1, skyDpr = 1;
+  let softDpr = 1;
+  /* Fewest CSS px that make whole device px; a canvas off that grid blurs */
+  let whole = 1;
   let active = false;
   let dirty = true;
-  /* A draw that moved the camera owes one settle draw, which snaps the mid-motion shortcuts back to exact */
+  /* restPending: a draw that moved the camera owes one exact draw */
   let prevCx = NaN, prevCz = NaN, prevK = NaN;
   let restPending = false;
   let staleData = false;
@@ -162,12 +203,16 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   let selectedId = null;
   let hoveredId = null;
   let trackedId = null;
+  /* A tracked body's offset from the middle of the view, CSS px */
+  const focus = { x: 0, y: 0, toX: 0, toY: 0, step: 0 };
+  /* CSS px from the top left. A null x or y means the middle; right and bottom are the panel's edge. */
+  let focusAt = { x: null, y: null };
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let positions = null;
   let posTime = NaN;
 
   const tierCache = new Map();
   const orbitCache = new Map();
-  const laneCache = new Map();
 
   const labelEls = new Map();
   const zoneEls = [];
@@ -175,7 +220,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   let labelsPrimed = false;
   const declutter = new Map();
   let lastDeclutterAt = 0;
-  /* Camera the static labels were placed against, and the whole-px pan since */
   let slAnchor = null;
   let slOx = 0, slOy = 0;
   const cands = [];
@@ -209,7 +253,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     measureDone = false;
   }
 
-  /* onUntrack frees the 3D camera too */
   function releaseTracking() {
     if (!trackedId) return;
     trackedId = null;
@@ -241,11 +284,45 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   });
   let filterRev = 0;
 
+  let pixels = null, stations = null, stationsAsked = false, pixelsAsked = false;
+  function wakePixels() {
+    pixels?.open();
+    if (pixelsAsked) return;
+    pixelsAsked = true;
+    import('./map2d-pixels.js').then(({ createMapPixels }) => {
+      pixels = createMapPixels({ canvas: document.getElementById('map2d-pixels'), systems, wake: markDirty });
+      if (active) pixels.open();
+    }).catch((e) => {
+      console.warn('[map2d] rocks and ships:', e);
+      pixelsAsked = false;
+    });
+  }
+  function wakeStations() {
+    if (stationsAsked) return;
+    stationsAsked = true;
+    import('./map2d-stations.js').then(({ createMapStations }) => createMapStations({ systems, wake: markDirty })).then((made) => {
+      stations = made;
+      tintStations();
+      markDirty();
+    }).catch((e) => {
+      console.warn('[map2d] stations:', e);
+      stationsAsked = false;
+    });
+  }
+
+  const tintStations = () => stations?.refresh().catch((e) => console.warn('[map2d] station colors:', e));
+
+  let placedK = NaN, placedBoosts = NaN, placedArrival = NaN;
   function ensurePositions(rotationTime) {
     if (!positions) { positions = new Map(); posTime = NaN; }
-    if (rotationTime !== posTime) {
+    const arrival = stations ? stations.arrive() : 1;
+    if (rotationTime !== posTime || (stations && (k !== placedK || boostRev !== placedBoosts || arrival !== placedArrival))) {
       systems.flattenPositionsInto(positions, rotationTime);
+      stations?.place(positions, k, bodyInfo, (info) => dotRadius(info, k / K_DEFAULT));
       posTime = rotationTime;
+      placedK = k;
+      placedBoosts = boostRev;
+      placedArrival = arrival;
     }
     return positions;
   }
@@ -260,15 +337,16 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return sig;
   }
 
-  /* invalidate(), but matching labels survive, so an editor slider drag doesn't re-fade them */
+  /* Unlike invalidate(), keeps matching labels, so an editor drag doesn't re-fade them */
   function refreshData() {
     staleData = false;
     labelsPrimed = false;
     tierCache.clear();
     orbitCache.clear();
-    laneCache.clear();
+    lanes = null;
     positions = null;
     vec = null;
+    tintStations();
     const data = systems.getData();
     for (const [id, L] of labelEls) {
       const body = data.bodies[id];
@@ -293,7 +371,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     staleData = false;
     tierCache.clear();
     orbitCache.clear();
-    laneCache.clear();
+    lanes = null;
     declutter.clear();
     for (const L of labelEls.values()) L.el.remove();
     labelEls.clear();
@@ -308,10 +386,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     markDirty();
   }
 
+  /* Past PAN_MAX only after reveal(), until the visitor moves back in */
+  let panMax = PAN_MAX;
   function clampCam() {
     const d = Math.hypot(cx, cz);
-    if (d > PAN_MAX) {
-      const s = PAN_MAX / d;
+    panMax = Math.max(PAN_MAX, Math.min(panMax, d));
+    if (d > panMax) {
+      const s = panMax / d;
       cx *= s;
       cz *= s;
     }
@@ -325,35 +406,48 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     }, 500);
   }
 
-  function restoreCam() {
-    try {
-      const s = JSON.parse(localStorage.getItem(CAM_KEY));
-      if (!s || !Number.isFinite(s.cx) || !Number.isFinite(s.cz) || !Number.isFinite(s.k)) return;
-      cx = s.cx;
-      cz = s.cz;
-      k = Math.min(Math.max(s.k, kMin), K_MAX);
-      clampCam();
-    } catch { }
+  function placeCam() {
+    const s = openingCamera(systems, start);
+    if (!s) return;
+    cx = s.cx;
+    cz = s.cz;
+    k = Math.min(Math.max(s.k, kMin), K_MAX);
+    /* reveal() can save a view half a screen diagonal past PAN_MAX. viewW is 0 until the map shows. */
+    panMax = PAN_MAX + Math.hypot(window.innerWidth, window.innerHeight) / 2 / k;
+    clampCam();
+  }
+
+  /* A rounded store at an unrounded CSS size gets rescaled, which blurs pixel art */
+  function fitCss(c, density) {
+    c.style.width = c.width / density + 'px';
+    c.style.height = c.height / density + 'px';
   }
 
   function resize() {
     const tb = PERF ? performance.now() : 0;
     dpr = window.devicePixelRatio || 1;
-    viewW = canvas.clientWidth;
-    viewH = canvas.clientHeight;
+    viewW = canvas.parentElement.clientWidth;
+    viewH = canvas.parentElement.clientHeight;
     canvas.width = Math.round(viewW * dpr);
     canvas.height = Math.round(viewH * dpr);
-    starsCanvas.width = Math.round(viewW * dpr);
-    starsCanvas.height = Math.round(viewH * dpr);
-    starsCanvas.style.width = viewW + 'px';
-    starsCanvas.style.height = viewH + 'px';
+    fitCss(canvas, dpr);
+    skyDpr = Math.min(dpr, SKY_DPR);
+    softDpr = TOUCH ? Math.min(dpr, 2) : dpr;
+    whole = 1;
+    while (whole < 16 && Math.abs(whole * dpr - Math.round(whole * dpr)) > 0.001) whole++;
+    starsCanvas.width = Math.round(viewW * skyDpr);
+    starsCanvas.height = Math.round(viewH * skyDpr);
+    fitCss(starsCanvas, skyDpr);
     starsAt.t = NaN;
-    bgBakedSide = 0;
-    lmL.bake = null;
-    astL.bake = null;
-    dropGrade();
+    sky = null;
+    glow.bake = null;
     vec = null;
+    spread.w = spread.h = 0;
     slAnchor = null;
+    measureZones();
+    /* Sprite sizes depend on the DPR */
+    posTime = NaN;
+    aimFocus();
     kMin = Math.max(K_MIN, Math.min(viewW, viewH) * K_FILL / (WORLD_R * 2));
     if (k < kMin) k = kMin;
     if (PERF) perfEvent('resize', 'main+stars', canvas.width * canvas.height * 2, performance.now() - tb);
@@ -378,6 +472,8 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const spectral = body.visual?.spectralColor || null;
     const portrait = body.visual?.portrait || null;
     info = {
+      id,
+      type: body.type,
       tier,
       color,
       spectral,
@@ -393,124 +489,160 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return info;
   }
 
-  const TIER_SIZES = [2048, 4096];
-  /* Firefox caches canvas sources only up to 5280², so a bigger native size is cut into tiles */
-  const TIER_WHOLE_MAX = 4096;
-  const TILE = 4096;
-  /* Overlap texels, so filtering at a seam reads the real neighbor */
-  const TILE_PAD = 2;
-  const yieldTask = () => new Promise((r) => setTimeout(r, 0));
-  const imgSrc = (img) => img.currentSrc || img.src;
-
-  function setTiers(L, tiers) {
-    const keep = new Set(tiers);
-    let dropped = false;
-    for (const t of L.tiers) {
-      if (keep.has(t)) continue;
-      for (const tile of t.tiles) tile.bmp.close();
-      dropped = true;
-    }
-    L.tiers = tiers;
-    if (dropped) {
-      L.bake = null;
-      if (L === lmL) dropGrade();
-    }
-    markDirty();
+  let glowLoad = null, glowRev = 0;
+  const glowFailed = new Set();
+  function loadGlow({ n, src, stamped }) {
+    const rev = glowRev;
+    glowLoad ??= (async () => {
+      const bmp = await loadPicture(src);
+      if (rev !== glowRev) {
+        bmp.close();
+        return;
+      }
+      /* Built early, because building them mid-zoom drops frames */
+      stars ??= buildStars();
+      glow.tiers.push({ n, src, stamped, bmp });
+    })().catch((e) => {
+      console.warn('[map2d] glow:', e);
+      if (rev === glowRev) glowFailed.add(src);
+    }).finally(() => {
+      if (rev !== glowRev) return;
+      glowLoad = null;
+      markDirty();
+    });
   }
 
-  /* Never holds a full-size copy: one bitmap in flight, each closed once the next exists */
-  async function buildTiers(L, rev) {
-    const img = L.img, src = imgSrc(img);
-    const stale = () => rev !== L.rev || !img.complete || imgSrc(img) !== src;
-    if (stale() || !img.naturalWidth) return;
-    const n = img.naturalWidth;
-    /* A source swap shows the old set until the new one is whole */
-    const progressive = !L.tiers.length;
-    const made = [];
-    const held = new Set();
-    const own = (b) => { held.add(b); return b; };
-    const drop = (b) => { held.delete(b); b.close(); };
-    const publish = () => {
-      made.sort((x, y) => x.n - y.n);
-      for (const t of made) for (const tl of t.tiles) held.delete(tl.bmp);
-      setTiers(L, made.slice());
-    };
-    const resize = (from, s) => createImageBitmap(from, { resizeWidth: s, resizeHeight: s, resizeQuality: 'high' });
-    try {
-      /* Steps of at most 2×, for clean box filtering whatever the resize filter */
-      let prev = null;
-      for (const s of TIER_SIZES.filter((s) => s < n).reverse()) {
-        let from = prev || img, fromN = prev ? prev.width : n, tmp = null;
-        while (fromN / 2 > s) {
-          const half = own(await resize(from, fromN / 2));
-          if (tmp) drop(tmp);
-          if (stale()) return;
-          from = tmp = half;
-          fromN /= 2;
+  const bestGlow = () => GLOW.find(({ n }) => n / 1000 >= k * softDpr) ?? GLOW[GLOW.length - 1];
+  let spareTimer = 0;
+  function dropSpare() {
+    spareTimer = 0;
+    glow.tiers = glow.tiers.filter((t) => {
+      const keep = t === glow.bake?.tier || t.src === bestGlow().src;
+      if (!keep) t.bmp.close();
+      return keep;
+    });
+  }
+
+  let stars = null;
+
+  /* One little-endian RGBA sprite per rounded color, brightness, and size */
+  function buildStars() {
+    const { positions, colors, sizes, brightness, count } = diskStars();
+    const xz = new Float32Array(count * 2), look = new Uint16Array(count), looks = new Map(), sprites = [];
+    for (let i = 0; i < count; i++) {
+      xz[i * 2] = positions[i * 3];
+      xz[i * 2 + 1] = positions[i * 3 + 2];
+      const [r, g, bl] = [0, 1, 2].map((c) => Math.round(colors[i * 3 + c] * 15) * 17);
+      const a = Math.round(brightness[i] * 15) / 15;
+      const size = Math.min(1, Math.round(sizes[i] * 8) / 8);
+      const key = [r, g, bl, a, size].join();
+      if (!looks.has(key)) {
+        looks.set(key, looks.size);
+        for (let y = 0; y < STAR_PX; y++) for (let x = 0; x < STAR_PX; x++) {
+          const d = Math.hypot(x + 0.5 - STAR_PX / 2, y + 0.5 - STAR_PX / 2) / (STAR_PX * size);
+          sprites.push((Math.round(255 * a * starShape(d)) << 24 | bl << 16 | g << 8 | r) >>> 0);
         }
-        const bmp = own(await resize(from, s));
-        if (tmp) drop(tmp);
-        if (stale()) return;
-        made.push({ n: s, tiles: [{ bmp, u0: 0, v0: 0, u1: s, v1: s, bx: 0, by: 0 }] });
-        prev = bmp;
-        await yieldTask();
       }
-      if (progressive && made.length) publish();
-      const tiles = [];
-      if (n <= TIER_WHOLE_MAX) {
-        tiles.push({ bmp: own(await createImageBitmap(img)), u0: 0, v0: 0, u1: n, v1: n, bx: 0, by: 0 });
-      } else {
-        for (let v = 0; v < n; v += TILE) {
-          for (let u = 0; u < n; u += TILE) {
-            const u1 = Math.min(n, u + TILE), v1 = Math.min(n, v + TILE);
-            const bx = Math.max(0, u - TILE_PAD), by = Math.max(0, v - TILE_PAD);
-            const bw = Math.min(n, u1 + TILE_PAD) - bx, bh = Math.min(n, v1 + TILE_PAD) - by;
-            /* The same-size resize forces a copy; a plain crop pins the whole decode */
-            const bmp = own(await createImageBitmap(img, bx, by, bw, bh, { resizeWidth: bw, resizeHeight: bh }));
-            tiles.push({ bmp, u0: u, v0: v, u1, v1, bx, by });
-            if (stale()) return;
-            await yieldTask();
+      look[i] = looks.get(key);
+    }
+    return { xz, look, count, sprites: Uint32Array.from(sprites), image: null, px: null };
+  }
+
+  /* In memory, because a drawImage per star stalls Firefox. Replaces whatever is on c. */
+  function stampStars(c, b) {
+    const { xz, look, count, sprites } = stars, { pw, ph } = b, kd = b.k * b.dpr, edge = STAR_PX - 1;
+    const strips = Array.from({ length: Math.ceil(ph / STRIP) }, () => []);
+    for (let i = 0; i < count; i++) {
+      const x0 = Math.round((xz[i * 2] - b.wx0) * kd - STAR_PX / 2), y0 = Math.round((xz[i * 2 + 1] - b.wz0) * kd - STAR_PX / 2);
+      if (x0 < 0 || y0 < 0 || x0 + edge >= pw || y0 + edge >= ph) continue;
+      const first = Math.floor(y0 / STRIP), last = Math.floor((y0 + edge) / STRIP);
+      strips[first].push(i, x0, y0);
+      if (last > first) strips[last].push(i, x0, y0);
+    }
+    if (stars.image?.width !== pw) {
+      stars.image = c.createImageData(pw, STRIP);
+      stars.px = new Uint32Array(stars.image.data.buffer);
+    }
+    const { image, px } = stars;
+    strips.forEach((strip, s) => {
+      if (!strip.length) return;
+      px.fill(0);
+      const top = s * STRIP;
+      for (let j = 0; j < strip.length; j += 3) {
+        const x0 = strip[j + 1], y0 = strip[j + 2] - top, from = look[strip[j]] * STAR_PX * STAR_PX;
+        for (let y = Math.max(0, y0); y <= Math.min(STRIP - 1, y0 + edge); y++) {
+          for (let at = y * pw + x0, end = at + STAR_PX, texel = from + (y - y0) * STAR_PX; at < end; at++, texel++) {
+            const star = sprites[texel], under = px[at];
+            /* Alpha, the top byte, adds up; the brighter star's color wins */
+            px[at] = (Math.min(255, (star >>> 24) + (under >>> 24)) << 24 | (star > under ? star : under) & 0xffffff) >>> 0;
           }
         }
       }
-      if (stale()) return;
-      made.push({ n, tiles });
-      publish();
-      const full = img.dataset.src;
-      if (full && !src.endsWith(full)) img.src = full;
-    } catch (e) {
-      if (!stale()) console.warn('[map2d] ' + L.name + ' tiers:', e);
-    } finally {
-      for (const b of held) b.close();
-    }
-  }
-  let tierQueue = Promise.resolve();
-  function queueTiers(L) {
-    const src = imgSrc(L.img);
-    if (!L.img.naturalWidth || src === L.src) return;
-    L.src = src;
-    const rev = ++L.rev;
-    tierQueue = tierQueue.then(() => buildTiers(L, rev));
+      c.putImageData(image, 0, top);
+    });
+    clearTimeout(stripTimer);
+    stripTimer = setTimeout(dropStrip, STRIP_MS);
   }
 
-  /* Lowest tier with a texel per device px, else the sharpest */
-  function pickTier(tiers, kd) {
-    for (const t of tiers) if (t.n / 1000 >= kd) return t;
-    return tiers[tiers.length - 1] || null;
+  let stripTimer = 0;
+  function dropStrip() {
+    if (stars) stars.image = stars.px = null;
   }
 
+  const skyScale = (zoom) => Math.pow(zoom / K_DEFAULT, 0.1);
+  const skySide = (zoom) => Math.max(viewW, viewH) * 1.25 * skyScale(zoom);
   function firmamentGeom() {
-    const pk = Math.pow(k / K_DEFAULT, 0.1);
-    const side = Math.max(viewW, viewH) * 1.25 * pk;
+    const pk = skyScale(k);
+    const side = skySide(k);
     const maxOffX = Math.max(0, (side - viewW) / 2);
     const maxOffZ = Math.max(0, (side - viewH) / 2);
-    const offX = Math.min(Math.max(cx * 0.12 * pk, -maxOffX), maxOffX);
-    const offZ = Math.min(Math.max(cz * 0.12 * pk, -maxOffZ), maxOffZ);
+    const reach = PAN_MAX * SKY_PAN * pk;
+    const slide = (c, most) => Math.min(Math.max(c * SKY_PAN * pk, -most, -reach), most, reach);
+    const offX = slide(cx, maxOffX), offZ = slide(cz, maxOffZ);
     return { side, dx: viewW / 2 - side / 2 - offX, dz: viewH / 2 - side / 2 - offZ };
   }
 
-  /* Bakes overscan the viewport, so a pan or moderate zoom only writes a CSS transform */
-  const LM_MARGIN = 1.5;
+  /* What any pan at this zoom can show, in CSS px from the sky's corner */
+  function skyPart(zoom) {
+    const side = skySide(zoom), reach = PAN_MAX * SKY_PAN * skyScale(zoom);
+    const span = (view) => {
+      const half = Math.min(side / 2, (view / 2 + reach) * SKY_SPARE), from = Math.floor((side / 2 - half) * skyDpr);
+      return [from / skyDpr, (Math.ceil((side / 2 + half) * skyDpr) - from) / skyDpr];
+    };
+    const [x, w] = span(viewW), [y, h] = span(viewH);
+    return { side, x, y, w, h };
+  }
+  function skyCovers(g) {
+    const s = g.side / sky.side, x = g.dx + sky.x * s, y = g.dz + sky.y * s;
+    /* CSS px, for float error only */
+    const slack = 0.01;
+    return x < slack && y < slack && x + sky.w * s > viewW - slack && y + sky.h * s > viewH - slack;
+  }
+
+  let releaseTimer = 0;
+  function release() {
+    for (const c of [canvas, starsCanvas, glowLayerCanvas, bgLayerCanvas, vecCanvas, moversCanvas]) c.width = c.height = 0;
+    spread.w = spread.h = 0;
+    glowRev++;
+    glowLoad = null;
+    clearTimeout(spareTimer);
+    spareTimer = 0;
+    for (const t of glow.tiers) t.bmp.close();
+    glow.tiers = [];
+    glow.bake = stars = vec = sky = null;
+    pixels?.release();
+  }
+
+  /* Texels drawn past a clipped edge, so filtering reads real neighbors */
+  const TEXEL_PAD = 2;
+
+  /* CSS px baked past each edge, so a pan or moderate zoom is only a CSS transform */
+  function margin() {
+    const both = viewW + viewH, spare = AREA_MAX / softDpr / softDpr - viewW * viewH, usual = Math.ceil(both * 0.08 / whole) * whole;
+    if (spare < 0) return usual;
+    /* Solves (viewW + 2m)(viewH + 2m) = AREA_MAX, in CSS px */
+    return Math.min(usual, Math.floor((Math.sqrt(both * both + 4 * spare) - both) / 4 / whole) * whole);
+  }
   /* Share of the margin a mid-pan rebake shifts ahead of the camera */
   const LEAD = 0.6;
 
@@ -521,85 +653,76 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   }
 
   /* Three draws of slack, so a rebake deferred two frames never shows an edge */
-  const softRoom = (room, rate) => rate > 0 && room < Math.max(48, rate * 3);
+  const softRoom = (room, rate) => rate > 0 && room < Math.max(margin() / 4, rate * 3);
 
-  /* Draws device rows [y0, y1) of b. Edges overdraw, then clip at whole px, so edge clamping never shows. */
-  function drawRegion(c, b, y0, y1) {
-    const t = b.tier, n = t.n, tpu = n / 1000, kd = b.k * b.dpr;
-    const devX = (u) => (u / tpu - 500 - b.wx0) * kd;
-    const devZ = (v) => (v / tpu - 500 - b.wz0) * kd;
-    const texX = (x) => (x / kd + b.wx0 + 500) * tpu;
-    const texZ = (y) => (y / kd + b.wz0 + 500) * tpu;
-    const ru0 = Math.max(0, texX(0)), ru1 = Math.min(n, texX(b.pw));
-    const rv0 = Math.max(0, texZ(y0)), rv1 = Math.min(n, texZ(y1));
-    if (ru1 <= ru0 || rv1 <= rv0) return;
+  /* Edges overdraw, then clip at whole px, so edge clamping never shows */
+  function drawRegion(c, { tier: { n, bmp }, pw, ph, wx0, wz0, ...b }) {
+    const tpu = n / 1000, kd = b.k * b.dpr;
+    const span = (w0, size) => {
+      const dev = (t) => (t / tpu - 500 - w0) * kd, tex = (p) => (p / kd + w0 + 500) * tpu;
+      const from = tex(0) <= 0 ? Math.floor(dev(0)) - 1 : 0, to = tex(size) >= n ? Math.ceil(dev(n)) + 1 : size;
+      const t0 = Math.max(0, tex(from) - TEXEL_PAD), t1 = Math.min(n, tex(to) + TEXEL_PAD);
+      return { from, size: to - from, t0, texels: t1 - t0, at: dev(t0), long: dev(t1) - dev(t0) };
+    };
+    const x = span(wx0, pw), z = span(wz0, ph);
+    if (x.size <= 0 || z.size <= 0 || x.texels <= 0 || z.texels <= 0) return;
     c.imageSmoothingEnabled = true;
     c.imageSmoothingQuality = 'high';
-    for (const tl of t.tiles) {
-      const u0 = Math.max(tl.u0, ru0), u1 = Math.min(tl.u1, ru1);
-      const v0 = Math.max(tl.v0, rv0), v1 = Math.min(tl.v1, rv1);
-      if (u1 <= u0 || v1 <= v0) continue;
-      /* Image border → a px clear of the draw; seam → rounded; region cut → exact */
-      const cx0 = u0 === 0 ? Math.floor(devX(0)) - 1 : u0 === tl.u0 ? Math.round(devX(u0)) : 0;
-      const cx1 = u1 === n ? Math.ceil(devX(n)) + 1 : u1 === tl.u1 ? Math.round(devX(u1)) : b.pw;
-      const cz0 = v0 === 0 ? Math.floor(devZ(0)) - 1 : v0 === tl.v0 ? Math.round(devZ(v0)) : y0;
-      const cz1 = v1 === n ? Math.ceil(devZ(n)) + 1 : v1 === tl.v1 ? Math.round(devZ(v1)) : y1;
-      if (cx1 <= cx0 || cz1 <= cz0) continue;
-      const bw = tl.bmp.width, bh = tl.bmp.height;
-      const su0 = u0 === 0 ? 0 : Math.max(tl.bx, texX(cx0) - TILE_PAD);
-      const su1 = u1 === n ? n : Math.min(tl.bx + bw, texX(cx1) + TILE_PAD);
-      const sv0 = v0 === 0 ? 0 : Math.max(tl.by, texZ(cz0) - TILE_PAD);
-      const sv1 = v1 === n ? n : Math.min(tl.by + bh, texZ(cz1) + TILE_PAD);
-      const dx0 = devX(su0), dz0 = devZ(sv0);
-      c.save();
-      c.beginPath();
-      c.rect(cx0, cz0 - y0, cx1 - cx0, cz1 - cz0);
-      c.clip();
-      c.drawImage(tl.bmp, su0 - tl.bx, sv0 - tl.by, su1 - su0, sv1 - sv0,
-        dx0, dz0 - y0, devX(su1) - dx0, devZ(sv1) - dz0);
-      c.restore();
-    }
+    c.save();
+    c.beginPath();
+    c.rect(x.from, z.from, x.size, z.size);
+    c.clip();
+    c.drawImage(bmp, x.t0, z.t0, x.texels, z.texels, x.at, z.at, x.long, z.long);
+    c.restore();
   }
 
-  function bakeLayer(L, tier) {
+  function bakeGlow(tier) {
     if (!tier || !viewW || !viewH) return null;
     const tb = PERF ? performance.now() : 0;
-    if (PERF) pc[L === lmL ? 'lmRebake' : 'astRebake']++;
-    const layerCanvas = L.canvas;
-    const w = Math.ceil(viewW * LM_MARGIN), h = Math.ceil(viewH * LM_MARGIN);
-    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (PERF) pc.glowRebake++;
+    const w = viewW + margin() * 2, h = viewH + margin() * 2;
+    const pw = Math.round(w * softDpr), ph = Math.round(h * softDpr);
     /* Setting a canvas size reallocates it, even when unchanged */
-    const c = layerCanvas.getContext('2d');
-    const resized = layerCanvas.width !== pw || layerCanvas.height !== ph;
+    const c = glowLayerCanvas.getContext('2d', DRAWN);
+    const resized = glowLayerCanvas.width !== pw || glowLayerCanvas.height !== ph;
     if (resized) {
-      layerCanvas.width = pw;
-      layerCanvas.height = ph;
+      glowLayerCanvas.width = pw;
+      glowLayerCanvas.height = ph;
     } else {
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.clearRect(0, 0, pw, ph);
     }
-    if (layerCanvas.style.width !== w + 'px') layerCanvas.style.width = w + 'px';
-    if (layerCanvas.style.height !== h + 'px') layerCanvas.style.height = h + 'px';
+    fitCss(glowLayerCanvas, softDpr);
     const sp = Math.hypot(panVx, panVz);
     const lx = sp > 0.5 ? LEAD * (w - viewW) / 2 * panVx / sp : 0;
     const lz = sp > 0.5 ? LEAD * (h - viewH) / 2 * panVz / sp : 0;
-    const b = { tier, k, dpr, w, h, pw, ph, wx0: cx + (lx - w / 2) / k, wz0: cz + (lz - h / 2) / k, cx: 0, cz: 0, room: NaN };
+    const b = { tier, k, dpr: softDpr, w, h, pw, ph, wx0: cx + (lx - w / 2) / k, wz0: cz + (lz - h / 2) / k, cx: 0, cz: 0, room: NaN };
     b.cx = b.wx0 + w / 2 / k;
     b.cz = b.wz0 + h / 2 / k;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    drawRegion(c, b, 0, ph);
+    if (tier.stamped) stampStars(c, b);
+    c.globalCompositeOperation = 'lighter';
+    drawRegion(c, b);
+    c.globalCompositeOperation = 'source-over';
     if (PERF) {
       const ms = performance.now() - tb;
       pc.bakeMs += ms;
-      perfEvent((resized ? 'rebake+resize ' : 'rebake ') + tier.n, L.name, pw * ph, ms);
+      perfEvent((resized ? 'rebake+resize ' : 'rebake ') + tier.n, 'glow', pw * ph, ms);
     }
     return b;
   }
 
-  function positionLayer(L, zooming) {
-    const want = pickTier(L.tiers, k * dpr);
+  function positionGlow(zooming) {
+    const best = bestGlow();
+    let want = glow.tiers.find(({ src }) => src === best.src);
+    if (!want) {
+      const next = glowFailed.has(best.src) && !glow.tiers.length ? GLOW.find((t) => t !== best) : best;
+      if (!glowFailed.has(next.src)) loadGlow(next);
+    }
+    want ??= glow.tiers[0];
     if (!want) return;
-    let b = L.bake, s = 1;
+    if (glow.tiers.length > 1) spareTimer ||= setTimeout(dropSpare, SPARE_MS);
+    let b = glow.bake, s = 1;
     if (b) {
       s = k / b.k;
       const room = Math.min((b.w * s - viewW) / 2 - Math.abs((b.cx - cx) * k),
@@ -612,102 +735,30 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     }
     if (!b) {
       rasterFree = false;
-      const fresh = bakeLayer(L, want);
-      if (fresh) L.bake = fresh;
-      b = L.bake;
+      const fresh = bakeGlow(want);
+      if (fresh) glow.bake = fresh;
+      b = glow.bake;
       if (!b) return;
       s = k / b.k;
     }
     const tx = (b.cx - cx) * k + viewW / 2 - s * b.w / 2;
     const tz = (b.cz - cz) * k + viewH / 2 - s * b.h / 2;
     const tf = 'translate(' + tx.toFixed(1) + 'px,' + tz.toFixed(1) + 'px) scale(' + s.toFixed(4) + ')';
-    if (L.tf !== tf) { L.canvas.style.transform = tf; L.tf = tf; if (PERF) pc.layerTf++; }
-  }
-
-  /* At rest, a second canvas rasters the bake with the grade baked in, a band per frame, then swaps in */
-  const GRADE_IDLE_MS = 500;
-  const GRADE_BANDS = 12;
-  let gradeCanvas = null, gradeCtx = null, gradeScratch = null;
-  if (CANVAS_FILTER) {
-    gradeCanvas = lmLayerCanvas.cloneNode(false);
-    gradeCanvas.removeAttribute('id');
-    gradeCanvas.classList.add('gx-m2-baked');
-    gradeCanvas.style.display = 'none';
-    lmLayerCanvas.after(gradeCanvas);
-    /* Kept on the CPU: a filter on a GPU canvas reads the whole surface back first */
-    gradeCtx = gradeCanvas.getContext('2d', { willReadFrequently: true });
-  }
-  let gradeJob = null, gradedBake = null, gradeShown = false, gradeTf = '';
-  let lastMoveAt = 0;
-
-  function showGrade(on) {
-    if (gradeShown === on) return;
-    gradeShown = on;
-    gradeCanvas.style.display = on ? '' : 'none';
-    lmLayerCanvas.style.display = on ? 'none' : '';
-  }
-
-  function dropGrade() {
-    gradeJob = null;
-    gradedBake = null;
-    if (gradeShown) showGrade(false);
-  }
-
-  const gradeWanted = () => !!gradeCanvas && !!lmL.bake && gradedBake !== lmL.bake;
-
-  function stepGrade() {
-    const now = performance.now();
-    if (!gradeWanted() || settleAt || dragging || flyAnim || now - lastMoveAt < GRADE_IDLE_MS) return;
-    const b = lmL.bake;
-    if (!b.pw || !b.ph) return;
-    if (!gradeJob || gradeJob.bake !== b) {
-      gradeJob = { bake: b, row: 0 };
-      if (gradeCanvas.width !== b.pw || gradeCanvas.height !== b.ph) {
-        gradeCanvas.width = b.pw;
-        gradeCanvas.height = b.ph;
-      }
-    }
-    const band = Math.ceil(b.ph / GRADE_BANDS);
-    const y0 = gradeJob.row, h = Math.min(band, b.ph - y0);
-    if (!gradeScratch || gradeScratch.width < b.pw || gradeScratch.height < band) {
-      gradeScratch = document.createElement('canvas');
-      gradeScratch.width = b.pw;
-      gradeScratch.height = band;
-    }
-    const sc = gradeScratch.getContext('2d', { willReadFrequently: true });
-    sc.setTransform(1, 0, 0, 1, 0, 0);
-    sc.clearRect(0, 0, gradeScratch.width, gradeScratch.height);
-    drawRegion(sc, b, y0, y0 + h);
-    gradeCtx.setTransform(1, 0, 0, 1, 0, 0);
-    gradeCtx.clearRect(0, y0, b.pw, h);
-    gradeCtx.filter = LM_FILTER;
-    gradeCtx.drawImage(gradeScratch, 0, 0, b.pw, h, 0, y0, b.pw, h);
-    gradeCtx.filter = 'none';
-    gradeJob.row += h;
-    if (gradeJob.row >= b.ph) {
-      gradeJob = null;
-      gradedBake = b;
-      gradeCanvas.style.width = lmLayerCanvas.style.width;
-      gradeCanvas.style.height = lmLayerCanvas.style.height;
-      gradeCanvas.style.transform = gradeTf = lmL.tf;
-      showGrade(true);
-    }
-    if (PERF) {
-      const ms = performance.now() - now;
-      perfAdd('grade', ms);
-      perfEvent(gradedBake === b ? 'grade band+swap' : 'grade band', 'lightmap', b.pw * h, ms);
-    }
+    if (glow.tf !== tf) { glowLayerCanvas.style.transform = tf; glow.tf = tf; if (PERF) pc.layerTf++; }
   }
 
   function updateLayers() {
+    if (!viewW || !viewH) return;
     const zooming = settleAt !== 0;
     if (firmament.isReady()) {
       const g = firmamentGeom();
-      const drift = bgBakedSide ? Math.abs(g.side - bgBakedSide) / bgBakedSide : 1;
-      if (!bgBakedSide || (drift > (zooming ? 0.5 : 0.04) && takeRaster())) {
+      const drift = sky ? Math.abs(g.side - sky.side) / sky.side : 1;
+      if (!sky || !skyCovers(g) || (drift > (zooming ? 0.5 : 0.04) && takeRaster())) {
         rasterFree = false;
         const tb = PERF ? performance.now() : 0;
-        if (firmament.paintBase(bgLayerCanvas, g.side, dpr)) bgBakedSide = g.side;
+        const part = skyPart(k), all = skyPart(kMin);
+        firmament.paintBase(bgLayerCanvas, part, all, skyDpr);
+        sky = part;
         if (PERF) {
           const ms = performance.now() - tb;
           pc.bgRebake++;
@@ -715,16 +766,11 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
           perfEvent('repaint', 'background', bgLayerCanvas.width * bgLayerCanvas.height, ms);
         }
       }
-      if (bgBakedSide) {
-        const tf = 'translate(' + g.dx.toFixed(1) + 'px,' + g.dz.toFixed(1) + 'px) scale(' + (g.side / bgBakedSide).toFixed(4) + ')';
-        if (bgTf !== tf) { bgLayerCanvas.style.transform = tf; bgTf = tf; if (PERF) pc.layerTf++; }
-      }
+      const s = g.side / sky.side;
+      const tf = 'translate(' + (g.dx + sky.x * s).toFixed(1) + 'px,' + (g.dz + sky.y * s).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')';
+      if (bgTf !== tf) { bgLayerCanvas.style.transform = tf; bgTf = tf; if (PERF) pc.layerTf++; }
     }
-    const lmBefore = lmL.bake;
-    positionLayer(lmL, zooming);
-    if (lmL.bake !== lmBefore) dropGrade();
-    if (gradeShown && gradeTf !== lmL.tf) gradeCanvas.style.transform = gradeTf = lmL.tf;
-    positionLayer(astL, zooming);
+    positionGlow(zooming);
   }
 
   function drawRim(c, x0, y0, x1, y1) {
@@ -739,7 +785,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       if (PERF) pc.gradients++;
       vg.addColorStop(0, 'rgba(8,8,18,0)');
       vg.addColorStop(1, 'rgba(8,8,18,0.6)');
-      /* Even-odd paints only outside the rim, with no clip mask pass */
+      /* Even-odd avoids a clip mask pass */
       c.fillStyle = vg;
       c.beginPath();
       c.rect(x0, y0, x1 - x0, y1 - y0);
@@ -759,14 +805,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     c.stroke();
   }
 
-  /* False when the rect misses the stroke, inside included: sub-px dashes cost per circumference */
+  /* False also when the rect is wholly inside: sub-px dashes cost per circumference */
   function zoneTouches(ex, ez, a, b, rot, x0, y0, x1, y1) {
     const pad = 2;
     const co = Math.cos(rot), si = Math.sin(rot);
     const hx = Math.sqrt(a * a * co * co + b * b * si * si);
     const hz = Math.sqrt(a * a * si * si + b * b * co * co);
     if (ex + hx < x0 - pad || ex - hx > x1 + pad || ez + hz < y0 - pad || ez - hz > y1 + pad) return false;
-    /* All corners inside the ellipse scaled by rho: the rect clears its edge by pad */
     const rho = 1 - pad / Math.min(a, b);
     if (rho <= 0) return true;
     const rho2 = rho * rho;
@@ -799,183 +844,231 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     c.restore();
   }
 
-  /* Overscanned rim and zone cache: exact at rest, slid by whole device px mid-pan */
+  /* Overscanned cache: exact at rest, slid by whole layer px mid-pan */
   const vecCanvas = document.createElement('canvas');
-  const vecCtx = vecCanvas.getContext('2d');
-  const VEC_MARGIN = 1.5;
-  let vec = null;
+  vecCanvas.id = 'map2d-vectors';
+  vecCanvas.className = 'gx-map2d-layer gx-m2-vectors';
+  canvas.before(vecCanvas);
+  const vecCtx = vecCanvas.getContext('2d', DRAWN);
+  let vec = null, vecTf = '', vecShown = true;
+  function showVec(on) {
+    if (vecShown !== on) vecCanvas.style.display = on ? '' : 'none';
+    vecShown = on;
+  }
 
   function buildVec(lead) {
     const tb = PERF ? performance.now() : 0;
-    const ox = Math.round(canvas.width * (VEC_MARGIN - 1) / 2);
-    const oy = Math.round(canvas.height * (VEC_MARGIN - 1) / 2);
-    const pw = canvas.width + ox * 2, ph = canvas.height + oy * 2;
+    const ox = Math.round(margin() * softDpr), oy = ox;
+    const pw = Math.round(viewW * softDpr) + ox * 2, ph = Math.round(viewH * softDpr) + oy * 2;
     const resized = vecCanvas.width !== pw || vecCanvas.height !== ph;
     if (resized) {
       vecCanvas.width = pw;
       vecCanvas.height = ph;
-    } else {
-      vecCtx.setTransform(1, 0, 0, 1, 0, 0);
-      vecCtx.clearRect(0, 0, pw, ph);
-    }
+    } else wipe(vecCtx);
+    fitCss(vecCanvas, softDpr);
     const sp = lead ? Math.hypot(panVx, panVz) : 0;
     const lx = sp > 0.5 ? Math.round(LEAD * ox * panVx / sp) : 0;
     const ly = sp > 0.5 ? Math.round(LEAD * oy * panVz / sp) : 0;
     const ex = ox - lx, ey = oy - ly;
-    vecCtx.setTransform(dpr, 0, 0, dpr, ex, ey);
-    drawRim(vecCtx, -ex / dpr, -ey / dpr, (pw - ex) / dpr, (ph - ey) / dpr);
-    drawZones(vecCtx, -ex / dpr, -ey / dpr, (pw - ex) / dpr, (ph - ey) / dpr);
-    vec = { cx, cz, k, dpr, cw: canvas.width, ch: canvas.height, ox, oy, lx, ly, room: NaN };
+    vecCtx.setTransform(softDpr, 0, 0, softDpr, ex, ey);
+    drawRim(vecCtx, -ex / softDpr, -ey / softDpr, (pw - ex) / softDpr, (ph - ey) / softDpr);
+    drawZones(vecCtx, -ex / softDpr, -ey / softDpr, (pw - ex) / softDpr, (ph - ey) / softDpr);
+    usePen(vecCtx, -ex, -ey, softDpr);
+    drawOrbits(true, -ex / softDpr, -ey / softDpr, (pw - ex) / softDpr, (ph - ey) / softDpr);
+    drawLanes(true, -ex / softDpr, -ey / softDpr, (pw - ex) / softDpr, (ph - ey) / softDpr);
+    usePen(ctx, 0, 0);
+    vec = { cx, cz, k, dpr: softDpr, cw: canvas.width, ch: canvas.height, ox, oy, lx, ly, room: NaN };
     if (PERF) {
       pc.vecBuilds++;
       perfEvent(resized ? 'vector cache+resize' : 'vector cache', 'rim+zones', pw * ph, performance.now() - tb);
     }
   }
 
-  function blitVec(dx, dy) {
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(vecCanvas, vec.ox + dx, vec.oy + dy, canvas.width, canvas.height,
-      0, 0, canvas.width, canvas.height);
-    ctx.restore();
-    if (PERF) pc.vecBlits++;
+  /* Whole layer px, or it blurs */
+  function placeVec(dx, dy) {
+    const tf = 'translate(' + -(vec.ox + dx) / softDpr + 'px,' + -(vec.oy + dy) / softDpr + 'px)';
+    if (vecTf !== tf) vecCanvas.style.transform = vecTf = tf;
   }
 
   function drawStaticVectors(settled, kChanged) {
-    /* drawImage throws on a zero-size source (collapsed window) */
     if (!canvas.width || !canvas.height) return;
-    if (kChanged) {
+    const direct = kChanged || mapFilter.animating();
+    showVec(!direct);
+    if (direct) {
       /* Every zoom frame is a new scale, so a cache only adds a copy */
+      vec = null;
       drawRim(ctx, 0, 0, viewW, viewH);
       drawZones(ctx, 0, 0, viewW, viewH);
+      drawOrbits(true, 0, 0, viewW, viewH);
+      drawLanes(true, 0, 0, viewW, viewH);
       return;
     }
-    if (vec && vec.k === k && vec.dpr === dpr && vec.cw === canvas.width && vec.ch === canvas.height) {
-      const kd = k * dpr;
+    if (vec && vec.k === k && vec.dpr === softDpr && vec.cw === canvas.width && vec.ch === canvas.height) {
+      const kd = k * softDpr;
       const dx = Math.round((cx - vec.cx) * kd) - vec.lx, dy = Math.round((cz - vec.cz) * kd) - vec.ly;
       const room = Math.min(vec.ox - Math.abs(dx), vec.oy - Math.abs(dy));
       const rate = vec.room - room;
       vec.room = room;
       const exact = vec.cx === cx && vec.cz === cz;
-      const rebuild = room < 0 || (settled ? !exact && takeRaster() : softRoom(room, rate) && takeRaster());
+      const rebuild = room < 0 || (settled ? !exact && takeRaster() : softRoom(room / softDpr, rate / softDpr) && takeRaster());
       if (!rebuild) {
-        blitVec(dx, dy);
+        placeVec(dx, dy);
         return;
       }
     }
     rasterFree = false;
     buildVec(!settled);
-    blitVec(-vec.lx, -vec.ly);
+    placeVec(-vec.lx, -vec.ly);
   }
 
-  function drawOrbits(mapScale) {
-    const alpha = Math.min(1, Math.max(0, (mapScale - 5) / 3));
-    if (alpha <= 0) return;
+  /* The store's last row and column can lie past viewW and viewH */
+  function wipe(c) {
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    c.restore();
+  }
+
+  function usePen(c, x, y, density = dpr) {
+    pen = c;
+    penX = x;
+    penY = y;
+    penDpr = density;
+    c.setTransform(density, 0, 0, density, -x, -y);
+  }
+
+  const orbitAlpha = () => Math.min(1, Math.max(0, (k / K_DEFAULT - 5) / 3));
+
+  function eachOrbit(still, x0, y0, x1, y1, each) {
     const data = systems.getData();
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.lineWidth = 3;
-    const margin = 50 * k;
     for (const id in data.bodies) {
       const body = data.bodies[id];
-      if (!body.parentId || body.position) continue;
-      const vis = mapFilter.alpha(id);
-      if (vis <= 0) continue;
+      if (!body.parentId || body.position || mapFilter.alpha(id) <= 0) continue;
       const meta = systems.getBodyMeta(id);
-      if (!meta?.orbital) continue;
+      if (!meta?.orbital || !!data.bodies[meta.parentId]?.position !== still) continue;
       const pp = positions.get(meta.parentId);
       if (!pp) continue;
       const px = sx(pp.x), pz = sz(pp.z);
-      const reach = meta.orbital.a * (1 + meta.orbital.e) * k;
-      if (px + reach < -margin || px - reach > viewW + margin ||
-          pz + reach < -margin || pz - reach > viewH + margin) continue;
-      /* Parent-local, in map units */
+      const reach = meta.orbital.a * (1 + meta.orbital.e) * k + 2;
+      if (px + reach < x0 || px - reach > x1 || pz + reach < y0 || pz - reach > y1) continue;
+      each(id, px, pz, reach);
+    }
+  }
+
+  function drawOrbits(still, x0, y0, x1, y1) {
+    const alpha = orbitAlpha();
+    if (alpha <= 0) return;
+    pen.save();
+    pen.strokeStyle = 'rgba(255,255,255,0.12)';
+    eachOrbit(still, x0, y0, x1, y1, (id, px, pz) => {
       let path = orbitCache.get(id);
       if (!path) {
         const pts = systems.sampleOrbitXZ(id);
-        if (!pts) continue;
+        if (!pts) return;
         path = new Path2D();
         path.moveTo(pts[0], pts[1]);
         for (let i = 2; i < pts.length; i += 2) path.lineTo(pts[i], pts[i + 1]);
         path.closePath();
         orbitCache.set(id, path);
       }
-      ctx.save();
-      ctx.translate(px, pz);
-      ctx.scale(k, k);
-      ctx.lineWidth = 3 / k;
-      ctx.globalAlpha = alpha * vis;
-      ctx.stroke(path);
-      ctx.restore();
-    }
-    ctx.restore();
+      pen.save();
+      pen.translate(px, pz);
+      pen.scale(k, k);
+      pen.lineWidth = 3 / k;
+      pen.globalAlpha = alpha * mapFilter.alpha(id);
+      pen.stroke(path);
+      pen.restore();
+    });
+    pen.restore();
   }
 
-  /* In map units, so it survives pans and zooms; the uniform transform keeps Firefox's AA-stroke fast path */
-  function laneGradient(lane, x1, z1, x2, z2) {
-    let lc = laneCache.get(lane);
-    if (!lc || lc.x1 !== x1 || lc.z1 !== z1 || lc.x2 !== x2 || lc.z2 !== z2) {
-      const voidHit = segCircleT(x1, z1, x2, z2, CORE_VOID_R);
-      let stops;
-      if (voidHit) {
-        const [t0, t1] = voidHit;
-        stops = [
-          0, laneColorAt(0, 1),
-          Math.max(0, t0 - 0.02), laneColorAt(t0, 1),
-          t0, laneColorAt(t0, 0.25),
-          t1, laneColorAt(t1, 0.25),
-          Math.min(1, t1 + 0.02), laneColorAt(t1, 1),
-          1, laneColorAt(1, 1)
-        ];
-      } else {
-        stops = [0, laneColorAt(0, 1), 0.5, laneColorAt(0.5, 1), 1, laneColorAt(1, 1)];
-      }
-      const grad = ctx.createLinearGradient(x1, z1, x2, z2);
-      if (PERF) pc.gradients++;
-      for (let i = 0; i < stops.length; i += 2) grad.addColorStop(stops[i], stops[i + 1]);
-      lc = { x1, z1, x2, z2, grad };
-      laneCache.set(lane, lc);
+  /* In lane space, 0 to 1, so a moving lane keeps it. Lanes clear of the core void share one. */
+  let plainLane = null;
+  function laneGradient(l) {
+    const { from, to } = l, hit = segCircleT(from.x, from.z, to.x, to.z, CORE_VOID_R);
+    if (!hit && plainLane) return plainLane;
+    if (hit && l.t0 === hit[0] && l.t1 === hit[1]) return l.grad;
+    const grad = ctx.createLinearGradient(0, 0, 1, 0), stop = (t, alpha, at = t) => grad.addColorStop(at, laneColorAt(t, alpha));
+    if (PERF) pc.gradients++;
+    stop(0, 1);
+    if (hit) {
+      const [t0, t1] = hit;
+      stop(t0, 1, Math.max(0, t0 - 0.02));
+      stop(t0, 0.25);
+      stop(t1, 0.25);
+      stop(t1, 1, Math.min(1, t1 + 0.02));
+      Object.assign(l, { t0, t1, grad });
+    } else {
+      stop(0.5, 1);
+      plainLane = grad;
     }
-    return lc.grad;
+    stop(1, 1);
+    return grad;
   }
 
-  function drawLanes() {
+  /* In drawing order. A lane over something that moves stops being still for good. */
+  let lanes = null;
+  function layLanes() {
     const data = systems.getData();
-    ctx.save();
-    ctx.globalAlpha = 0.6;
-    const kd = k * dpr;
-    ctx.setTransform(kd, 0, 0, kd, (viewW / 2 - cx * k) * dpr, (viewH / 2 - cz * k) * dpr);
-    ctx.lineWidth = 2 / k;
+    lanes = [];
     for (const laneId in data.hyperlanes) {
       const lane = data.hyperlanes[laneId];
-      const fromId = systems.getPreferStation(lane.fromId);
-      const toId = systems.getPreferStation(lane.toId);
-      const from = positions.get(fromId);
-      const to = positions.get(toId);
-      if (!from || !to) continue;
-
-      const x1 = from.x, z1 = from.z;
-      const x2 = to.x, z2 = to.z;
-      if (Math.hypot(x2 - x1, z2 - z1) < 1e-6) continue;
-
-      const sx1 = sx(x1), sz1 = sz(z1), sx2 = sx(x2), sz2 = sz(z2);
-      if (Math.max(sx1, sx2) < 0 || Math.min(sx1, sx2) > viewW ||
-          Math.max(sz1, sz2) < 0 || Math.min(sz1, sz2) > viewH) continue;
-
-      ctx.strokeStyle = laneGradient(lane, x1, z1, x2, z2);
-      ctx.beginPath();
-      ctx.moveTo(x1, z1);
-      ctx.lineTo(x2, z2);
-      ctx.stroke();
+      const a = systems.getPreferStation(lane.fromId), b = systems.getPreferStation(lane.toId);
+      const from = positions.get(a), to = positions.get(b);
+      if (from && to) lanes.push({ a, b, from, to, x1: NaN, z1: NaN, x2: NaN, z2: NaN, still: !!data.bodies[a].position && !!data.bodies[b].position });
     }
-    ctx.restore();
   }
 
+  const side = (l, x, z) => (l.to.x - l.from.x) * (z - l.from.z) - (l.to.z - l.from.z) * (x - l.from.x);
+  /* Lanes that meet at a body have one color there, so either can be on top */
+  const crosses = (l, m) => l.a !== m.a && l.a !== m.b && l.b !== m.a && l.b !== m.b &&
+    side(l, m.from.x, m.from.z) * side(l, m.to.x, m.to.z) <= 0 && side(m, l.from.x, l.from.z) * side(m, l.to.x, l.to.z) <= 0;
+  function nears(l, x, z, reach) {
+    const dx = l.to.x - l.from.x, dz = l.to.z - l.from.z;
+    const t = Math.max(0, Math.min(1, ((x - l.from.x) * dx + (z - l.from.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(l.from.x + dx * t - x, l.from.z + dz * t - z) < reach;
+  }
+
+  const loops = [];
+  function sortLanes() {
+    if (!lanes) layLanes();
+    loops.length = 0;
+    if (orbitAlpha() > 0) eachOrbit(false, 0, 0, viewW, viewH, (id, px, pz, reach) => loops.push([wx(px), wz(pz), reach / k]));
+    lanes.forEach((l, i) => {
+      if (!l.still) return;
+      const { from, to } = l;
+      if (loops.some(([x, z, reach]) => nears(l, x, z, reach))) l.still = false;
+      for (let j = 0; j < i && l.still; j++) if (!lanes[j].still && crosses(l, lanes[j])) l.still = false;
+      if (l.still && l.x1 === from.x && l.z1 === from.z && l.x2 === to.x && l.z2 === to.z) return;
+      l.x1 = from.x; l.z1 = from.z; l.x2 = to.x; l.z2 = to.z;
+      vec = null;
+    });
+  }
+
+  function drawLanes(still, x0, y0, x1, y1) {
+    pen.save();
+    pen.globalAlpha = 0.6;
+    for (const l of lanes) {
+      const { from, to } = l, long = Math.hypot(to.x - from.x, to.z - from.z);
+      if (l.still !== still || long < 1e-6) continue;
+      const ax = sx(from.x), az = sz(from.z), bx = sx(to.x), bz = sz(to.z);
+      if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(az, bz) < y0 || Math.min(az, bz) > y1) continue;
+      const dx = (bx - ax) * penDpr, dz = (bz - az) * penDpr;
+      pen.setTransform(dx, dz, -dz, dx, ax * penDpr - penX, az * penDpr - penY);
+      pen.lineWidth = 2 / k / long;
+      pen.strokeStyle = laneGradient(l);
+      pen.beginPath();
+      pen.moveTo(0, 0);
+      pen.lineTo(1, 0);
+      pen.stroke();
+    }
+    pen.restore();
+  }
+
+  const fadesClose = (id, info) => info.tier === 'landmark' && id !== 'smbh' && !mapFilter.found(id);
   function dotAlpha(id, info, mapScale) {
-    if (id !== selectedId && id !== trackedId && mapScale < (DOT_SHOW[info.tier] ?? 0)) return 0;
-    if (info.tier === 'landmark' && id !== 'smbh' && mapScale > LANDMARK_FADE) {
+    if (id !== selectedId && id !== trackedId && !mapFilter.found(id) && mapScale < (DOT_SHOW[info.tier] ?? 0)) return 0;
+    if (fadesClose(id, info) && mapScale > LANDMARK_FADE) {
       return Math.max(0, 1 - (mapScale - LANDMARK_FADE));
     }
     return mapFilter.alpha(id);
@@ -985,10 +1078,16 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const show = Math.max(DOT_SHOW[info.tier] ?? 0, 1);
     const grow = Math.min(DOT_GROW_CAP[info.tier] ?? 2,
       1 + Math.max(0, mapScale - show) * DOT_GROW_RATE);
-    return (info.size * grow * (info.boost ?? 1)) / 2;
+    return Math.max((info.size * grow * (info.boost ?? 1)) / 2, stations?.radius(info, mapScale * K_DEFAULT) ?? 0);
   }
 
   const smbhRadius = (mapScale) => 18 + Math.min(mapScale, 20) * 1.35;
+  /* Rings draw over the hole's glow, so one there can't go on the canvas below it */
+  const ringOnHole = () => [selectedId, hoveredId].some((id) => {
+    const p = id && id !== 'smbh' && movesId(id) && positions.get(id), hole = positions.get('smbh');
+    /* 7 covers the ring's gap and stroke */
+    return p && hole && Math.hypot(p.x - hole.x, p.z - hole.z) * k < smbhRadius(k / K_DEFAULT) * 3.5 + dotRadius(bodyInfo(id), k / K_DEFAULT) + 7;
+  });
 
   /* Gradients in local space, drawn under a translate, survive pans */
   let smbhGlow = null, smbhGlowR = NaN;
@@ -1031,7 +1130,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     ctx.restore();
   }
 
-  /* A dot's color without its faction */
   function plainRgb(id) {
     const { bodies } = systems.getData(), body = bodies[id];
     if (!body.factionId) return bodyInfo(id).rgb;
@@ -1056,7 +1154,6 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   }
 
   const portraits = new Map();
-  /* null until it loads */
   function portraitImage(src) {
     let img = portraits.get(src);
     if (img === undefined) {
@@ -1074,7 +1171,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   }
 
   const boosts = new Map();
-  let boostAt = 0;
+  let boostAt = 0, boostRev = 0;
   function stepBoosts() {
     const now = performance.now();
     const dt = boostAt ? Math.min(0.1, (now - boostAt) / 1000) : 0;
@@ -1088,6 +1185,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       let next = v + (target - v) * ease;
       if (Math.abs(target - next) < 0.002) next = target;
       if (info) info.boost = next;
+      if (next !== v) boostRev++;
       if (next === target && id !== selectedId) boosts.delete(id);
       else boosts.set(id, next);
       if (next !== target) active = true;
@@ -1096,86 +1194,250 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return active;
   }
 
-  function drawDots(mapScale) {
-    const plain = mapFilter.plain(), zoomT = Math.max(0, Math.min(1, (mapScale - 4) / 11));
-    const rim = 'rgba(10,10,20,0.75)';
-    positions.forEach((p, id) => {
-      if (id === 'smbh') return;
-      const info = bodyInfo(id);
-      if (!info) return;
-      const alpha = dotAlpha(id, info, mapScale);
+  /* In drawing order; reach is in CSS px */
+  const marks = [], markPool = [];
+  let hoverMark = null;
+  function collectMarks(mapScale) {
+    marks.length = 0;
+    hoverMark = null;
+    const add = (p, id) => {
+      const info = bodyInfo(id), alpha = info ? dotAlpha(id, info, mapScale) : 0;
       if (alpha <= 0) return;
-      const px = sx(p.x), pz = sz(p.z);
-      const r = dotRadius(info, mapScale);
-      const pad = Math.max(20, r * 3);
-      if (px < -pad || px > viewW + pad || pz < -pad || pz > viewH + pad) return;
-      dotColors(info, id, zoomT, plain);
-      ctx.globalAlpha = alpha;
-
-      if (info.tier === 'star' || info.tier === 'landmark') {
-        const gr = r * 3;
-        if (!info.halo || info.haloR !== r) {
-          const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, gr);
-          if (PERF) pc.gradients++;
-          glow.addColorStop(0, info.halo0);
-          glow.addColorStop(0.5, info.halo1);
-          glow.addColorStop(1, info.halo2);
-          info.halo = glow;
-          info.haloR = r;
-        }
-        ctx.setTransform(dpr, 0, 0, dpr, px * dpr, pz * dpr);
-        ctx.fillStyle = info.halo;
-        ctx.beginPath();
-        ctx.arc(0, 0, gr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-
-      ctx.fillStyle = info.fill;
-      ctx.strokeStyle = rim;
-      ctx.lineWidth = 1;
-      const img = info.portrait && portraitImage(info.portrait);
-      if (img) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(px, pz, r, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(img, px - r, pz - r, r * 2, r * 2);
-        ctx.restore();
-        ctx.strokeStyle = info.fill;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(px, pz, r, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (info.tier === 'gng') {
-        const s = r * 2;
-        ctx.fillRect(px - r, pz - r, s, s);
-        ctx.strokeRect(px - r, pz - r, s, s);
-      } else {
-        ctx.beginPath();
-        ctx.arc(px, pz, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    });
-    ctx.globalAlpha = 1;
+      const x = sx(p.x), y = sz(p.z), r = dotRadius(info, mapScale), pad = Math.max(20, r * 3);
+      if (x < -pad || x > viewW + pad || y < -pad || y > viewH + pad) return;
+      const open = stations?.open(info, k) ?? 0, home = open > 0 && stations.homeOf(id);
+      const m = markPool[marks.length] ??= {};
+      const halo = open < 1 && (info.tier === 'star' || info.tier === 'landmark');
+      m.reach = Math.max(halo ? r * 3 : r * 1.5 + 3, ringed(id) ? r + 7 : 0, home?.lined ? Math.hypot(home.x - p.x, home.z - p.z) * k + 4 : 0);
+      m.id = id; m.info = info; m.p = p; m.alpha = alpha; m.x = x; m.y = y; m.r = r; m.open = open;
+      marks.push(m);
+      if (id === hoveredId) hoverMark = m;
+    };
+    positions.forEach((p, id) => { if (id !== selectedId && id !== 'smbh') add(p, id); });
+    const picked = selectedId !== 'smbh' && positions.get(selectedId);
+    if (picked) add(picked, selectedId);
   }
 
-  function drawRing(id, pad, alpha, mapScale) {
-    const p = positions.get(id);
+  const ringed = (id) => id === selectedId || id === hoveredId;
+  function drawMarks(which, time) {
+    const mapScale = k / K_DEFAULT, plain = mapFilter.plain(), zoomT = Math.max(0, Math.min(1, (mapScale - 4) / 11));
+    for (const m of marks) if (which(m)) drawDot(m, zoomT, plain, time);
+    pen.globalAlpha = 1;
+  }
+
+  function drawDot({ id, info, p, alpha, x: px, y: pz, r, open }, zoomT, plain, time) {
+    dotColors(info, id, zoomT, plain);
+
+    if ((info.tier === 'star' || info.tier === 'landmark') && open < 1) {
+      const gr = r * 3;
+      if (!info.halo || info.haloR !== r) {
+        info.halo = pen.createRadialGradient(0, 0, r * 0.4, 0, 0, gr);
+        if (PERF) pc.gradients++;
+        info.halo.addColorStop(0, info.halo0);
+        info.halo.addColorStop(0.5, info.halo1);
+        info.halo.addColorStop(1, info.halo2);
+        info.haloR = r;
+      }
+      pen.globalAlpha = alpha * (1 - open);
+      pen.setTransform(penDpr, 0, 0, penDpr, px * penDpr - penX, pz * penDpr - penY);
+      pen.fillStyle = info.halo;
+      pen.beginPath();
+      pen.arc(0, 0, gr, 0, Math.PI * 2);
+      pen.fill();
+      pen.setTransform(penDpr, 0, 0, penDpr, -penX, -penY);
+    }
+
+    pen.globalAlpha = alpha;
+    if (open > 0) {
+      stations.draw(pen, info, { p, x: px, y: pz, r, k, dpr: penDpr, plain, open, time, penX, penY });
+      return;
+    }
+    pen.fillStyle = info.fill;
+    pen.strokeStyle = 'rgba(10,10,20,0.75)';
+    pen.lineWidth = 1;
+    const img = info.portrait && portraitImage(info.portrait);
+    if (img) {
+      /* A clip would cost Chromium a multisampled copy of the canvas, 75 MB on a phone */
+      const hw = img.naturalWidth / 2, hh = img.naturalHeight / 2;
+      pen.save();
+      pen.translate(px, pz);
+      pen.scale(r / hw, r / hh);
+      pen.translate(-hw, -hh);
+      pen.fillStyle = img.pattern ??= ctx.createPattern(img, 'no-repeat');
+      pen.beginPath();
+      pen.ellipse(hw, hh, hw, hh, 0, 0, Math.PI * 2);
+      pen.fill();
+      pen.restore();
+      pen.strokeStyle = info.fill;
+      pen.lineWidth = 1.5;
+      pen.beginPath();
+      pen.arc(px, pz, r, 0, Math.PI * 2);
+      pen.stroke();
+    } else if (info.tier === 'gng') {
+      const s = r * 2;
+      pen.fillRect(px - r, pz - r, s, s);
+      pen.strokeRect(px - r, pz - r, s, s);
+    } else {
+      pen.beginPath();
+      pen.arc(px, pz, r, 0, Math.PI * 2);
+      pen.fill();
+      pen.stroke();
+    }
+  }
+
+  function aimFocus() {
+    const toX = focusAt.x === null ? 0 : focusAt.x - viewW / 2;
+    const toY = focusAt.y === null ? 0 : focusAt.y - viewH / 2;
+    if (toX === focus.toX && toY === focus.toY) return;
+    focus.toX = toX;
+    focus.toY = toY;
+    markDirty();
+  }
+
+  function stepFocus() {
+    if (focus.x === focus.toX && focus.y === focus.toY) return false;
+    const now = performance.now(), dt = focus.step ? Math.min(0.1, (now - focus.step) / 1000) : 0;
+    const ease = 1 - Math.exp(-dt / BOOST_TAU);
+    focus.step = now;
+    focus.x += (focus.toX - focus.x) * ease;
+    focus.y += (focus.toY - focus.y) * ease;
+    if (!flyAnim && trackedId && !calm.matches && Math.hypot(focus.toX - focus.x, focus.toY - focus.y) >= 0.25) return true;
+    snapFocus();
+    return false;
+  }
+
+  function snapFocus() {
+    focus.x = focus.toX;
+    focus.y = focus.toY;
+    focus.step = 0;
+  }
+
+  function drawRing(id, pad, alpha) {
+    const p = positions.get(id), mapScale = k / K_DEFAULT;
     if (!p) return;
     const info = bodyInfo(id);
     const base = id === 'smbh' ? smbhRadius(mapScale) : info ? dotRadius(info, mapScale) : 4;
     const radius = base + pad;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = info?.spectral || info?.color || '#fff';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(sx(p.x), sz(p.z), radius, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    pen.save();
+    pen.globalAlpha = alpha;
+    pen.strokeStyle = info?.spectral || info?.color || '#fff';
+    pen.lineWidth = 1.5;
+    pen.beginPath();
+    pen.arc(sx(p.x), sz(p.z), radius, 0, Math.PI * 2);
+    pen.stroke();
+    pen.restore();
   }
+  function drawRings(which) {
+    if (hoveredId && hoveredId !== selectedId && which(hoveredId)) drawRing(hoveredId, 3.5, 0.6);
+    if (selectedId && which(selectedId)) drawRing(selectedId, 5, 0.9);
+  }
+
+  /* When only the clock moves, only moving marks and those they touch redraw, here, below the main canvas */
+  const moversCanvas = document.createElement('canvas');
+  moversCanvas.className = 'gx-map2d-layer gx-m2-vectors';
+  canvas.before(moversCanvas);
+  const moversCtx = moversCanvas.getContext('2d', DRAWN);
+  /* CSS px */
+  const spread = { x: 0, y: 0, w: 0, h: 0 };
+  let resting = false, restTick = NaN, moversShown = true;
+  const covered = new Set();
+  const moves = (m) => !m.info.fixed || covered.has(m.id);
+
+  function showMovers(on) {
+    if (moversShown !== on) moversCanvas.style.display = on ? '' : 'none';
+    moversShown = on;
+  }
+
+  const touches = (m, n) => Math.hypot(m.x - n.x, m.y - n.y) <= m.reach + n.reach + 2;
+  function coverMarks() {
+    let more = false, again;
+    do {
+      again = false;
+      for (let i = marks.length - 1; i >= 0; i--) {
+        const m = marks[i];
+        if (moves(m)) continue;
+        /* A hover ring covers marks drawn after its body too, so covering one can cover others */
+        let under = hoverMark && hoverMark !== m && moves(hoverMark) && touches(m, hoverMark);
+        for (let j = i + 1; j < marks.length && !under; j++) under = moves(marks[j]) && touches(m, marks[j]);
+        if (!under) continue;
+        covered.add(m.id);
+        more = again = true;
+      }
+    } while (again);
+    return more;
+  }
+
+  const box = [0, 0, 0, 0];
+  function grow(x0, y0, x1, y1) {
+    box[0] = Math.min(box[0], Math.max(0, x0)); box[1] = Math.min(box[1], Math.max(0, y0));
+    box[2] = Math.max(box[2], Math.min(viewW, x1)); box[3] = Math.max(box[3], Math.min(viewH, y1));
+  }
+  function growAround(x, y, reach) {
+    if (x + reach > 0 && x - reach < viewW && y + reach > 0 && y - reach < viewH) grow(x - reach, y - reach, x + reach, y + reach);
+  }
+  function growAlong(ax, ay, bx, by) {
+    let t0 = 0, t1 = 1;
+    for (const [from, run, size] of [[ax, bx - ax, viewW], [ay, by - ay, viewH]]) {
+      if (!run) {
+        if (from < -2 || from > size + 2) return;
+        continue;
+      }
+      const a = (-2 - from) / run, b = (size + 2 - from) / run;
+      t0 = Math.max(t0, Math.min(a, b));
+      t1 = Math.min(t1, Math.max(a, b));
+    }
+    if (t0 >= t1) return;
+    const x0 = ax + (bx - ax) * t0, x1 = ax + (bx - ax) * t1, y0 = ay + (by - ay) * t0, y1 = ay + (by - ay) * t1;
+    grow(Math.min(x0, x1) - 2, Math.min(y0, y1) - 2, Math.max(x0, x1) + 2, Math.max(y0, y1) + 2);
+  }
+
+  function fitMovers() {
+    box[0] = box[1] = Infinity;
+    box[2] = box[3] = -Infinity;
+    if (orbitAlpha() > 0) eachOrbit(false, 0, 0, viewW, viewH, (id, px, pz, reach) => growAround(px, pz, reach));
+    for (const l of lanes) if (!l.still) growAlong(sx(l.from.x), sz(l.from.z), sx(l.to.x), sz(l.to.z));
+    for (const m of marks) if (moves(m)) growAround(m.x, m.y, m.reach);
+    if (box[0] >= box[2] || box[1] >= box[3]) return false;
+    const [x0, y0, x1, y1] = box;
+    /* 100 covers the room added below */
+    const loose = spread.w * spread.h > (x1 - x0 + 100) * (y1 - y0 + 100) * 1.5;
+    if (!loose && x0 >= spread.x && y0 >= spread.y && x1 <= spread.x + spread.w && y1 <= spread.y + spread.h) return true;
+    const room = 24, down = (v) => Math.floor(Math.max(0, v - room) / whole) * whole, up = (v, end) => Math.ceil(Math.min(end, v + room) / whole) * whole;
+    spread.x = down(x0);
+    spread.y = down(y0);
+    spread.w = up(x1, viewW) - spread.x;
+    spread.h = up(y1, viewH) - spread.y;
+    moversCanvas.width = Math.round(spread.w * dpr);
+    moversCanvas.height = Math.round(spread.h * dpr);
+    fitCss(moversCanvas, dpr);
+    moversCanvas.style.transform = 'translate(' + spread.x + 'px,' + spread.y + 'px)';
+    return true;
+  }
+
+  function drawAtRest(time) {
+    const mapScale = k / K_DEFAULT, tick = stations?.tick(time) ?? 0;
+    if (!resting) covered.clear();
+    if (coverMarks() || !resting || tick !== restTick) {
+      wipe(ctx);
+      drawMarks((m) => !moves(m), time);
+      drawSMBH(mapScale);
+      drawRings((id) => id === 'smbh' || !movesId(id));
+      drawMeasure();
+      restTick = tick;
+      resting = true;
+    }
+    const some = fitMovers();
+    showMovers(some);
+    if (!some) return;
+    usePen(moversCtx, Math.round(spread.x * dpr), Math.round(spread.y * dpr));
+    wipe(pen);
+    drawOrbits(false, 0, 0, viewW, viewH);
+    drawLanes(false, 0, 0, viewW, viewH);
+    drawMarks(moves, time);
+    drawRings((id) => id !== 'smbh' && movesId(id));
+    usePen(ctx, 0, 0);
+  }
+  const movesId = (id) => !bodyInfo(id)?.fixed || covered.has(id);
 
   /* All writes, then all reads: one layout flush per batch */
   function createLabels(ids) {
@@ -1218,10 +1480,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       zoneEls.push({ el, x: zone.position.x, z: zone.position.z, w: 0, h: 0, tx: NaN, ty: NaN, rect: [0, 0, 0, 0] });
     }
     staticLabelLayer.appendChild(frag);
+    measureZones();
+  }
+
+  function measureZones() {
     for (const zl of zoneEls) { zl.w = zl.el.offsetWidth; zl.h = zl.el.offsetHeight; }
   }
 
-  /* Writes the label's top-left, in screen px, to out[0..1] */
   const spot = [0, 0];
   function labelSpot(id, info, L, px, pz, mapScale, out) {
     const dotR = dotRadius(info, mapScale) + 1;
@@ -1243,11 +1508,17 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   function labelAlpha(id, info, mapScale) {
     const th = LABEL_SHOW[info.tier] ?? 0;
     const base = LABEL_OPACITY[info.tier] ?? 0.7;
-    let a = th === 0 ? base : Math.min(1, (mapScale - th) / (LABEL_FADE_RANGE[info.tier] ?? 2)) * base;
-    if (info.tier === 'landmark' && id !== 'smbh' && mapScale > LANDMARK_FADE) {
+    let a = th === 0 || mapFilter.found(id) ? base : Math.min(1, (mapScale - th) / (LABEL_FADE_RANGE[info.tier] ?? 2)) * base;
+    if (fadesClose(id, info) && mapScale > LANDMARK_FADE) {
       a = Math.max(0, 1 - (mapScale - LANDMARK_FADE)) * base;
     }
     return a;
+  }
+
+  /* A paused map draws no second pass to bring a label back */
+  function forgetHidden() {
+    declutter.clear();
+    lastDeclutterAt = 0;
   }
 
   /* A hidden label needs 2 clear passes to come back, or it flickers */
@@ -1307,7 +1578,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       const c = candPool[n] || (candPool[n] = { id: '', info: null, L: null, a: 0, px: 0, pz: 0, prio: 0, rect: [0, 0, 0, 0] });
       n++;
       c.id = id; c.info = info; c.a = a; c.px = px; c.pz = pz;
-      c.prio = forced ? 0 : (LABEL_PRIO[info.tier] ?? 9);
+      c.prio = forced ? 0 : mapFilter.found(id) ? FOUND_PRIO : (LABEL_PRIO[info.tier] ?? 9);
       c.L = labelEls.get(id) || null;
       if (!c.L) missing.push(id);
     });
@@ -1362,10 +1633,14 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   const fmtLy = (ly) => Math.round(ly).toLocaleString() + ' ly';
 
+  const measureRests = () => !measurePts.length || (measureDone && measurePts.every((p) => !p.id || bodyInfo(p.id)?.fixed));
+
   function drawMeasure() {
     if (!measurePts.length) return;
     const pts = measurePts.map(measurePt).filter(Boolean);
     if (!pts.length) return;
+    /* Distances run from the station, not from where its sprite sits */
+    const homes = measurePts.filter(measurePt).map((p) => stations?.homeOf(p.id) ?? measurePt(p));
     ctx.save();
     ctx.strokeStyle = 'rgba(92,225,230,0.9)';
     ctx.fillStyle = 'rgba(92,225,230,0.9)';
@@ -1391,12 +1666,12 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       ctx.fillText(fmtLy(d), mx, my - 5);
     };
     for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i];
-      segLabel(a.x, a.z, b.x, b.z, (sx(a.x) + sx(b.x)) / 2, (sz(a.z) + sz(b.z)) / 2);
+      const a = pts[i - 1], b = pts[i], from = homes[i - 1], to = homes[i];
+      segLabel(from.x, from.z, to.x, to.z, (sx(a.x) + sx(b.x)) / 2, (sz(a.z) + sz(b.z)) / 2);
     }
     if (rubber) {
-      const a = pts[pts.length - 1];
-      segLabel(a.x, a.z, wx(lastMouseX), wz(lastMouseY),
+      const a = pts[pts.length - 1], from = homes[homes.length - 1];
+      segLabel(from.x, from.z, wx(lastMouseX), wz(lastMouseY),
         (sx(a.x) + lastMouseX) / 2, (sz(a.z) + lastMouseY) / 2);
     }
 
@@ -1439,28 +1714,25 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     return t1;
   };
 
-  function draw(rotationTime) {
+  function draw(rotationTime, clockOnly) {
     let t = PERF ? performance.now() : 0;
     const t0 = t;
     if (PERF) pc.draws++;
     rasterFree = true;
     rasterDeferred = false;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, viewW, viewH);
 
+    const boosting = stepBoosts(), refocusing = stepFocus();
     ensurePositions(rotationTime);
-    const boosting = stepBoosts();
     const rev = mapFilter.step();
     if (rev !== filterRev) {
       filterRev = rev;
-      /* A paused map draws no later frame to give freed label spots back */
-      declutter.clear();
-      lastDeclutterAt = 0;
+      forgetHidden();
+      vec = null;
     }
     if (PERF) t = perfMark('flatten', t);
     if (trackedId && !flyAnim && (!dragging || pinchAt)) {
       const tp = positions.get(trackedId);
-      if (tp) { cx = tp.x; cz = tp.z; }
+      if (tp) { cx = tp.x - focus.x / k; cz = tp.z - focus.y / k; }
     }
     const mapScale = k / K_DEFAULT;
     const kChanged = k !== prevK;
@@ -1475,35 +1747,44 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     }
     prevCx = cx; prevCz = cz; prevK = k;
     restPending = moving;
-    if (moving) lastMoveAt = performance.now();
 
     updateLayers();
     if (PERF) t = perfMark('layers', t);
+    const arriving = pixels?.draw({ cx, cz, k, viewW, viewH, time: rotationTime, positions, selectedId, trackedId });
+    if (PERF) t = perfMark('rocks+ships', t);
     const g = firmamentGeom();
     if (starsAt.t !== rotationTime || starsAt.dx !== g.dx || starsAt.dz !== g.dz || starsAt.side !== g.side) {
-      starsCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      starsCtx.clearRect(0, 0, viewW, viewH);
-      firmament.drawStars(starsCtx, g.dx, g.dz, g.side, viewW, viewH, rotationTime, dpr);
+      wipe(starsCtx);
+      starsCtx.setTransform(skyDpr, 0, 0, skyDpr, 0, 0);
+      firmament.drawStars(starsCtx, g.dx, g.dz, g.side, viewW, viewH, rotationTime, skyDpr);
       if (firmament.isReady()) {
         starsAt.t = rotationTime; starsAt.dx = g.dx; starsAt.dz = g.dz; starsAt.side = g.side;
       }
       if (PERF) pc.starsDraws++;
     }
     if (PERF) t = perfMark('stars', t);
+    usePen(ctx, 0, 0);
+    collectMarks(mapScale);
+    sortLanes();
+    const rest = clockOnly && !moving && !boosting && !arriving && measureRests() && !mapFilter.animating() && placedArrival === 1 && !ringOnHole();
+    if (!rest) {
+      showMovers(resting = false);
+      wipe(ctx);
+    }
     drawStaticVectors(settled, kChanged);
-    if (PERF) t = perfMark('rim+zones', t);
-    drawOrbits(mapScale);
-    if (PERF) t = perfMark('orbits', t);
-    drawLanes();
-    if (PERF) t = perfMark('lanes', t);
-    drawDots(mapScale);
-    drawSMBH(mapScale);
-    if (hoveredId && hoveredId !== selectedId) drawRing(hoveredId, 3.5, 0.6, mapScale);
-    if (selectedId) drawRing(selectedId, 5, 0.9, mapScale);
-    drawMeasure();
-    if (PERF) t = perfMark('dots+rings', t);
+    if (PERF) t = perfMark('still vectors', t);
+    if (rest) drawAtRest(rotationTime);
+    else {
+      drawOrbits(false, 0, 0, viewW, viewH);
+      drawLanes(false, 0, 0, viewW, viewH);
+      drawMarks(() => true, rotationTime);
+      drawSMBH(mapScale);
+      drawRings(() => true);
+      drawMeasure();
+    }
+    if (PERF) t = perfMark('marks', t);
     updateLabels(mapScale, settled);
-    if (rasterDeferred || boosting || mapFilter.animating()) dirty = true;
+    if (rasterDeferred || boosting || refocusing || arriving || placedArrival < 1 || mapFilter.animating()) dirty = true;
     if (PERF) {
       pc.drawMs += perfMark('labels', t) - t0;
       perfN++;
@@ -1514,7 +1795,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const now = performance.now();
     if (now - perfPrintAt < 2000) return;
     perfPrintAt = now;
-    if (!perfN && !perfAcc.grade) return;
+    if (!perfN) return;
     const rows = {};
     for (const [n, v] of Object.entries(perfAcc)) {
       rows[n] = { avg: +(v / Math.max(1, perfN)).toFixed(2), max: +perfMax[n].toFixed(2) };
@@ -1589,16 +1870,37 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     const p = positions.get(id);
     if (!p) return;
     trackedId = id;
-    /* 3D tracks it too, so it survives a view switch */
     callbacks.onTrack?.(id);
     const info = bodyInfo(id);
-    const targetScale = info.tier === 'landmark' ? 2 : info.tier === 'star' ? 4 : info.tier === 'gng' ? 8 : 6;
+    const toK = Math.max(visitScale(info.tier) * K_DEFAULT, k);
     flyAnim = {
-      fromCx: cx, fromCz: cz, fromK: k,
-      toCx: p.x, toCz: p.z, toK: Math.max(targetScale * K_DEFAULT, k),
+      id, fromCx: cx, fromCz: cz, fromK: k,
+      toCx: p.x - focus.toX / toK, toCz: p.z - focus.toY / toK, toK,
       start: performance.now(), duration: 800
     };
     markDirty();
+  }
+
+  /* Brings a tapped place out from under the info panel */
+  function reveal(id) {
+    stopReveal();
+    const p = positions?.get(id), info = bodyInfo(id);
+    if (!p || trackedId || flyAnim) return;
+    const r = Math.min(REVEAL_EDGE, info ? dotRadius(info, k / K_DEFAULT) : REVEAL_EDGE);
+    if (!(sx(p.x) + r > focusAt.right || sz(p.z) + r > focusAt.bottom)) return;
+    flyAnim = {
+      id, slide: true, offX: focus.toX, offY: focus.toY, fromCx: cx, fromCz: cz, fromK: k,
+      toCx: cx, toCz: cz, toK: k,
+      start: performance.now(), duration: calm.matches ? 1 : REVEAL_MS
+    };
+    panMax = Math.max(panMax, Math.hypot(p.x - focus.toX / k, p.z - focus.toY / k));
+    markDirty();
+  }
+
+  function stopReveal() {
+    if (!flyAnim?.slide) return;
+    flyAnim = null;
+    queueSave();
   }
 
   function resetView() {
@@ -1614,6 +1916,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   function stepFly() {
     const raw = (performance.now() - flyAnim.start) / flyAnim.duration;
     const t = raw >= 1 ? 1 : raw * raw * (3 - 2 * raw);
+    /* The target moves in flight */
+    const goal = flyAnim.id && positions?.get(flyAnim.id);
+    if (goal) {
+      const { slide, offX, offY, toK } = flyAnim;
+      flyAnim.toCx = goal.x - (slide ? offX : focus.toX) / toK;
+      flyAnim.toCz = goal.z - (slide ? offY : focus.toY) / toK;
+    }
     cx = flyAnim.fromCx + (flyAnim.toCx - flyAnim.fromCx) * t;
     cz = flyAnim.fromCz + (flyAnim.toCz - flyAnim.fromCz) * t;
     k = flyAnim.fromK + (flyAnim.toK - flyAnim.fromK) * t;
@@ -1626,6 +1935,14 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   const keysHeld = () => keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD || keys.KeyQ || keys.KeyE;
 
+  /* On the frame loop, because a CSS animation redraws at the screen's full refresh rate */
+  const title = document.querySelector('.gx-title');
+  let titleGlow = '';
+  function pulseTitle() {
+    const next = (0.5 + 0.5 * Math.cos(performance.now() / TITLE_MS * Math.PI * 2)).toFixed(3);
+    if (next !== titleGlow) title?.style.setProperty('--gx-title-glow', titleGlow = next);
+  }
+
   /* False lets a paused loop park */
   function frame(delta, rotationTime, rotating) {
     if (!active) return false;
@@ -1635,6 +1952,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     if (!rotating && rotationTime !== lastRotTime) markDirty();
     lastRotTime = rotationTime;
     if (flyAnim) stepFly();
+    if (rotating) pulseTitle();
 
     if (k !== lastKForSettle) {
       lastKForSettle = k;
@@ -1659,14 +1977,13 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     else if (keys.KeyQ) zoomFocal(1 - ZOOM_SPEED);
 
     if (dirty || rotating || restPending) {
+      const clockOnly = !dirty && !restPending;
       dirty = false;
-      draw(rotationTime);
+      draw(rotationTime, clockOnly);
       updateScaleBar();
     }
-    const grading = gradeWanted() && !dragging;
-    if (grading) stepGrade();
     if (PERF) perfPrint();
-    return rotating || dirty || restPending || grading || !!flyAnim || settleAt !== 0 || !!keysHeld();
+    return rotating || dirty || restPending || !!flyAnim || settleAt !== 0 || !!keysHeld();
   }
 
   const reach = (e) => e.pointerType === 'touch' ? 22 : 8;
@@ -1688,7 +2005,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     pinchAt = pointers.size > 1 ? pinch() : null;
     dragging = pointers.size > 0;
     if (pointers.size === 1) startDrag(...pointers.values());
-    /* A drag held still can park the loop; this restarts the idle grade */
+    /* A drag held still can park a paused loop before the map settles */
     markDirty();
   }
 
@@ -1717,7 +2034,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
         cz -= (now.y - pinchAt.y) / k;
         clampCam();
       }
-      zoomAt(now.gap / pinchAt.gap, trackedId ? viewW / 2 : now.x, trackedId ? viewH / 2 : now.y);
+      zoomAt(now.gap / pinchAt.gap, trackedId ? viewW / 2 + focus.x : now.x, trackedId ? viewH / 2 + focus.y : now.y);
       pinchAt = now;
       queueSave();
       markDirty();
@@ -1731,6 +2048,8 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
         startDrag(held);
       }
       if (far) { dragMoved = true; releaseTracking(); }
+      /* A reveal slide has moved the map since the press */
+      if (flyAnim?.slide) startDrag(held);
       cx = dragCx - (held.x - dragStartX) / k;
       cz = dragCz - (held.y - dragStartY) / k;
       clampCam();
@@ -1762,8 +2081,10 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       return;
     }
     const hit = hitTest(e.clientX, e.clientY, reach(e));
-    if (hit) callbacks.onSelect?.(hit);
-    else callbacks.onDeselect?.();
+    if (hit) {
+      callbacks.onSelect?.(hit);
+      reveal(hit);
+    } else callbacks.onDeselect?.();
   });
 
   canvas.addEventListener('contextmenu', (e) => {
@@ -1787,6 +2108,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
+    stopReveal();
     zoomAt(1 - e.deltaY * 0.001, e.clientX, e.clientY);
   }, { passive: false });
 
@@ -1816,6 +2138,7 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   window.addEventListener('keydown', (e) => {
     if (!active) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    stopReveal();
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) {
       e.preventDefault();
       keys[e.code] = true;
@@ -1832,24 +2155,16 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
   window.addEventListener('blur', releaseKeys);
 
   window.addEventListener('resize', resize);
-  for (const L of [lmL, astL]) L.img?.addEventListener('load', () => queueTiers(L));
-  /* Waits for the map to open: the 12k set decodes to over 1 GB. buildTiers swaps the 4k file for it. */
-  function wakeLayers() {
-    for (const { img } of [lmL, astL]) {
-      if (!img?.dataset.src) continue;
-      if (!img.src) img.src = img.dataset.src.replace(/-\d+k\./, '-4k.');
-      else if (img.complete && !img.naturalWidth) img.src = img.src; // Retries a failed load
-    }
-  }
   /* Widths measured before the webfonts load are wrong */
   document.fonts?.ready.then(() => {
     for (const L of labelEls.values()) { L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; }
-    for (const zl of zoneEls) { zl.w = zl.el.offsetWidth; zl.h = zl.el.offsetHeight; }
+    measureZones();
+    forgetHidden();
     markDirty();
   });
   resize();
   watchDpr();
-  restoreCam();
+  placeCam();
 
   if (PERF) {
     window.__map2dPerf = {
@@ -1857,7 +2172,9 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
       reset() { for (const n in pc) pc[n] = 0; for (const n in perfTot) perfTot[n] = 0; },
       setCam(x, z, kk) { cx = x; cz = z; k = Math.min(Math.max(kk, kMin), K_MAX); markDirty(); },
       getCam: () => ({ cx, cz, k, kMin, K_MAX }),
-      getState: () => ({ hoveredId, selectedId, trackedId, fixed: hoveredId ? bodyInfo(hoveredId)?.fixed : null })
+      getState: () => ({ hoveredId, selectedId, trackedId, fixed: hoveredId ? bodyInfo(hoveredId)?.fixed : null }),
+      ready: () => !!pixels?.ready() && !!stations,
+      spotOf: (id) => { const p = positions?.get(id), info = bodyInfo(id); return p && info && { x: sx(p.x), y: sz(p.z), r: dotRadius(info, k / K_DEFAULT) }; }
     };
   }
 
@@ -1875,22 +2192,34 @@ export function createMap2D({ canvas, labelLayer, systems, callbacks }) {
     setActive(v) {
       active = v;
       clearMeasure();
+      clearTimeout(releaseTimer);
       if (v) {
-        wakeLayers();
+        glowFailed.clear();
+        wakePixels();
+        wakeStations();
         invalidate();
+        tintStations();
         lastBarK = -1;
         resize();
+        snapFocus();
       } else {
         /* The pointer leaves with no move event */
         hoveredId = null;
         pointers.clear();
         pinchAt = null;
         dragging = false;
+        pixels?.close();
+        releaseTimer = setTimeout(release, KEEP_MS);
         markDirty();
       }
     },
+    setFocus(at) {
+      focusAt = at;
+      if (active) aimFocus();
+    },
     setSelected(id) {
       selectedId = id;
+      if (!id) stopReveal();
       markDirty();
     },
     /* 3D syncs in through these two, so a callback here loops */
