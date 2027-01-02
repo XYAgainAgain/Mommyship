@@ -52,6 +52,15 @@ function parseMKCore(raw, visualSize) {
     };
   }
 
+  /* Magnetar */
+  if (primary === 'SGR') {
+    return {
+      lowTemp: 100000, highTemp: 500000,
+      granScale: 6.0, spotAmp: 0.05, slopeness: 0.15, bubbleAmp: 0.003,
+      radius: 0.15, atmoColor: '#b79cff', lumClass: 'V', emissive: 4.5,
+    };
+  }
+
   if (primary.startsWith('WN') || primary.startsWith('WC') || primary.startsWith('WO')) {
     const digit = parseInt(primary.match(/\d/)?.[0] || '5');
     const t = digit / 9.0;
@@ -101,11 +110,11 @@ function parseMKCore(raw, visualSize) {
   const temps = SPECTRAL_TEMP[letter];
   if (!temps) return defaults(visualSize);
 
-  const subtypeMatch = primary.match(/[0-9]/);
-  const subtype = subtypeMatch ? parseInt(subtypeMatch[0]) : 5;
+  const subtypeMatch = primary.match(/\d(?:\.\d)?/);
+  const subtype = subtypeMatch ? parseFloat(subtypeMatch[0]) : 5;
 
-  const lumMatch = primary.match(/(I{1,3}|IV|V)$/);
-  const lumStr = lumMatch ? lumMatch[0] : 'V';
+  const lumMatch = primary.match(/(IV|I{1,3}|V)[A-Z]*$/);
+  const lumStr = lumMatch ? lumMatch[1] : 'V';
   const lum = LUMINOSITY[lumStr] || LUMINOSITY.V;
 
   const t = subtype / 9.0;

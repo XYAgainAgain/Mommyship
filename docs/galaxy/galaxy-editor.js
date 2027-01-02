@@ -188,9 +188,9 @@ function markClean() {
 
 const PLANET_SUBTYPE_NAMES = PLANET_SUBTYPES.map(s => s.name);
 const SUBTYPES = {
-  star: ['red-dwarf', 'orange-dwarf', 'yellow-dwarf', 'white-star', 'yellow-subgiant', 'blue-giant', 'red-giant', 'red-supergiant', 'white-dwarf', 'brown-dwarf', 'wolf-rayet', 'pulsar', 'binary'],
-  planet: [...PLANET_SUBTYPE_NAMES, 'constructed'],
-  moon: [...PLANET_SUBTYPE_NAMES, 'constructed'],
+  star: ['red-dwarf', 'orange-dwarf', 'yellow-dwarf', 'white-star', 'yellow-subgiant', 'orange-subgiant', 'blue-giant', 'red-giant', 'orange-supergiant', 'red-supergiant', 'white-dwarf', 'brown-dwarf', 'carbon-star', 'baby-star', 'wolf-rayet', 'pulsar', 'magnetar', 'binary'],
+  planet: [...PLANET_SUBTYPE_NAMES, 'city', 'factory'],
+  moon: [...PLANET_SUBTYPE_NAMES, 'city', 'factory'],
   station: ['port', 'military', 'recreation', 'science', 'fueling'],
   belt: ['constructed'],
   megastructure: ['constructed'],
@@ -220,6 +220,7 @@ const MK_TYPES = [
   { value: 'SD', label: 'SD — Subdwarf' },
   { value: 'TT', label: 'TT — T Tauri (protostar)' },
   { value: 'PSR', label: 'PSR — Pulsar' },
+  { value: 'SGR', label: 'SGR — Magnetar' },
 ];
 
 const MK_HAS_SUBCLASS = new Set(['O','B','A','F','G','K','M','L','T','Y','C','WN','WC','WO','DA','DB']);
@@ -236,9 +237,12 @@ const MK_LUMINOSITIES = [
 function mkSubclassOptions(type, selected) {
   if (!type || !MK_HAS_SUBCLASS.has(type)) return '<option value="">--</option>';
   let html = '<option value="">--</option>';
-  for (let i = 0; i <= 9; i++) {
-    html += '<option value="' + i + '"' + (String(i) === String(selected) ? ' selected' : '') + '>' + i + '</option>';
-  }
+  const subs = [...'0123456789'];
+  /* A half step, as in M0.5V */
+  if (selected && !subs.includes(String(selected))) subs.push(String(selected));
+  subs.sort().forEach(i => {
+    html += '<option value="' + escapeHtml(i) + '"' + (i === String(selected) ? ' selected' : '') + '>' + escapeHtml(i) + '</option>';
+  });
   return html;
 }
 
@@ -253,7 +257,7 @@ function mkLumOptions(type, selected) {
 
 function assembleMK(type, sub, lum) {
   if (!type) return null;
-  if (type === 'PSR' || type === 'TT') return type;
+  if (type === 'PSR' || type === 'SGR' || type === 'TT') return type;
   let result = type;
   if (sub !== '') result += sub;
   if (lum && MK_HAS_LUMINOSITY.has(type)) result += lum;
@@ -672,8 +676,9 @@ function hslToHex(h, s, l) {
 
 const REAL_ORBIT_FIELD = { planet: { key: 'au', label: 'AU' }, moon: { key: 'km', label: 'km' } };
 
-/* null without a real distance */
+/* null without a real distance that sets the lap */
 function realLap(body) {
+  if (body.orbital?.handSet) return null;
   const parent = ctx.galaxyData.bodies[body.parentId];
   const km = realOrbitKm(body, parent);
   if (km === null) return null;

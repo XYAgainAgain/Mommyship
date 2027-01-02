@@ -4,7 +4,7 @@ const MK_COLOR_NAMES = {
   L: 'Brown Dwarf', T: 'Brown Dwarf', Y: 'Brown Dwarf',
   C: 'Carbon Star', WN: 'Wolf-Rayet', WC: 'Wolf-Rayet', WO: 'Wolf-Rayet',
   DA: 'White Dwarf', DB: 'White Dwarf', SD: 'Subdwarf',
-  TT: 'T Tauri', PSR: 'Pulsar',
+  TT: 'T Tauri', PSR: 'Pulsar', SGR: 'Magnetar',
 };
 const MK_LUM_NAMES = { I: 'Supergiant', II: 'Bright Giant', III: 'Giant', IV: 'Subgiant', V: 'Dwarf' };
 
@@ -14,15 +14,16 @@ export function mkDescriptor(raw) {
   const parsed = parseMKDropdown(raw);
   if (!parsed.type) return raw.toUpperCase();
   const color = MK_COLOR_NAMES[parsed.type] || parsed.type;
-  if (['L','T','Y','C','WN','WC','WO','DA','DB','TT','PSR','SD'].includes(parsed.type)) return color;
-  const lum = MK_LUM_NAMES[parsed.lum] || '';
+  if (['L','T','Y','C','WN','WC','WO','DA','DB','TT','PSR','SGR','SD'].includes(parsed.type)) return color;
+  /* A hot main-sequence star would read as a white dwarf */
+  const lum = parsed.lum === 'V' && !'GKM'.includes(parsed.type) ? 'Star' : MK_LUM_NAMES[parsed.lum] || '';
   return lum ? (color + ' ' + lum) : color;
 }
 
 export function parseMKDropdown(raw) {
   if (!raw) return { type: '', sub: '', lum: '' };
   const s = raw.trim().toUpperCase();
-  if (s === 'PSR') return { type: 'PSR', sub: '', lum: '' };
+  if (s === 'PSR' || s === 'SGR') return { type: s, sub: '', lum: '' };
   if (s.startsWith('TT')) return { type: 'TT', sub: '', lum: '' };
   if (s.startsWith('SD')) {
     const inner = parseMKDropdown(s.slice(2));
@@ -36,9 +37,10 @@ export function parseMKDropdown(raw) {
     }
   }
   const letter = s.charAt(0);
-  const digit = s.match(/[0-9]/);
-  const lumMatch = s.match(/(I{1,3}|IV|V)$/);
-  return { type: letter, sub: digit ? digit[0] : '', lum: lumMatch ? lumMatch[0] : '' };
+  const digit = s.match(/\d(?:\.\d)?/);
+  /* A suffix may follow, as in A7Vn */
+  const lumMatch = s.match(/(IV|I{1,3}|V)[A-Z]*$/);
+  return { type: letter, sub: digit ? digit[0] : '', lum: lumMatch ? lumMatch[1] : '' };
 }
 
 const subtypeOf = (body) => !body.subtype ? '' : body.subtype === 'wolf-rayet' ? body.subtype : body.subtype.replaceAll('-', ' ');
@@ -55,7 +57,8 @@ export function typeName(body) {
 const ALSO = {
   planet: 'world', moon: 'world',
   ocean: 'water', ice: 'icy frozen', volcanic: 'volcano lava', crystalline: 'crystal',
-  fungal: 'fungus mushroom', evaporite: 'salt', port: 'spaceport', fueling: 'fuel gas', pulsar: 'neutron'
+  fungal: 'fungus mushroom', evaporite: 'salt', port: 'spaceport', fueling: 'fuel gas', pulsar: 'neutron', magnetar: 'neutron',
+  'baby star': 'protostar', city: 'ecumenopolis'
 };
 const split = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 

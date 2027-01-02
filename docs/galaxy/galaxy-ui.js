@@ -1,7 +1,7 @@
 import { createMap2D, openingCamera } from './map2d.js';
 import { keepAwake, getOpenPage, setOpenPage, getGalaxyOfflineStatus, downloadGalaxy } from '../javascripts/pwa.js';
 import { bodyPlace, sassyPlace } from './address.js';
-import { mkDescriptor, typeName } from './body-types.js';
+import { typeName } from './body-types.js';
 import { bindSpoogle, bindCopy, endSearch, saveSearch, restoreSearch, recheckSearch } from './spoogle-link.js';
 import {
   lsGet, lsSet, bindEditor, setEditorSystems, editorMode, editorSystems,
@@ -118,7 +118,7 @@ function updatePanelHeader(body) {
   let typeText = escapeHtml(body.type.toUpperCase());
   if (body.spectralClass) {
     const mk = body.spectralClass.toUpperCase();
-    const desc = mkDescriptor(body.spectralClass);
+    const desc = typeName(body);
     const mkTip = 'Morgan-Keenan Classification: Letter = temp class, Number = subclass, Roman = luminosity';
     typeText += ' / <span data-tooltip="' + mkTip + '">' + escapeHtml(mk) + (desc ? ' (' + escapeHtml(desc.toUpperCase()) + ')' : '') + '</span>';
   } else if (body.subtype) {
@@ -327,7 +327,9 @@ function buildStrip(starId, ringId = null) {
   html += '<rect x="0" y="10" width="30" height="48" fill="url(#gx-strip-sun)"/><circle class="gx-strip-star" cx="6" cy="' + y + '" r="7"/>';
 
   for (const w of worlds) {
-    w.x = xOf(w.au);
+    /* Worlds on one orbit stand side by side */
+    const shared = worlds.filter(o => o.au === w.au);
+    w.x = xOf(w.au) + (shared.indexOf(w) - (shared.length - 1) / 2) * 15;
     w.text = worldLabel(w.body.name, star.name);
     w.w = labelWidth(w.text);
   }
@@ -474,7 +476,8 @@ function buildViewPanel(body, id) {
       html += '<div class="gx-p-meta-item" data-tooltip="Safety/vibe rating; no visuals, but stations inherit as subtitle"><label>Class</label><div class="value gx-p-warning">' + escapeHtml(body.stats.class) + '</div></div>';
     }
     if (body.stats.population != null) {
-      const count = '~' + escapeHtml(body.stats.population.toLocaleString());
+      const { population } = body.stats;
+      const count = (population < 1000 ? '' : '~') + escapeHtml(population.toLocaleString());
       html += body.tags?.includes('destroyed') ? metaItem('Population', 'Formerly <span class="gx-p-mono">' + count + '</span>')
         : metaItem('Population', count, 'gx-p-mono');
     }

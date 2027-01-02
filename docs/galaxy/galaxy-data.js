@@ -193,11 +193,13 @@ export async function createGalaxyData() {
         const parentRadius = drawnRadius(parentId);
         const family = (childrenOf.get(parentId) || []).map(id => {
           const { orbital } = bodyMeta.get(id);
-          const km = realOrbitKm(bodies[id], bodies[parentId]);
+          /* A hand-set orbit keeps its drawn lap and ellipse */
+          const handSet = !!bodies[id].orbital?.handSet;
+          const km = handSet ? null : realOrbitKm(bodies[id], bodies[parentId]);
           const { a, e } = bodies[id].orbital ?? {};
           /* A hand-set distance may lie inside the parent */
           const inside = a != null && a < parentRadius + drawnRadius(id);
-          const fixed = inside || (km === null && !crowded);
+          const fixed = inside || handSet || (km === null && !crowded);
           const wanted = e ?? generateOrbitalDefaults(id, depth).e;
           return { id, orbital, km, inside, fixed, a: orbital.a, wide: crowded && e != null,
             radius: Math.max(drawnRadius(id), reach.get(id) ?? 0),

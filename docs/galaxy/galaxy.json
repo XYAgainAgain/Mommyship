@@ -320,12 +320,12 @@
         "glow": 0.4,
         "spectralColor": "#ff6b4a"
       },
-      "spectralClass": "M4V",
-      "luminosity": 0.00724,
-      "mass": 0.23,
-      "radius": 0.274,
-      "surfaceGravity": 85.6,
-      "temperature": 3210,
+      "spectralClass": "M0.5V",
+      "luminosity": 0.0331,
+      "mass": 0.5,
+      "radius": 0.42,
+      "surfaceGravity": 79.2,
+      "temperature": 3800,
       "factionId": "comexo",
       "zoneId": "clp",
       "tags": [],
@@ -342,14 +342,14 @@
       "position": null,
       "parentId": "brighton",
       "orbital": {
-        "au": 0.117
+        "au": 0.2
       },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.125,
-      "radius": 0.5,
-      "surfaceGravity": 0.5,
+      "mass": 1,
+      "radius": 1,
+      "surfaceGravity": 1,
       "surfacePressure": 1.04,
       "factionId": "comexo",
       "zoneId": null,
@@ -360,8 +360,8 @@
       "stats": {
         "class": "S",
         "habitability": 77,
-        "size": "XXS",
-        "population": 10587500,
+        "size": "M",
+        "population": 10600000000,
         "toxic": false
       }
     },
@@ -371,7 +371,7 @@
       "name": "Phrunteer",
       "description": "",
       "notes": "",
-      "class": "A",
+      "class": "B",
       "position": null,
       "parentId": "brighton",
       "orbital": {
@@ -395,16 +395,16 @@
       ],
       "hasFuddruckers": true,
       "stats": {
-        "class": "A",
-        "habitability": 76,
+        "class": "B",
+        "habitability": 36,
         "size": "XXL",
-        "population": 355300000,
+        "population": 101000000,
         "toxic": false
       }
     },
     "westwood": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "ice",
       "name": "Westwood",
       "description": "",
       "notes": "",
@@ -413,15 +413,15 @@
       "parentId": "brighton",
       "orbital": {
         "a": 12,
-        "au": 0.231
+        "au": 0.345
       },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 4.1,
-      "radius": 1.6,
-      "surfaceGravity": 1.6,
-      "surfacePressure": 1.6,
+      "mass": 0.246,
+      "radius": 0.85,
+      "surfaceGravity": 0.34,
+      "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -431,14 +431,14 @@
       "stats": {
         "class": "S",
         "habitability": 70,
-        "size": "XL",
-        "population": 101062500,
+        "size": "S",
+        "population": 355000000,
         "toxic": false
       }
     },
     "commecha": {
       "type": "station",
-      "subtype": null,
+      "subtype": null,
       "name": "Commecha",
       "description": "",
       "notes": "",
@@ -460,7 +460,8 @@
       "stats": {
         "class": "S",
         "habitability": 42,
-        "size": "XS"
+        "size": "XS",
+        "population": 69000000
       }
     },
     "brighton-oss": {
@@ -481,7 +482,10 @@
       "factionId": "comexo",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": true
+      "hasFuddruckers": true,
+      "stats": {
+        "population": 8200000
+      }
     },
     "nimbus": {
       "type": "star",
@@ -502,12 +506,12 @@
         "glow": 0.4,
         "spectralColor": "#ff6b4a"
       },
-      "spectralClass": "M2V",
-      "luminosity": 0.0288,
-      "mass": 0.44,
-      "radius": 0.446,
-      "surfaceGravity": 61.8,
-      "temperature": 3560,
+      "spectralClass": "M0.5V",
+      "luminosity": 0.15,
+      "mass": 0.54,
+      "radius": 0.918,
+      "surfaceGravity": 17.9,
+      "temperature": 3750,
       "factionId": "cuck",
       "zoneId": "cuck-core",
       "tags": [],
@@ -518,13 +522,14 @@
       "type": "planet",
       "subtype": "rocky",
       "name": "Damocles",
-      "description": "",
+      "description": "Garden world. Absolutely lovely.",
       "notes": "",
       "class": "B",
       "position": null,
       "parentId": "nimbus",
       "orbital": {
-        "au": 0.803
+        "e": 0.01,
+        "au": 0.765
       },
       "visual": {
         "temperature": 0.4,
@@ -556,14 +561,15 @@
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "B",
         "habitability": 94,
         "size": "M",
-        "population": 82720000,
+        "population": 8270000000,
         "toxic": false
       }
     },
@@ -573,7 +579,7 @@
       "name": "Limbus",
       "description": "",
       "notes": "",
-      "class": "B",
+      "class": "C",
       "position": null,
       "parentId": "nimbus",
       "orbital": {
@@ -593,8 +599,8 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "B",
-        "habitability": 93,
+        "class": "C",
+        "habitability": 23,
         "size": "S",
         "population": 51150000,
         "toxic": false
@@ -610,7 +616,8 @@
       "position": null,
       "parentId": "nimbus",
       "orbital": {
-        "au": 0.21
+        "e": 0.01,
+        "au": 0.4
       },
       "visual": null,
       "spectralClass": null,
@@ -629,7 +636,7 @@
         "class": "C",
         "habitability": 87,
         "size": "XXXL",
-        "population": 460556250,
+        "population": 6920000000,
         "toxic": false
       }
     },
@@ -660,15 +667,15 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "S",
-        "habitability": 93,
+        "habitability": 64,
         "size": "M",
-        "population": 51150000,
+        "population": 113000000,
         "toxic": false
       }
     },
     "terminal-titan": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "factory",
       "name": "Terminal Titan",
       "description": "",
       "notes": "",
@@ -676,7 +683,8 @@
       "position": null,
       "parentId": "nimbus",
       "orbital": {
-        "au": 0.459
+        "e": 0.01,
+        "au": 0.59
       },
       "visual": {
         "temperature": 0.45,
@@ -701,7 +709,7 @@
         "class": "A",
         "habitability": 93,
         "size": "XXL",
-        "population": 434775000,
+        "population": 4350000000,
         "toxic": false
       }
     },
@@ -723,7 +731,10 @@
       "factionId": "cuck",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "population": 11000000
+      }
     },
     "verdessa": {
       "type": "star",
@@ -757,9 +768,9 @@
     },
     "icewater": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "ice",
       "name": "Icewater",
-      "description": "",
+      "description": "Partially subterranean dome cities with tunnels!",
       "notes": "",
       "class": "B",
       "position": null,
@@ -767,35 +778,25 @@
       "orbital": {
         "au": 1.84
       },
-      "visual": {
-        "peakHeight": 0.024,
-        "seaLevel": 0.68,
-        "aridity": 0,
-        "ridges": 1,
-        "gullies": 1,
-        "rangeWidth": 0.475,
-        "rangeStretch": 0.4,
-        "snowLine": 0.1,
-        "groundDetail": 1.6,
-        "waterShade": 1.3
-      },
+      "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 8,
-      "radius": 2,
-      "surfaceGravity": 2,
-      "surfacePressure": 0.941,
+      "mass": 1.64,
+      "radius": 1.6,
+      "surfaceGravity": 0.64,
+      "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "B",
         "habitability": 97,
-        "size": "XXL",
-        "population": 362780000,
+        "size": "XL",
+        "population": 3630000000,
         "toxic": false
       }
     },
@@ -803,7 +804,7 @@
       "type": "planet",
       "subtype": "ocean",
       "name": "Sweetwater",
-      "description": "",
+      "description": "Big floating cities. The population is lower because not everyone wants to live on a boat.",
       "notes": "",
       "class": "B",
       "position": null,
@@ -828,7 +829,7 @@
         "class": "B",
         "habitability": 90,
         "size": "L",
-        "population": 128700000,
+        "population": 1290000000,
         "toxic": false
       }
     },
@@ -838,7 +839,7 @@
       "name": "The Heights",
       "description": "",
       "notes": "",
-      "class": "B",
+      "class": "A",
       "position": null,
       "parentId": "verdessa",
       "orbital": {
@@ -873,10 +874,10 @@
       ],
       "hasFuddruckers": true,
       "stats": {
-        "class": "B",
+        "class": "A",
         "habitability": 89,
         "size": "L",
-        "population": 127270000,
+        "population": 12700000000,
         "toxic": false
       }
     },
@@ -914,7 +915,7 @@
         "class": "B",
         "habitability": 86,
         "size": "M",
-        "population": 75680000,
+        "population": 7570000000,
         "toxic": false
       }
     },
@@ -931,12 +932,16 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.34e-15,
+      "mass": 3.05e-14,
       "surfaceGravity": 0.87,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "size": "S",
+        "population": 4500000
+      }
     },
     "mornell": {
       "type": "star",
@@ -997,7 +1002,7 @@
         "class": "A",
         "habitability": 95,
         "size": "S",
-        "population": 65312500,
+        "population": 6530000000,
         "toxic": false
       }
     },
@@ -1029,7 +1034,8 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "A",
-        "size": "M"
+        "size": "M",
+        "population": 900000
       }
     },
     "mornell-oss": {
@@ -1050,7 +1056,10 @@
       "factionId": "comexo",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "population": 3400000
+      }
     },
     "tuskan": {
       "type": "star",
@@ -1086,7 +1095,7 @@
       "type": "planet",
       "subtype": "rocky",
       "name": "Matrycya",
-      "description": "",
+      "description": "The \"Mother Planet\" where Crucistarianism originated. CRAZY real estate prices.",
       "notes": "",
       "class": "S",
       "position": null,
@@ -1104,14 +1113,15 @@
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "S",
         "habitability": 94,
         "size": "M",
-        "population": 51700000,
+        "population": 5170000000,
         "toxic": false
       }
     },
@@ -1119,7 +1129,7 @@
       "type": "planet",
       "subtype": "rocky",
       "name": "Ryvyyra",
-      "description": "",
+      "description": "Beautiful, with many rivers. Rich NGC folks can buy up huge chunks of continents and cosplay feudalism.",
       "notes": "",
       "class": "A",
       "position": null,
@@ -1128,8 +1138,10 @@
         "au": 0.977
       },
       "visual": {
-        "aridity": 0.69,
-        "cloudShare": 0.9
+        "aridity": 0.45,
+        "cloudShare": 0.9,
+        "gullies": 1,
+        "rivers": 1
       },
       "spectralClass": null,
       "luminosity": null,
@@ -1147,7 +1159,7 @@
         "class": "A",
         "habitability": 86,
         "size": "L",
-        "population": 153725000,
+        "population": 1540000000,
         "toxic": false
       }
     },
@@ -1164,12 +1176,16 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.34e-15,
+      "mass": 4.96e-14,
       "surfaceGravity": 0.87,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "size": "M",
+        "population": 8000000
+      }
     },
     "celebros": {
       "type": "star",
@@ -1251,9 +1267,9 @@
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.343,
-      "radius": 0.7,
-      "surfaceGravity": 0.7,
+      "mass": 0.614,
+      "radius": 0.85,
+      "surfaceGravity": 0.85,
       "surfacePressure": 1.61,
       "factionId": "comexo",
       "zoneId": null,
@@ -1264,8 +1280,8 @@
       "stats": {
         "class": "A",
         "habitability": 75,
-        "size": "XS",
-        "population": 620000000,
+        "size": "S",
+        "population": 6200000000,
         "toxic": false
       }
     },
@@ -1273,7 +1289,7 @@
       "type": "planet",
       "subtype": "volcanic",
       "name": "Yebba Dim",
-      "description": "",
+      "description": "Volcanic and ALSO entirely covered in city. Huge lava lakes, very vertical buildings. Severely overpopulated. Lower levels closer to the surface are very dark, and it gets hella cyberpunk down there.",
       "notes": "",
       "class": "A",
       "position": null,
@@ -1288,9 +1304,9 @@
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.343,
-      "radius": 0.7,
-      "surfaceGravity": 0.7,
+      "mass": 1,
+      "radius": 1,
+      "surfaceGravity": 1,
       "surfacePressure": 65,
       "factionId": "comexo",
       "zoneId": null,
@@ -1301,8 +1317,8 @@
       "stats": {
         "class": "A",
         "habitability": 46,
-        "size": "XS",
-        "population": 8690000000,
+        "size": "M",
+        "population": 86900000000,
         "toxic": false
       }
     },
@@ -1319,12 +1335,16 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.34e-15,
+      "mass": 3.05e-14,
       "surfaceGravity": 0.86,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "size": "S",
+        "population": 4000000
+      }
     },
     "oshien": {
       "type": "star",
@@ -1360,7 +1380,7 @@
       "type": "planet",
       "subtype": "rocky",
       "name": "Dabin Seaport",
-      "description": "",
+      "description": "A very wet world.",
       "notes": "",
       "class": "A",
       "position": null,
@@ -1368,7 +1388,10 @@
       "orbital": {
         "au": 1.56
       },
-      "visual": null,
+      "visual": {
+        "seaLevel": 0.6,
+        "aridity": 0.05
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 2.2,
@@ -1385,7 +1408,7 @@
         "class": "A",
         "habitability": 96,
         "size": "L",
-        "population": 171600000,
+        "population": 12700000000,
         "toxic": false
       }
     },
@@ -1393,7 +1416,7 @@
       "type": "planet",
       "subtype": "rocky",
       "name": "Halythorpe",
-      "description": "",
+      "description": "Has a lot of well-maintained forestry.",
       "notes": "",
       "class": "A",
       "position": null,
@@ -1410,9 +1433,9 @@
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.614,
-      "radius": 0.85,
-      "surfaceGravity": 0.85,
+      "mass": 1,
+      "radius": 1,
+      "surfaceGravity": 1,
       "surfacePressure": 1.04,
       "factionId": "neo-gio",
       "zoneId": null,
@@ -1423,8 +1446,8 @@
       "stats": {
         "class": "A",
         "habitability": 97,
-        "size": "S",
-        "population": 66687500,
+        "size": "M",
+        "population": 9000000000,
         "toxic": false
       }
     },
@@ -1441,12 +1464,16 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.34e-15,
+      "mass": 4.96e-14,
       "surfaceGravity": 0.86,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "size": "M",
+        "population": 13000000
+      }
     },
     "grupp": {
       "type": "star",
@@ -1508,7 +1535,7 @@
         "class": "A",
         "habitability": 100,
         "size": "XL",
-        "population": 288750000,
+        "population": 16000000000,
         "toxic": false
       }
     },
@@ -1525,12 +1552,16 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.34e-15,
+      "mass": 1.09e-13,
       "surfaceGravity": 0.87,
       "factionId": "cuck",
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": true
+      "hasFuddruckers": true,
+      "stats": {
+        "size": "L",
+        "population": 21000000
+      }
     },
     "sublex": {
       "type": "star",
@@ -1566,7 +1597,7 @@
       "type": "planet",
       "subtype": "rocky",
       "name": "Subastrid",
-      "description": "",
+      "description": "No orbital station, so it's very hard to get to or from. Hence the massive overpopulation: mostly refugees of galactic war and their descendants.",
       "notes": "",
       "class": "C",
       "position": null,
@@ -1589,9 +1620,9 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "habitability": 82,
+        "habitability": 72,
         "size": "L",
-        "population": 44772000,
+        "population": 44800000000,
         "toxic": false
       }
     },
@@ -1629,7 +1660,7 @@
       "type": "planet",
       "subtype": "crystalline",
       "name": "Executive Suite",
-      "description": "",
+      "description": "Heavily gatekept. To legally step foot in this system, you need a very high level of clearance with The Board.",
       "notes": "",
       "class": "S",
       "position": null,
@@ -1674,7 +1705,7 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.9e-14,
+      "mass": 3.1e-14,
       "surfaceGravity": 0.97,
       "factionId": "the-board",
       "zoneId": null,
@@ -1685,12 +1716,13 @@
       "stats": {
         "class": "A",
         "habitability": 100,
-        "size": "S"
+        "size": "M",
+        "population": 3150000
       }
     },
     "flipsulon": {
       "type": "star",
-      "subtype": "red-dwarf",
+      "subtype": "yellow-dwarf",
       "name": "Flipsulon",
       "description": "Between Sapphire Fields and Smelt Worlds. Raddest planets in the galaxy with the sickest orbits.",
       "poleAngle": 90,
@@ -1703,16 +1735,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 0.8,
-        "glow": 0.4,
-        "spectralColor": "#ff6b4a"
+        "size": 1.2,
+        "glow": 0.6,
+        "spectralColor": "#a9e271"
       },
-      "spectralClass": "M4V",
-      "luminosity": 0.00724,
-      "mass": 0.23,
-      "radius": 0.274,
-      "surfaceGravity": 85.6,
-      "temperature": 3210,
+      "spectralClass": "G8V",
+      "luminosity": 0.659,
+      "mass": 0.94,
+      "radius": 0.914,
+      "surfaceGravity": 31.4,
+      "temperature": 5440,
       "factionId": "the-hawke-consortium",
       "zoneId": "a-b",
       "tags": [],
@@ -1735,7 +1767,9 @@
         "Omega": 0,
         "omega": 0,
         "M0": 0,
-        "period": 5
+        "period": 5,
+        "au": 0.8,
+        "handSet": true
       },
       "visual": {
         "peakHeight": 0.064,
@@ -1766,7 +1800,7 @@
         "class": "B",
         "habitability": 83,
         "size": "S",
-        "population": 19920000,
+        "population": 5900000000,
         "toxic": false
       }
     },
@@ -1786,7 +1820,9 @@
         "Omega": 120,
         "omega": 0,
         "M0": 120,
-        "period": 5
+        "period": 5,
+        "au": 0.8,
+        "handSet": true
       },
       "visual": {
         "peakHeight": 0.07,
@@ -1803,9 +1839,9 @@
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.343,
-      "radius": 0.7,
-      "surfaceGravity": 0.7,
+      "mass": 0.614,
+      "radius": 0.85,
+      "surfaceGravity": 0.85,
       "surfacePressure": 0.671,
       "factionId": "the-hawke-consortium",
       "zoneId": null,
@@ -1816,8 +1852,8 @@
       "stats": {
         "class": "C",
         "habitability": 79,
-        "size": "XS",
-        "population": 9954000,
+        "size": "S",
+        "population": 5200000000,
         "toxic": false
       }
     },
@@ -1837,7 +1873,9 @@
         "Omega": 240,
         "omega": 0,
         "M0": 240,
-        "period": 5
+        "period": 5,
+        "au": 0.8,
+        "handSet": true
       },
       "visual": {
         "cloudShare": 0.95,
@@ -1855,9 +1893,9 @@
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1,
-      "radius": 1,
-      "surfaceGravity": 1,
+      "mass": 0.614,
+      "radius": 0.85,
+      "surfaceGravity": 0.85,
       "surfacePressure": 1.06,
       "factionId": "the-hawke-consortium",
       "zoneId": null,
@@ -1868,8 +1906,8 @@
       "stats": {
         "class": "C",
         "habitability": 96,
-        "size": "M",
-        "population": 52416000,
+        "size": "S",
+        "population": 4600000000,
         "toxic": false
       }
     },
@@ -1921,7 +1959,7 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 8.37e-17,
+      "mass": 1.06e-15,
       "surfaceGravity": 0.75,
       "factionId": "the-board",
       "zoneId": null,
@@ -1931,7 +1969,9 @@
       "hasFuddruckers": true,
       "stats": {
         "class": "A",
-        "habitability": 99
+        "habitability": 99,
+        "size": "XS",
+        "population": 720000
       }
     },
     "walpurg": {
@@ -1986,14 +2026,15 @@
       "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "B",
         "habitability": 74,
         "size": "M",
-        "population": 28416000,
+        "population": 2840000000,
         "toxic": false
       }
     },
@@ -2020,12 +2061,13 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 84
       }
     },
     "mercgolia": {
       "type": "star",
-      "subtype": "red-dwarf",
+      "subtype": "carbon-star",
       "name": "Mercgolia",
       "description": "Rimward of Padania, spinward of Kipple.",
       "notes": "",
@@ -2039,14 +2081,14 @@
       "visual": {
         "size": 0.8,
         "glow": 0.4,
-        "spectralColor": "#ff6b4a"
+        "spectralColor": "#e9452d"
       },
-      "spectralClass": "M5V",
-      "luminosity": 0.00302,
+      "spectralClass": "C",
+      "luminosity": 0.00303,
       "mass": 0.162,
-      "radius": 0.196,
-      "surfaceGravity": 118,
-      "temperature": 3060,
+      "radius": 0.222,
+      "surfaceGravity": 91.8,
+      "temperature": 2875,
       "factionId": "neo-gio",
       "zoneId": "rim",
       "tags": [],
@@ -2060,10 +2102,11 @@
       "name": "Mercgolia I",
       "description": "",
       "notes": "",
-      "class": null,
+      "class": "B",
       "position": null,
       "parentId": "mercgolia",
       "orbital": {
+        "order": 1,
         "au": 0.0664
       },
       "visual": null,
@@ -2078,53 +2121,24 @@
       "tags": [],
       "hasFuddruckers": false,
       "stats": {
-        "size": "L"
+        "size": "L",
+        "class": "B",
+        "habitability": 21,
+        "population": 8000000
       }
     },
     "mercgolia-planet-2": {
       "type": "planet",
-      "subtype": "rocky",
-      "typeRolled": true,
-      "name": "Mercgolia II",
-      "description": "",
-      "notes": "",
-      "class": null,
-      "position": null,
-      "parentId": "mercgolia",
-      "orbital": {
-        "au": 0.194
-      },
-      "visual": {
-        "aridity": 0.05,
-        "baseColor1": "#3b9ab5",
-        "baseColor2": "#9dbb5c",
-        "baseColor3": "#e0c88f"
-      },
-      "spectralClass": null,
-      "luminosity": null,
-      "mass": 0.343,
-      "radius": 0.7,
-      "surfaceGravity": 0.7,
-      "surfacePressure": 1.49,
-      "factionId": "neo-gio",
-      "zoneId": null,
-      "tags": [],
-      "hasFuddruckers": false,
-      "stats": {
-        "size": "XS"
-      }
-    },
-    "mercgolia-planet-3": {
-      "type": "planet",
       "subtype": "ice",
       "typeRolled": true,
-      "name": "Mercgolia III",
-      "description": "",
+      "name": "Mercgolia II",
+      "description": "Formerly an ocean planet, now frozen over because its star is dying.",
       "notes": "",
-      "class": null,
+      "class": "C",
       "position": null,
       "parentId": "mercgolia",
       "orbital": {
+        "order": 2,
         "au": 0.119
       },
       "visual": null,
@@ -2139,7 +2153,41 @@
       "tags": [],
       "hasFuddruckers": false,
       "stats": {
-        "size": "L"
+        "size": "L",
+        "class": "C",
+        "habitability": 14,
+        "population": 2400000
+      }
+    },
+    "mercgolia-planet-3": {
+      "type": "planet",
+      "subtype": "ice",
+      "name": "Mercgolia III",
+      "description": "",
+      "notes": "",
+      "class": "C",
+      "position": null,
+      "parentId": "mercgolia",
+      "orbital": {
+        "order": 3,
+        "au": 0.194
+      },
+      "visual": null,
+      "spectralClass": null,
+      "luminosity": null,
+      "mass": 0.137,
+      "radius": 0.7,
+      "surfaceGravity": 0.28,
+      "surfacePressure": 0,
+      "factionId": "neo-gio",
+      "zoneId": null,
+      "tags": [],
+      "hasFuddruckers": false,
+      "stats": {
+        "size": "XS",
+        "class": "C",
+        "habitability": 6,
+        "population": 412000
       }
     },
     "dunroid": {
@@ -2147,7 +2195,7 @@
       "subtype": "red-supergiant",
       "name": "Dunroid",
       "description": "Between Vopva and Plopidor. Closest to Gas-N-Gripe 16.",
-      "notes": "",
+      "notes": "Livable in the way that humans will live anywhere. This is the actual lawlessness that Comexo has mythologized.",
       "position": {
         "x": -236,
         "y": 2.9,
@@ -2176,7 +2224,7 @@
       "type": "planet",
       "subtype": "barren",
       "name": "Dunroid I",
-      "description": "",
+      "description": "Just a couple of scientists.",
       "notes": "",
       "class": "U",
       "position": null,
@@ -2202,7 +2250,8 @@
         "class": "U",
         "habitability": 12,
         "size": "M",
-        "toxic": false
+        "toxic": false,
+        "population": 2
       }
     },
     "dunroid-moon-1": {
@@ -2278,7 +2327,7 @@
       "subtype": "blue-giant",
       "name": "Wodden",
       "description": "Multiple massive stations in orbit around high-resource planets. Rimward of Propheta, spinward of Fonox.",
-      "notes": "System-wide blockade in effect.",
+      "notes": "System-wide blockade in effect. Fewer than a million organic people live in the whole system, and the organic life that was here hasn't flourished since the secession. The star's radiation fucks people up even in the habitable places, so the budget for radiation shielding is enormous.",
       "position": {
         "x": -244,
         "y": -6.7,
@@ -2305,8 +2354,8 @@
     },
     "wodden-planet-1": {
       "type": "planet",
-      "subtype": "fungal",
-      "name": "Wodden I",
+      "subtype": "factory",
+      "name": "Krusanbl",
       "description": "",
       "notes": "",
       "class": "U",
@@ -2322,7 +2371,7 @@
       "mass": 0.343,
       "radius": 0.7,
       "surfaceGravity": 0.7,
-      "surfacePressure": 1.9,
+      "surfacePressure": 0.951,
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
@@ -2340,7 +2389,7 @@
       "type": "moon",
       "subtype": "volcanic",
       "typeRolled": true,
-      "name": "Wodden Moon I",
+      "name": "Ystantyn Opl",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2372,8 +2421,8 @@
     "wodden-planet-2": {
       "type": "planet",
       "subtype": "crystalline",
-      "name": "Wodden II",
-      "description": "",
+      "name": "Lythwel",
+      "description": "Lithium heavy! Very valuable!",
       "notes": "",
       "class": "X",
       "position": null,
@@ -2412,7 +2461,7 @@
       "type": "moon",
       "subtype": "barren",
       "typeRolled": true,
-      "name": "Wodden Moon II",
+      "name": "Lobo Opl",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2443,8 +2492,8 @@
     },
     "wodden-planet-3": {
       "type": "planet",
-      "subtype": "fungal",
-      "name": "Wodden III",
+      "subtype": "factory",
+      "name": "Chipsuite",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2460,11 +2509,11 @@
       "mass": 0.614,
       "radius": 0.85,
       "surfaceGravity": 0.85,
-      "surfacePressure": 2.11,
+      "surfacePressure": 1.06,
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -2479,7 +2528,7 @@
       "type": "moon",
       "subtype": "ice",
       "typeRolled": true,
-      "name": "Wodden Moon III",
+      "name": "Tut Opl",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2511,7 +2560,7 @@
     "wodden-planet-4": {
       "type": "planet",
       "subtype": "gas",
-      "name": "Wodden IV",
+      "name": "Fueline Lesser",
       "description": "",
       "notes": "",
       "class": "U",
@@ -2524,9 +2573,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 318,
-      "radius": 11.2,
-      "surfaceGravity": 2.54,
+      "mass": 14,
+      "radius": 3.7,
+      "surfaceGravity": 1.02,
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
@@ -2536,7 +2585,7 @@
       "stats": {
         "class": "U",
         "habitability": 0,
-        "size": "XXXL",
+        "size": "XXL",
         "toxic": false
       }
     },
@@ -2544,7 +2593,7 @@
       "type": "moon",
       "subtype": "rocky",
       "typeRolled": true,
-      "name": "Wodden Moon IV",
+      "name": "Gysgas Opl",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2568,13 +2617,15 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "size": "XS"
+        "size": "XS",
+        "habitability": 60,
+        "population": 1160000
       }
     },
     "wodden-planet-5": {
       "type": "planet",
       "subtype": "crystalline",
-      "name": "Wodden V",
+      "name": "Shinymine",
       "description": "",
       "notes": "",
       "class": "U",
@@ -2606,8 +2657,8 @@
     },
     "wodden-planet-6": {
       "type": "planet",
-      "subtype": "fungal",
-      "name": "Wodden VI",
+      "subtype": "gas",
+      "name": "Fueline Greater",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2620,28 +2671,28 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 27,
-      "radius": 3,
-      "surfaceGravity": 3,
-      "surfacePressure": 1.26,
+      "mass": 318,
+      "radius": 11.2,
+      "surfaceGravity": 2.54,
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "X",
         "habitability": 14,
         "size": "XXXL",
-        "population": 1155000,
+        "population": 1,
         "toxic": true
       }
     },
     "wodden-planet-7": {
       "type": "planet",
-      "subtype": "rocky",
-      "name": "Wodden VII",
+      "subtype": "evaporite",
+      "name": "X-Traction Point",
       "description": "",
       "notes": "",
       "class": "U",
@@ -2654,10 +2705,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1,
+      "mass": 0.9,
       "radius": 1,
-      "surfaceGravity": 1,
-      "surfacePressure": 0.674,
+      "surfaceGravity": 0.9,
+      "surfacePressure": 0,
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
@@ -2673,8 +2724,8 @@
     },
     "wodden-planet-8": {
       "type": "planet",
-      "subtype": "fungal",
-      "name": "Wodden VIII",
+      "subtype": "factory",
+      "name": "Wodden Prime",
       "description": "",
       "notes": "",
       "class": "U",
@@ -2690,7 +2741,7 @@
       "mass": 4.1,
       "radius": 1.6,
       "surfaceGravity": 1.6,
-      "surfacePressure": 2.61,
+      "surfacePressure": 1.3,
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
@@ -2699,15 +2750,15 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 0,
+        "habitability": 30,
         "size": "XL",
         "toxic": false
       }
     },
     "wodden-planet-9": {
       "type": "planet",
-      "subtype": "rocky",
-      "name": "Wodden IX",
+      "subtype": "ice",
+      "name": "Chillax",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2720,10 +2771,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1,
+      "mass": 0.4,
       "radius": 1,
-      "surfaceGravity": 1,
-      "surfacePressure": 1.51,
+      "surfaceGravity": 0.4,
+      "surfacePressure": 0,
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
@@ -2741,7 +2792,7 @@
     "wodden-station-1": {
       "type": "station",
       "subtype": "port",
-      "name": "Wodden OSS 1",
+      "name": "Techtonic Event",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2767,7 +2818,7 @@
     "wodden-station-2": {
       "type": "station",
       "subtype": "military",
-      "name": "Wodden OSS 2",
+      "name": "Specula Station",
       "description": "",
       "notes": "",
       "class": "X",
@@ -2777,9 +2828,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 8.37e-16,
+      "mass": 3.1e-14,
       "surfaceGravity": 0.92,
-      "factionId": "boc-bloc",
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "military"
@@ -2787,13 +2838,13 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "X",
-        "size": "XXXS"
+        "size": "M"
       }
     },
     "ivutlis": {
       "type": "star",
       "orbitScale": 0.83,
-      "subtype": "red-dwarf",
+      "subtype": "baby-star",
       "name": "Ivutlis",
       "description": "Between Halcyon, Durury, and the Hungry Sun.",
       "notes": "",
@@ -2805,16 +2856,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 0.8,
-        "glow": 0.4,
-        "spectralColor": "#ff6b4a"
+        "size": 1.2,
+        "glow": 0.6,
+        "spectralColor": "#fdad6f"
       },
-      "spectralClass": "M6V",
-      "luminosity": 0.00105,
-      "mass": 0.102,
-      "radius": 0.137,
-      "surfaceGravity": 152,
-      "temperature": 2810,
+      "spectralClass": "K8Ve",
+      "luminosity": 0.659,
+      "mass": 0.6,
+      "radius": 1.69,
+      "surfaceGravity": 5.87,
+      "temperature": 4000,
       "factionId": "independent",
       "zoneId": "rim",
       "tags": [],
@@ -2823,23 +2874,23 @@
     },
     "ivutlis-planet-1": {
       "type": "planet",
-      "subtype": "evaporite",
+      "subtype": "ice",
       "name": "Ivutlis I",
       "description": "",
       "notes": "",
-      "class": "C",
+      "class": "U",
       "position": null,
       "parentId": "ivutlis",
       "orbital": {
         "order": 1,
-        "au": 0.0314
+        "au": 1.74
       },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.309,
+      "mass": 0.137,
       "radius": 0.7,
-      "surfaceGravity": 0.63,
+      "surfaceGravity": 0.28,
       "surfacePressure": 0,
       "factionId": "independent",
       "zoneId": null,
@@ -2848,79 +2899,83 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "C",
+        "class": "U",
         "habitability": 1,
         "size": "XS",
-        "population": 26250,
+        "population": 250,
         "toxic": false
       }
     },
     "ivutlis-planet-2": {
       "type": "planet",
-      "subtype": "crystalline",
+      "subtype": "volcanic",
       "name": "Ivutlis II",
-      "description": "",
-      "notes": "",
+      "description": "The whole planet is ice plains and frigid, mountainous volcanoes, with a port inside the shell of a dead one. Real nice place.",
+      "notes": "Cryovolcanic.",
       "class": "C",
       "position": null,
       "parentId": "ivutlis",
       "orbital": {
         "order": 2,
-        "au": 0.0614
+        "au": 2.69
       },
-      "visual": null,
+      "visual": {
+        "temperature": 0.3
+      },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 4.51,
+      "mass": 4.1,
       "radius": 1.6,
-      "surfaceGravity": 1.76,
-      "surfacePressure": 0,
+      "surfaceGravity": 1.6,
+      "surfacePressure": 6.14,
       "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "settlement"
-      ],
-      "hasFuddruckers": false,
-      "stats": {
-        "class": "C",
-        "habitability": 15,
-        "size": "XL",
-        "population": 1378125,
-        "toxic": true
-      }
-    },
-    "ivutlis-planet-3": {
-      "type": "planet",
-      "subtype": "volcanic",
-      "name": "Ivutlis III",
-      "description": "",
-      "notes": "",
-      "class": "C",
-      "position": null,
-      "parentId": "ivutlis",
-      "orbital": {
-        "order": 3,
-        "au": 0.131
-      },
-      "visual": null,
-      "spectralClass": null,
-      "luminosity": null,
-      "mass": 0.614,
-      "radius": 0.85,
-      "surfaceGravity": 0.85,
-      "surfacePressure": 9.38,
-      "factionId": "independent",
-      "zoneId": null,
-      "tags": [
-        "colony"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
         "habitability": 58,
-        "size": "S",
-        "population": 2537500,
+        "size": "XL",
+        "population": 2540000,
         "toxic": false
+      }
+    },
+    "ivutlis-planet-3": {
+      "type": "planet",
+      "subtype": "evaporite",
+      "name": "Ivutlis III",
+      "description": "",
+      "notes": "",
+      "class": "U",
+      "position": null,
+      "parentId": "ivutlis",
+      "orbital": {
+        "order": 3,
+        "au": 4.2
+      },
+      "visual": null,
+      "spectralClass": null,
+      "luminosity": null,
+      "mass": 0.553,
+      "radius": 0.85,
+      "surfaceGravity": 0.77,
+      "surfacePressure": 0,
+      "factionId": "independent",
+      "zoneId": null,
+      "tags": [
+        "colony",
+        "ringed"
+      ],
+      "hasFuddruckers": false,
+      "stats": {
+        "class": "U",
+        "habitability": 15,
+        "size": "S",
+        "population": 1380000,
+        "toxic": true
       }
     },
     "vadfiner": {
@@ -2928,7 +2983,7 @@
       "subtype": "wolf-rayet",
       "name": "Vadfiner",
       "description": "Rimward of Gas-N-Gripe 6. Stripped-envelope massive star; extreme stellar winds have scoured, ablated, or ejected any former planetary system.",
-      "notes": "Ships give it a wide berth.",
+      "notes": "Ships give it a wide berth. Crucistarians consider it a herald of the cosmos.",
       "position": {
         "x": 131,
         "y": -1.1,
@@ -3011,9 +3066,9 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "habitability": 21,
+        "habitability": 51,
         "size": "XXS",
-        "population": 1543500,
+        "population": 1540000000,
         "toxic": false
       }
     },
@@ -3055,7 +3110,7 @@
       "subtype": "volcanic",
       "name": "Caronia III",
       "description": "",
-      "notes": "",
+      "notes": "Cryovolcanic.",
       "class": "U",
       "position": null,
       "parentId": "caronia",
@@ -3063,7 +3118,9 @@
         "order": 3,
         "au": 1.75
       },
-      "visual": null,
+      "visual": {
+        "temperature": 0.3
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 27,
@@ -3073,21 +3130,22 @@
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 51,
+        "habitability": 21,
         "size": "XXXL",
-        "toxic": true
+        "toxic": true,
+        "population": 345000
       }
     },
     "caronia-station-1": {
       "type": "station",
       "subtype": "recreation",
       "name": "Caronia OSS 1",
-      "description": "",
+      "description": "It's giving Aspen. Home to a host of slingshot races, where folks race at sublight speeds by slingshotting their ships around the three planets in the system. Big event, kinda like the Kentucky Derby. Rich people love placing bets.",
       "notes": "",
       "class": "S",
       "position": null,
@@ -3106,14 +3164,15 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "S",
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 230000
       }
     },
     "caronia-station-2": {
       "type": "station",
       "subtype": "military",
       "name": "Caronia OSS 2",
-      "description": "",
+      "description": "Military ship fabrication station.",
       "notes": "",
       "class": "S",
       "position": null,
@@ -3122,7 +3181,7 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 8.37e-16,
+      "mass": 1.9e-14,
       "surfaceGravity": 0.97,
       "factionId": "comexo",
       "zoneId": null,
@@ -3132,15 +3191,16 @@
       "hasFuddruckers": true,
       "stats": {
         "class": "S",
-        "size": "XXXS"
+        "size": "S",
+        "population": 82000
       }
     },
     "rho-bees": {
       "type": "star",
-      "subtype": "red-dwarf",
+      "subtype": "white-star",
       "name": "Rho Bees",
       "description": "Between Alfpas and Caronia.",
-      "notes": "Planetary territory in contention between independent X-faction and NGC. Active conflict zone.",
+      "notes": "Planetary territory in contention between independent X-faction and NGC. Active conflict zone. The NGC did not expect this much resistance from the native species, who are highly intellectual, not at all philosophical, and don't really get the whole \"this star is a saint\" thing. Religious differences drive most of the conflict.",
       "position": {
         "x": -38,
         "y": -6.5,
@@ -3149,16 +3209,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 0.8,
-        "glow": 0.4,
-        "spectralColor": "#ff6b4a"
+        "size": 1.2,
+        "glow": 0.6,
+        "spectralColor": "#c4dafd"
       },
-      "spectralClass": "M4V",
-      "luminosity": 0.00724,
-      "mass": 0.23,
-      "radius": 0.274,
-      "surfaceGravity": 85.6,
-      "temperature": 3210,
+      "spectralClass": "A1V",
+      "luminosity": 28.2,
+      "mass": 2.05,
+      "radius": 2.09,
+      "surfaceGravity": 13.1,
+      "temperature": 9200,
       "factionId": "neo-gio",
       "zoneId": "rim",
       "tags": [],
@@ -3176,7 +3236,7 @@
       "position": null,
       "parentId": "rho-bees",
       "orbital": {
-        "au": 0.123
+        "au": 5.69
       },
       "visual": null,
       "spectralClass": null,
@@ -3205,13 +3265,13 @@
       "name": "Rho Bees Moon I",
       "description": "",
       "notes": "",
-      "class": "X",
+      "class": "C",
       "position": null,
       "parentId": "rho-bees-i",
       "orbital": {
         "order": 1,
         "a": 1.5,
-        "km": 106000
+        "km": 166000
       },
       "visual": null,
       "spectralClass": null,
@@ -3239,13 +3299,13 @@
       "name": "Rho Bees Moon II",
       "description": "",
       "notes": "",
-      "class": "C",
+      "class": "X",
       "position": null,
       "parentId": "rho-bees-i",
       "orbital": {
         "order": 2,
         "a": 2,
-        "km": 138000
+        "km": 2180000
       },
       "visual": null,
       "spectralClass": null,
@@ -3272,7 +3332,7 @@
       "name": "Rho Bees OSS 1",
       "description": "",
       "notes": "",
-      "class": "X",
+      "class": "B",
       "position": null,
       "parentId": "rho-bees",
       "orbital": null,
@@ -3296,9 +3356,9 @@
       "type": "station",
       "subtype": "port",
       "name": "Rho Bees OSS 2",
-      "description": "",
+      "description": "Established as a port, currently being used as a forward military posting.",
       "notes": "",
-      "class": "B",
+      "class": "X",
       "position": null,
       "parentId": "rho-bees",
       "orbital": null,
@@ -3323,7 +3383,7 @@
       "subtype": "red-dwarf",
       "name": "Messier",
       "description": "Between Steepborto and Walpurg.",
-      "notes": "",
+      "notes": "Nothin' special.",
       "position": {
         "x": -69,
         "y": -1,
@@ -3377,10 +3437,10 @@
     },
     "kipple": {
       "type": "star",
-      "subtype": "red-dwarf",
+      "subtype": "yellow-dwarf",
       "name": "Kipple",
       "description": "Rimward of Unclaimed Territory.",
-      "notes": "",
+      "notes": "The most recent acquisition of Comexo's colonial push, which is called the Endless Frontiers Initiative. They're in the process of establishing hyperlanes so folks can get out here.",
       "position": {
         "x": 289,
         "y": 2.5,
@@ -3389,16 +3449,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 0.8,
-        "glow": 0.4,
-        "spectralColor": "#ff6b4a"
+        "size": 1.2,
+        "glow": 0.6,
+        "spectralColor": "#fee16d"
       },
-      "spectralClass": "M8V",
-      "luminosity": 0.000525,
-      "mass": 0.085,
-      "radius": 0.114,
-      "surfaceGravity": 183,
-      "temperature": 2570,
+      "spectralClass": "G2V",
+      "luminosity": 1.02,
+      "mass": 1,
+      "radius": 1.01,
+      "surfaceGravity": 27.4,
+      "temperature": 5770,
       "factionId": "comexo",
       "zoneId": "rim",
       "tags": [],
@@ -3407,8 +3467,8 @@
     },
     "kipple-planet-1": {
       "type": "planet",
-      "subtype": "barren",
-      "name": "Kipple I",
+      "subtype": "gas",
+      "name": "Kipple Prime",
       "description": "",
       "notes": "",
       "class": "U",
@@ -3416,15 +3476,14 @@
       "parentId": "kipple",
       "orbital": {
         "order": 1,
-        "au": 0.0697
+        "au": 1.74
       },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.1,
-      "radius": 0.5,
-      "surfaceGravity": 0.4,
-      "surfacePressure": 0,
+      "mass": 2,
+      "radius": 1.9,
+      "surfaceGravity": 0.55,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -3433,15 +3492,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 13,
-        "size": "XXS",
+        "habitability": 3,
+        "size": "L",
         "toxic": false
       }
     },
     "kipple-moon-1": {
       "type": "moon",
-      "subtype": "barren",
-      "typeRolled": true,
+      "subtype": "ice",
       "name": "Kipple Moon I",
       "description": "",
       "notes": "",
@@ -3450,16 +3508,16 @@
       "parentId": "kipple-planet-1",
       "orbital": {
         "order": 1,
-        "km": 38300
+        "km": 363000
       },
       "visual": {
         "color": "#bbaaaa"
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00123,
+      "mass": 0.000615,
       "radius": 0.137,
-      "surfaceGravity": 0.07,
+      "surfaceGravity": 0.03,
       "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
@@ -3470,14 +3528,15 @@
       "stats": {
         "class": "C",
         "toxic": true,
-        "size": "XXS"
+        "size": "XXS",
+        "habitability": 30
       }
     },
     "kipple-station-1": {
       "type": "station",
       "subtype": "port",
-      "name": "Kipple OSS",
-      "description": "",
+      "name": "Kid's Crusade",
+      "description": "Colony ship intended for use as an orbital station upon arrival. Named after the Comexo Kid.",
       "notes": "",
       "class": "C",
       "position": null,
@@ -3486,14 +3545,18 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.34e-15,
+      "mass": 1.09e-13,
       "surfaceGravity": 0.87,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
         "port"
       ],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "size": "L",
+        "population": 100000
+      }
     },
     "los-kuaran": {
       "type": "star",
@@ -3528,29 +3591,24 @@
     },
     "los-kuaran-planet-1": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "evaporite",
       "name": "Los Kuaran I",
       "description": "",
       "notes": "",
-      "class": "X",
+      "class": "C",
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
         "order": 1,
         "au": 0.235
       },
-      "visual": {
-        "aridity": 0.95,
-        "ridges": 1,
-        "gullies": 1,
-        "groundDetail": 1.38
-      },
+      "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1,
+      "mass": 0.9,
       "radius": 1,
-      "surfaceGravity": 1,
-      "surfacePressure": 0.745,
+      "surfaceGravity": 0.9,
+      "surfacePressure": 0,
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
@@ -3558,20 +3616,20 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "X",
-        "habitability": 63,
+        "class": "C",
+        "habitability": 21,
         "size": "M",
-        "population": 15876000,
-        "toxic": false
+        "population": 10900000,
+        "toxic": true
       }
     },
     "los-kuaran-planet-2": {
       "type": "planet",
-      "subtype": "ice",
+      "subtype": "rocky",
       "name": "Los Kuaran II",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "B",
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
@@ -3581,31 +3639,31 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.879,
+      "mass": 2.2,
       "radius": 1.3,
-      "surfaceGravity": 0.52,
-      "surfacePressure": 0,
+      "surfaceGravity": 1.3,
+      "surfacePressure": 1.32,
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "X",
-        "habitability": 26,
+        "class": "B",
+        "habitability": 63,
         "size": "L",
-        "population": 10647000,
+        "population": 1800000000,
         "toxic": false
       }
     },
     "los-kuaran-planet-3": {
       "type": "planet",
-      "subtype": "evaporite",
+      "subtype": "rocky",
       "name": "Los Kuaran III",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "B",
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
@@ -3616,21 +3674,22 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 7.2,
-      "radius": 2,
-      "surfaceGravity": 1.8,
-      "surfacePressure": 0,
+      "mass": 4.1,
+      "radius": 1.6,
+      "surfaceGravity": 1.6,
+      "surfacePressure": 0.841,
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
-        "habitability": 5,
-        "size": "XXL",
-        "toxic": false
+        "class": "B",
+        "habitability": 84,
+        "size": "XL",
+        "toxic": false,
+        "population": 3300000000
       }
     },
     "los-kuaran-planet-4": {
@@ -3639,7 +3698,7 @@
       "name": "Los Kuaran IV",
       "description": "",
       "notes": "",
-      "class": "X",
+      "class": "C",
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
@@ -3660,10 +3719,11 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
-        "habitability": 84,
+        "class": "C",
+        "habitability": 26,
         "size": "L",
-        "toxic": false
+        "toxic": false,
+        "population": 732000
       }
     },
     "los-kuaran-planet-5": {
@@ -3672,7 +3732,7 @@
       "name": "Los Kuaran V",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "C",
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
@@ -3688,14 +3748,14 @@
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "X",
+        "class": "C",
         "habitability": 22,
         "size": "L",
-        "population": 4504500,
+        "population": 122000,
         "toxic": true
       }
     },
@@ -3705,7 +3765,7 @@
       "name": "Los Kuaran VI",
       "description": "",
       "notes": "",
-      "class": "X",
+      "class": "U",
       "position": null,
       "parentId": "los-kuaran",
       "orbital": {
@@ -3721,7 +3781,8 @@
       "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -3735,7 +3796,7 @@
       "type": "station",
       "subtype": "port",
       "name": "Los Kuaran OSS",
-      "description": "",
+      "description": "More cargo moves through this station than people do.",
       "notes": "",
       "class": "C",
       "position": null,
@@ -3744,21 +3805,25 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.34e-15,
+      "mass": 6.2e-15,
       "surfaceGravity": 0.88,
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "port"
       ],
-      "hasFuddruckers": true
+      "hasFuddruckers": true,
+      "stats": {
+        "size": "XXS",
+        "population": 27000
+      }
     },
     "phytos": {
       "type": "star",
       "subtype": "red-dwarf",
       "name": "Phytos",
       "description": "Between Gas-N-Gripe Premium and Gas-N-Gripe 15.",
-      "notes": "",
+      "notes": "The system was snapped up for colonization despite Phytos Prime having intelligent life. That planet was excluded from the purchase when the system went up for auction.",
       "position": {
         "x": -180,
         "y": -8,
@@ -3818,12 +3883,11 @@
     },
     "phytos-moon-1": {
       "type": "moon",
-      "subtype": "rocky",
-      "typeRolled": true,
+      "subtype": "barren",
       "name": "Phytos Moon I",
       "description": "",
       "notes": "",
-      "class": "A",
+      "class": "U",
       "position": null,
       "parentId": "phytos-planet-1",
       "orbital": {
@@ -3833,25 +3897,25 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00422,
+      "mass": 0.00338,
       "radius": 0.191,
-      "surfaceGravity": 0.12,
+      "surfaceGravity": 0.09,
       "surfacePressure": 0,
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "colony"
+        "uninhabited"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "X",
+        "class": "U",
         "size": "XS"
       }
     },
     "phytos-planet-2": {
       "type": "planet",
-      "subtype": "barren",
-      "name": "Phytos II",
+      "subtype": "ocean",
+      "name": "Phytos Prime",
       "description": "",
       "notes": "",
       "class": "U",
@@ -3864,21 +3928,22 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.76,
+      "mass": 1.65,
       "radius": 1.3,
-      "surfaceGravity": 1.04,
-      "surfacePressure": 0,
-      "factionId": "unowned",
+      "surfaceGravity": 0.98,
+      "surfacePressure": 1.52,
+      "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "homeworld"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
         "habitability": 1,
         "size": "L",
-        "toxic": false
+        "toxic": false,
+        "population": 62000000
       }
     },
     "phytos-moon-2": {
@@ -3886,7 +3951,7 @@
       "subtype": "fungal",
       "typeRolled": true,
       "name": "Phytos Moon II",
-      "description": "",
+      "description": "They've been doing a lot of pharmaceutical research here. Too early to say if it's profitable.",
       "notes": "",
       "class": "X",
       "position": null,
@@ -3902,23 +3967,25 @@
       "radius": 0.355,
       "surfaceGravity": 0.21,
       "surfacePressure": 1.33,
-      "factionId": "independent",
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "colony"
+        "colony",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "size": "L"
+        "size": "L",
+        "population": 600000000
       }
     },
     "prilivnaya-luzha": {
       "type": "planet",
       "subtype": "ocean",
       "name": "Prilivnaya Luzha",
-      "description": "",
+      "description": "C.U.C.K. is still trying to figure out how the fuck to colonize this one. It's got a handful of floating research stations on it, but nothing concrete.",
       "notes": "",
-      "class": "U",
+      "class": "C",
       "position": null,
       "parentId": "phytos",
       "orbital": {
@@ -3935,14 +4002,15 @@
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
+        "class": "C",
         "habitability": 34,
         "size": "XXL",
-        "toxic": false
+        "toxic": false,
+        "population": 873000
       }
     },
     "phytos-station-1": {
@@ -3967,33 +4035,10 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "A",
-        "size": "XXXS"
-      }
-    },
-    "phytos-station-2": {
-      "type": "station",
-      "subtype": "port",
-      "name": "Phytos OSS 2",
-      "description": "",
-      "notes": "",
-      "class": "A",
-      "position": null,
-      "parentId": "phytos",
-      "orbital": null,
-      "visual": null,
-      "spectralClass": null,
-      "luminosity": null,
-      "mass": 1.34e-15,
-      "surfaceGravity": 0.87,
-      "factionId": "cuck",
-      "zoneId": null,
-      "tags": [
-        "port"
-      ],
-      "hasFuddruckers": false,
-      "stats": {
-        "size": "XXXS"
-      }
+        "size": "XXXS",
+        "population": 390000
+      },
+      "class": "A"
     },
     "padania": {
       "type": "star",
@@ -4030,7 +4075,7 @@
       "type": "planet",
       "subtype": "fungal",
       "name": "Padania I",
-      "description": "Has intelligent life.",
+      "description": "The hyperjungle. Has intelligent life. Incredibly dangerous, and quarantined for everyone except certain groups of scientists and/or big game hunters with lots of credits.",
       "notes": "",
       "class": "U",
       "position": null,
@@ -4074,9 +4119,9 @@
       "type": "moon",
       "subtype": "barren",
       "name": "Padigo",
-      "description": "Fun Fact: This is where Dr. Qwell got his medical degree! It has has 3 Fuddruckers locations.",
+      "description": "Recently updated to Class B! 🥳 Fun Fact: This is where Dr. Qwell got his medical degree! It has 3 Fuddruckers locations.",
       "notes": "",
-      "class": "C",
+      "class": "B",
       "position": null,
       "parentId": "padania-planet-1",
       "orbital": {
@@ -4104,16 +4149,16 @@
       ],
       "hasFuddruckers": true,
       "stats": {
-        "class": "C",
+        "class": "B",
         "size": "S",
-        "habitability": 65,
-        "population": 235163
+        "habitability": 70,
+        "population": 2300000
       },
       "axialTilt": 70
     },
     "padania-planet-2": {
       "type": "planet",
-      "subtype": "volcanic",
+      "subtype": "gas",
       "name": "Padania II",
       "description": "",
       "notes": "",
@@ -4127,14 +4172,14 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 2.2,
-      "radius": 1.3,
-      "surfaceGravity": 1.3,
-      "surfacePressure": 77.1,
+      "mass": 2,
+      "radius": 1.9,
+      "surfaceGravity": 0.55,
       "factionId": "cuck",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "uninhabited",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -4180,7 +4225,7 @@
       "subtype": "red-dwarf",
       "name": "Neotypian",
       "description": "M dwarf companion to Durury. Originally misidentified as a planet due to extremely low luminosity. 7 orbiting moons.",
-      "notes": "",
+      "notes": "The Neotyp worlds are numbered in order of colonization, not distance from the star.",
       "position": null,
       "parentId": "durury",
       "orbital": {
@@ -4196,12 +4241,12 @@
         "glow": 0.35,
         "spectralColor": "#ff6b4a"
       },
-      "spectralClass": "M7V",
-      "luminosity": 0.000646,
+      "spectralClass": "M8V",
+      "luminosity": 0.000312,
       "mass": 0.08,
-      "radius": 0.12,
-      "surfaceGravity": 155,
-      "temperature": 2680,
+      "radius": 0.0942,
+      "surfaceGravity": 252,
+      "temperature": 2500,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -4216,8 +4261,7 @@
     },
     "neotyp-1": {
       "type": "moon",
-      "subtype": "barren",
-      "typeRolled": true,
+      "subtype": "ocean",
       "name": "Neotyp 1",
       "description": "",
       "notes": "",
@@ -4230,10 +4274,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00604,
+      "mass": 0.00567,
       "radius": 0.232,
       "surfaceGravity": 0.11,
-      "surfacePressure": 0,
+      "surfacePressure": 1.97,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -4242,13 +4286,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "S"
+        "size": "S",
+        "habitability": 52,
+        "population": 488000
       }
     },
     "neotyp-2": {
       "type": "moon",
-      "subtype": "barren",
-      "typeRolled": true,
+      "subtype": "rocky",
       "name": "Neotyp 2",
       "description": "",
       "notes": "",
@@ -4261,9 +4306,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00984,
+      "mass": 0.0123,
       "radius": 0.273,
-      "surfaceGravity": 0.13,
+      "surfaceGravity": 0.17,
       "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
@@ -4273,13 +4318,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "M"
+        "size": "M",
+        "habitability": 55,
+        "population": 390000
       }
     },
     "neotyp-3": {
       "type": "moon",
-      "subtype": "barren",
-      "typeRolled": true,
+      "subtype": "rocky",
       "name": "Neotyp 3",
       "description": "",
       "notes": "",
@@ -4292,9 +4338,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00604,
+      "mass": 0.00755,
       "radius": 0.232,
-      "surfaceGravity": 0.11,
+      "surfaceGravity": 0.14,
       "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
@@ -4304,13 +4350,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "S"
+        "size": "S",
+        "habitability": 58,
+        "population": 435000
       }
     },
     "neotyp-4": {
       "type": "moon",
-      "subtype": "ice",
-      "typeRolled": true,
+      "subtype": "rocky",
       "name": "Neotyp 4",
       "description": "",
       "notes": "",
@@ -4323,9 +4370,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.0202,
+      "mass": 0.0504,
       "radius": 0.437,
-      "surfaceGravity": 0.11,
+      "surfaceGravity": 0.26,
       "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
@@ -4335,12 +4382,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XL"
+        "size": "XL",
+        "habitability": 76,
+        "population": 810000
       }
     },
     "neotyp-5": {
       "type": "moon",
-      "subtype": "evaporite",
+      "subtype": "rocky",
       "name": "Neotyp 5",
       "description": "",
       "notes": "",
@@ -4353,9 +4402,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.0068,
+      "mass": 0.00755,
       "radius": 0.232,
-      "surfaceGravity": 0.13,
+      "surfaceGravity": 0.14,
       "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
@@ -4365,13 +4414,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "S"
+        "size": "S",
+        "habitability": 46,
+        "population": 370000
       }
     },
     "neotyp-6": {
       "type": "moon",
-      "subtype": "barren",
-      "typeRolled": true,
+      "subtype": "fungal",
       "name": "Neotyp 6",
       "description": "",
       "notes": "",
@@ -4384,10 +4434,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00984,
+      "mass": 0.0123,
       "radius": 0.273,
-      "surfaceGravity": 0.13,
-      "surfacePressure": 0,
+      "surfaceGravity": 0.17,
+      "surfacePressure": 3.2,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -4396,15 +4446,16 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "M"
+        "size": "M",
+        "habitability": 50,
+        "population": 560000
       }
     },
     "neotyp-7": {
       "type": "moon",
-      "subtype": "ice",
-      "typeRolled": true,
+      "subtype": "rocky",
       "name": "Neotyp 7",
-      "description": "",
+      "description": "Extremely swampy and very dark red, for no reason you need to worry about. I promise it's safe.",
       "notes": "",
       "class": "C",
       "position": null,
@@ -4418,9 +4469,9 @@
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00492,
+      "mass": 0.0123,
       "radius": 0.273,
-      "surfaceGravity": 0.07,
+      "surfaceGravity": 0.17,
       "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
@@ -4430,7 +4481,9 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "M"
+        "size": "M",
+        "habitability": 63,
+        "population": 615000
       }
     },
     "gas-n-gripe-17": {
@@ -4645,7 +4698,8 @@
       "factionId": "unowned",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "uninhabited",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -4656,7 +4710,7 @@
       "type": "planet",
       "subtype": "ocean",
       "name": "Bruminax VI",
-      "description": "",
+      "description": "The Grippiani family's lake house planet. Yes, that population is accurate, but it's seasonal and mostly servants.",
       "notes": "",
       "class": "U",
       "position": null,
@@ -4672,26 +4726,27 @@
       "radius": 1.3,
       "surfaceGravity": 0.98,
       "surfacePressure": 2.88,
-      "factionId": "unowned",
+      "factionId": "grippiani",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "picturesque"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
         "habitability": 65,
         "size": "L",
-        "toxic": true
+        "toxic": true,
+        "population": 140
       }
     },
     "gas-n-gripe-world": {
       "type": "planet",
       "subtype": "rocky",
       "name": "Gas-N-Gripe World",
-      "description": "",
+      "description": "A real planet (formerly quite round) that was cut down into a cube over many cycles and is now a thriving tourist destination and theme park/resort. Kinda tourist trappy. It's cool, though, if you like industrial manufacturing and cubes.",
       "notes": "",
-      "class": "C",
+      "class": "B",
       "position": null,
       "parentId": "bruminax",
       "orbital": {
@@ -4714,12 +4769,12 @@
       "factionId": "grippiani",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": true,
       "stats": {
-        "class": "C",
-        "habitability": 12,
+        "class": "B",
+        "habitability": 80,
         "size": "XS",
         "toxic": false,
         "population": 315000
@@ -4792,15 +4847,16 @@
       "stats": {
         "class": "A",
         "habitability": 100,
-        "size": "XXXS"
+        "size": "XXS",
+        "population": 22000
       }
     },
     "gunonine": {
       "type": "star",
-      "subtype": "yellow-dwarf",
+      "subtype": "orange-subgiant",
       "name": "Gunonine",
       "description": "Rimward of Padania.",
-      "notes": "",
+      "notes": "NGC's most recent colonial effort.",
       "position": {
         "x": 237,
         "y": 2.7,
@@ -4809,16 +4865,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 1.2,
-        "glow": 0.6,
-        "spectralColor": "#ffdd44"
+        "size": 1.5,
+        "glow": 0.7,
+        "spectralColor": "#ffa547"
       },
-      "spectralClass": "G0V",
-      "luminosity": 1.35,
+      "spectralClass": "K9IV",
+      "luminosity": 4.49,
       "mass": 1.06,
-      "radius": 1.1,
-      "surfaceGravity": 24.5,
-      "temperature": 5930,
+      "radius": 4.69,
+      "surfaceGravity": 1.35,
+      "temperature": 3880,
       "factionId": "neo-gio",
       "zoneId": "rim",
       "tags": [],
@@ -4827,11 +4883,11 @@
     },
     "gunonine-planet-1": {
       "type": "planet",
-      "subtype": "ice",
+      "subtype": "evaporite",
       "name": "Gunonine I",
       "description": "",
       "notes": "",
-      "class": "C",
+      "class": "B",
       "position": null,
       "parentId": "gunonine",
       "orbital": {
@@ -4841,19 +4897,21 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.4,
+      "mass": 0.9,
       "radius": 1,
-      "surfaceGravity": 0.4,
+      "surfaceGravity": 0.9,
       "surfacePressure": 0,
       "factionId": "neo-gio",
       "zoneId": null,
-      "tags": [],
+      "tags": [
+        "ringed"
+      ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "A",
-        "habitability": 28,
+        "class": "B",
+        "habitability": 12,
         "size": "M",
-        "population": 11760000,
+        "population": 2100000,
         "toxic": false
       }
     },
@@ -4883,21 +4941,20 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "B",
-        "habitability": 12,
+        "class": "C",
+        "habitability": 22,
         "size": "L",
-        "population": 6552000,
+        "population": 3550000,
         "toxic": false
       }
     },
     "gunonine-planet-3": {
       "type": "planet",
-      "subtype": "ocean",
-      "typeRolled": true,
+      "subtype": "rocky",
       "name": "Gunonine III",
       "description": "",
       "notes": "",
-      "class": "A",
+      "class": "B",
       "position": null,
       "parentId": "gunonine",
       "orbital": {
@@ -4907,10 +4964,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.65,
+      "mass": 2.2,
       "radius": 1.3,
-      "surfaceGravity": 0.98,
-      "surfacePressure": 2.49,
+      "surfaceGravity": 1.3,
+      "surfacePressure": 1.58,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
@@ -4918,7 +4975,10 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "size": "L"
+        "size": "L",
+        "class": "B",
+        "habitability": 64,
+        "population": 11800000
       }
     },
     "gunonine-iv": {
@@ -4928,7 +4988,7 @@
       "subtitle": "encaged in stations",
       "description": "",
       "notes": "",
-      "class": "B",
+      "class": "C",
       "position": null,
       "parentId": "gunonine",
       "orbital": {
@@ -4945,19 +5005,23 @@
       "zoneId": null,
       "tags": [
         "settlement",
-        "quarantined"
+        "quarantined",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "size": "M"
+        "size": "M",
+        "class": "C",
+        "habitability": 38,
+        "population": 7290000
       }
     },
     "alfpas": {
       "type": "star",
-      "subtype": "red-dwarf",
+      "subtype": "magnetar",
       "name": "Alfpas",
-      "description": "Closest to Rho Bees, between Rho Bees and Gas-N-Gripe 5.",
-      "notes": "",
+      "description": "Galaxy's first known magnetar. Closest to Rho Bees, between Rho Bees and Gas-N-Gripe 5.",
+      "notes": "The dispute here is over who gets the salvage rights for the broken-down ships. NGC is encroaching and trying to claim as much as they can, undiscovered or otherwise, and it's been in contention for a couple dozen cycles. The star's incredible magnetism pulls in scrap and debris from a huge radius.",
       "position": {
         "x": 6,
         "y": 6.2,
@@ -4966,16 +5030,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 0.8,
-        "glow": 0.4,
-        "spectralColor": "#ff6b4a"
+        "size": 0.6,
+        "glow": 0.9,
+        "spectralColor": "#fe9ac6"
       },
-      "spectralClass": "M5V",
-      "luminosity": 0.00302,
-      "mass": 0.162,
-      "radius": 0.196,
-      "surfaceGravity": 118,
-      "temperature": 3060,
+      "spectralClass": "SGR",
+      "luminosity": 176,
+      "mass": 1.69,
+      "radius": 0.0000177,
+      "surfaceGravity": 195000000000,
+      "temperature": 5000000,
       "factionId": "neo-gio",
       "zoneId": "rim",
       "tags": [],
@@ -4985,7 +5049,7 @@
     "alfpas-station-1": {
       "type": "station",
       "subtype": "military",
-      "name": "Alfpas OSS 1",
+      "name": "Parserotti",
       "description": "",
       "notes": "",
       "class": "A",
@@ -5007,13 +5071,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "A",
-        "size": "XS"
+        "size": "XS",
+        "population": 300000
       }
     },
     "alfpas-station-2": {
       "type": "station",
       "subtype": "military",
-      "name": "Alfpas OSS 2",
+      "name": "Alfipasto",
       "description": "",
       "notes": "",
       "class": "X",
@@ -5035,14 +5100,15 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "X",
-        "size": "XS"
+        "size": "XS",
+        "population": 540000
       }
     },
     "alfpas-station-3": {
       "type": "station",
       "subtype": "port",
-      "name": "Alfpas OSS 3",
-      "description": "",
+      "name": "Derci Station",
+      "description": "Derci as in \"arrivederci\". Primarily built to keep civilians away from the conflict. Quit rubberneckin'!",
       "notes": "",
       "class": "C",
       "position": null,
@@ -5063,7 +5129,8 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 1202
       }
     },
     "steepborto": {
@@ -5071,7 +5138,7 @@
       "subtype": "red-dwarf",
       "name": "Steepborto",
       "description": "Closest to Gantropic, between Gantropic and Comoda.",
-      "notes": "",
+      "notes": "Business de Borto makes good money bottlenecking traffic through their systems.",
       "position": {
         "x": -13,
         "y": -3.1,
@@ -5102,7 +5169,7 @@
       "name": "Steepborto I",
       "description": "",
       "notes": "",
-      "class": "S",
+      "class": "C",
       "position": null,
       "parentId": "steepborto",
       "orbital": {
@@ -5116,17 +5183,17 @@
       "radius": 1.3,
       "surfaceGravity": 1.43,
       "surfacePressure": 0,
-      "factionId": "business-de-borto",
+      "factionId": "unowned",
       "zoneId": null,
       "tags": [
         "settlement"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "S",
+        "class": "C",
         "habitability": 17,
         "size": "L",
-        "population": 1381250,
+        "population": 70000,
         "toxic": false
       }
     },
@@ -5136,7 +5203,7 @@
       "name": "Steepborto II",
       "description": "",
       "notes": "",
-      "class": "S",
+      "class": "C",
       "position": null,
       "parentId": "steepborto",
       "orbital": {
@@ -5157,8 +5224,8 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "S",
-        "habitability": 50,
+        "class": "C",
+        "habitability": 20,
         "size": "XS",
         "population": 468750,
         "toxic": true
@@ -5170,7 +5237,7 @@
       "name": "Steepborto III",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "B",
       "position": null,
       "parentId": "steepborto",
       "orbital": {
@@ -5191,23 +5258,24 @@
       "factionId": "business-de-borto",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
-        "habitability": 15,
+        "class": "B",
+        "habitability": 58,
         "size": "M",
-        "toxic": true
+        "toxic": true,
+        "population": 1380000000
       }
     },
     "steepborto-planet-4": {
       "type": "planet",
       "subtype": "ocean",
       "name": "Steepborto IV",
-      "description": "",
+      "description": "Sports a near-pristine ocean, attracting tourists from around the galactic rim.",
       "notes": "",
-      "class": "U",
+      "class": "B",
       "position": null,
       "parentId": "steepborto",
       "orbital": {
@@ -5217,21 +5285,22 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.0202,
-      "radius": 0.3,
-      "surfaceGravity": 0.22,
+      "mass": 0.75,
+      "radius": 1,
+      "surfaceGravity": 0.75,
       "surfacePressure": 2.31,
-      "factionId": "unowned",
+      "factionId": "business-de-borto",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
+        "class": "B",
         "habitability": 70,
-        "size": "XXXS",
-        "toxic": false
+        "size": "M",
+        "toxic": false,
+        "population": 545000000
       }
     },
     "steepborto-planet-5": {
@@ -5262,14 +5331,14 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 15,
+        "habitability": 5,
         "size": "M",
-        "toxic": true
+        "toxic": false
       }
     },
     "fonox": {
       "type": "star",
-      "subtype": "blue-giant",
+      "subtype": "orange-supergiant",
       "name": "Fonox",
       "description": "Between Wodden and Gas-N-Gripe 14, rimward of NJ12.",
       "notes": "",
@@ -5281,16 +5350,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 2,
-        "glow": 0.9,
-        "spectralColor": "#4488ff"
+        "size": 2.5,
+        "glow": 0.8,
+        "spectralColor": "#ffc959"
       },
-      "spectralClass": "B1III",
-      "luminosity": 19100,
+      "spectralClass": "K0I",
+      "luminosity": 14800,
       "mass": 14,
-      "radius": 8,
-      "surfaceGravity": 6.11,
-      "temperature": 24000,
+      "radius": 169,
+      "surfaceGravity": 0.0137,
+      "temperature": 4900,
       "factionId": "comexo",
       "zoneId": "rim",
       "tags": [],
@@ -5301,9 +5370,9 @@
       "type": "planet",
       "subtype": "fungal",
       "name": "Fonox I",
-      "description": "",
+      "description": "Comexo colony. Not doing so hot since the BOC Bloc went up.",
       "notes": "",
-      "class": null,
+      "class": "C",
       "position": null,
       "parentId": "fonox",
       "orbital": {
@@ -5322,17 +5391,19 @@
       "hasFuddruckers": false,
       "stats": {
         "toxic": false,
-        "size": "M"
+        "size": "M",
+        "class": "C",
+        "habitability": 47,
+        "population": 117000000
       }
     },
     "fonox-planet-2": {
       "type": "planet",
-      "subtype": "rocky",
-      "typeRolled": true,
+      "subtype": "factory",
       "name": "Fonox II",
-      "description": "",
+      "description": "Reborn Robotics' largest production facility to date. They manufacture huge quantities of protocol and security droids. Not a fully automated facility.",
       "notes": "",
-      "class": null,
+      "class": "B",
       "position": null,
       "parentId": "fonox",
       "orbital": {
@@ -5345,12 +5416,16 @@
       "radius": 0.85,
       "surfaceGravity": 0.85,
       "surfacePressure": 1.52,
-      "factionId": "comexo",
+      "factionId": "independent",
       "zoneId": null,
       "tags": [],
       "hasFuddruckers": true,
       "stats": {
-        "size": "S"
+        "size": "S",
+        "class": "B",
+        "habitability": 46,
+        "population": 2300000,
+        "toxic": true
       }
     },
     "gas-n-gripe-14": {
@@ -5376,7 +5451,8 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 31
       }
     },
     "vamburdia-lesser": {
@@ -5385,7 +5461,7 @@
       "subtype": "red-dwarf",
       "name": "Vamburdia Lesser",
       "description": "Between Los Kuaran and Vamburdia Greater.",
-      "notes": "",
+      "notes": "Heavily terraformed.",
       "position": {
         "x": 249,
         "y": -4.7,
@@ -5412,9 +5488,9 @@
     },
     "splorida": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "fungal",
       "name": "Splorida",
-      "description": "",
+      "description": "Porous! High birth rate! Also high death rate! The native species are the Scuds, who are adorable and very friendly.",
       "notes": "",
       "class": "X",
       "position": null,
@@ -5423,28 +5499,13 @@
         "order": 1,
         "au": 0.0947
       },
-      "visual": {
-        "cloudCover": 0.45,
-        "peakHeight": 0.036,
-        "rangeHeight": 1.2,
-        "seaLevel": 0.81,
-        "aridity": 0,
-        "gullies": 0.69,
-        "rangeWidth": 0.175,
-        "mesa": 1,
-        "landScale": 1.78,
-        "featureScale": 1.25,
-        "snowLine": 4,
-        "groundDetail": 1,
-        "waterShade": 0.99,
-        "cloudShare": 1
-      },
+      "visual": null,
       "spectralClass": null,
       "luminosity": null,
       "mass": 5.4,
       "radius": 2,
       "surfaceGravity": 1.35,
-      "surfacePressure": 0.541,
+      "surfacePressure": 1.08,
       "factionId": "independent",
       "zoneId": null,
       "tags": [
@@ -5455,7 +5516,7 @@
         "class": "X",
         "habitability": 54,
         "size": "XXL",
-        "population": 57834000,
+        "population": 3580000000,
         "toxic": false
       }
     },
@@ -5463,7 +5524,7 @@
       "type": "moon",
       "subtype": "gas",
       "name": "Keylime",
-      "description": "",
+      "description": "The native species are the Citruthians, who are considered universally hot. Duh.",
       "notes": "",
       "class": "C",
       "position": null,
@@ -5489,14 +5550,16 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XXXL"
+        "size": "XXXL",
+        "habitability": 70,
+        "population": 211000000
       }
     },
     "gorgia": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "evaporite",
       "name": "Gorgia",
-      "description": "",
+      "description": "Heavily populated because it's just not Splorida.",
       "notes": "",
       "class": "C",
       "position": null,
@@ -5505,17 +5568,13 @@
         "order": 2,
         "au": 0.173
       },
-      "visual": {
-        "color": "#2b401f",
-        "aridity": 0.55,
-        "mesa": 0.85
-      },
+      "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1,
+      "mass": 0.9,
       "radius": 1,
-      "surfaceGravity": 1,
-      "surfacePressure": 1,
+      "surfaceGravity": 0.9,
+      "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -5526,7 +5585,7 @@
         "class": "C",
         "habitability": 66,
         "size": "M",
-        "population": 7276500,
+        "population": 10700000000,
         "toxic": false
       }
     },
@@ -5553,16 +5612,17 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 200000
       }
     },
     "vamburdia-greater": {
       "type": "star",
       "orbitScale": 0.78,
-      "subtype": "yellow-dwarf",
+      "subtype": "orange-dwarf",
       "name": "Vamburdia Greater",
       "description": "Between Vamburdia Lesser and Gas-N-Gripe 7.",
-      "notes": "",
+      "notes": "By far the most populated system in the Outer Rim, mostly due to Sploridians not understanding contraceptives.",
       "position": {
         "x": 237,
         "y": 0.7,
@@ -5571,16 +5631,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 1.2,
-        "glow": 0.6,
-        "spectralColor": "#ffdd44"
+        "size": 1,
+        "glow": 0.5,
+        "spectralColor": "#ffcd5b"
       },
-      "spectralClass": "G3V",
-      "luminosity": 0.977,
-      "mass": 0.99,
+      "spectralClass": "K2V",
+      "luminosity": 0.572,
+      "mass": 0.82,
       "radius": 1,
-      "surfaceGravity": 27.6,
-      "temperature": 5720,
+      "surfaceGravity": 22.9,
+      "temperature": 5020,
       "factionId": "comexo",
       "zoneId": "rim",
       "tags": [],
@@ -5621,17 +5681,17 @@
         "class": "C",
         "habitability": 61,
         "size": "XXS",
-        "population": 4483500,
+        "population": 4480000000,
         "toxic": false
       }
     },
     "twocson": {
       "type": "planet",
-      "subtype": "fungal",
+      "subtype": "evaporite",
       "name": "Twocson",
       "description": "",
       "notes": "",
-      "class": "B",
+      "class": "U",
       "position": null,
       "parentId": "vamburdia-greater",
       "orbital": {
@@ -5643,10 +5703,10 @@
       },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.614,
+      "mass": 0.553,
       "radius": 0.85,
-      "surfaceGravity": 0.85,
-      "surfacePressure": 2.95,
+      "surfaceGravity": 0.77,
+      "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
@@ -5657,7 +5717,8 @@
         "class": "U",
         "habitability": 15,
         "size": "S",
-        "toxic": true
+        "toxic": true,
+        "population": 3100000000
       }
     },
     "new-old-comexico": {
@@ -5676,9 +5737,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1,
-      "radius": 1,
-      "surfaceGravity": 1,
+      "mass": 4.1,
+      "radius": 1.6,
+      "surfaceGravity": 1.6,
       "surfacePressure": 1.07,
       "factionId": "comexo",
       "zoneId": null,
@@ -5689,8 +5750,8 @@
       "stats": {
         "class": "B",
         "habitability": 64,
-        "size": "M",
-        "population": 21504000,
+        "size": "XL",
+        "population": 21500000000,
         "toxic": false
       }
     },
@@ -5728,7 +5789,7 @@
         "class": "X",
         "habitability": 65,
         "size": "S",
-        "population": 10237500,
+        "population": 10200000000,
         "toxic": false
       }
     },
@@ -5756,7 +5817,8 @@
       "stats": {
         "class": "B",
         "habitability": 100,
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 77
       }
     },
     "plopidor": {
@@ -5795,7 +5857,7 @@
       "name": "Plopidor I",
       "description": "",
       "notes": "",
-      "class": "B",
+      "class": "U",
       "position": null,
       "parentId": "plopidor",
       "orbital": {
@@ -5819,14 +5881,15 @@
         "class": "U",
         "habitability": 26,
         "size": "M",
-        "toxic": false
+        "toxic": false,
+        "population": 1920000
       }
     },
     "loosnoos": {
       "type": "planet",
       "subtype": "ice",
       "name": "Loosnoos",
-      "description": "",
+      "description": "So Ko To's homeworld! It's got scary cephalopodaform hunters who live under the ice and eat children. Nice spot. Amazing auroras around the whole planet PLUS ice rings! Wow!",
       "notes": "",
       "class": "B",
       "position": null,
@@ -5845,7 +5908,8 @@
       "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "colony"
+        "colony",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -5908,7 +5972,8 @@
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "colony"
+        "colony",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -5916,7 +5981,7 @@
         "habitability": 16,
         "size": "XXXL",
         "population": 21120000,
-        "toxic": true
+        "toxic": false
       }
     },
     "vopva-planet-2": {
@@ -5950,7 +6015,7 @@
         "habitability": 23,
         "size": "XS",
         "population": 3312000,
-        "toxic": false
+        "toxic": true
       }
     },
     "vopva-planet-3": {
@@ -5975,15 +6040,16 @@
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "colony"
+        "colony",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "B",
-        "habitability": 16,
+        "habitability": 6,
         "size": "XL",
         "population": 8064000,
-        "toxic": true
+        "toxic": false
       }
     },
     "gantropic": {
@@ -6046,7 +6112,7 @@
         "class": "U",
         "habitability": 9,
         "size": "XXS",
-        "toxic": false
+        "toxic": true
       }
     },
     "gantropic-planet-2": {
@@ -6055,7 +6121,7 @@
       "name": "Gantropic II",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "B",
       "position": null,
       "parentId": "gantropic",
       "orbital": {
@@ -6072,14 +6138,15 @@
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
+        "class": "B",
         "habitability": 48,
         "size": "S",
-        "toxic": false
+        "toxic": false,
+        "population": 5000000
       }
     },
     "gantropic-station-2": {
@@ -6105,7 +6172,8 @@
       "hasFuddruckers": true,
       "stats": {
         "class": "A",
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 61000
       }
     },
     "zexatron-phive": {
@@ -6131,7 +6199,8 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "A",
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 53000
       }
     },
     "the-hungry-sun": {
@@ -6154,13 +6223,13 @@
         "spectralColor": "#ff6633",
         "color": "#ff4422"
       },
-      "spectralClass": "K2III",
-      "luminosity": 83.1,
+      "spectralClass": "K5III",
+      "luminosity": 45,
       "mass": 1.3,
-      "radius": 15,
-      "surfaceGravity": 0.161,
-      "temperature": 4500,
-      "factionId": "independent",
+      "radius": 14,
+      "surfaceGravity": 0.185,
+      "temperature": 4000,
+      "factionId": "comexo",
       "zoneId": "rim",
       "tags": [],
       "hasFuddruckers": false,
@@ -6170,16 +6239,16 @@
       "type": "planet",
       "subtype": "volcanic",
       "name": "Amary",
-      "description": "Being devoured by The Hungry Sun.",
+      "description": "Mostly devoured by The Hungry Sun.",
       "notes": "Former population: 23,502,500",
-      "class": "C",
+      "class": "U",
       "position": null,
       "parentId": "the-hungry-sun",
       "orbital": {
         "a": 1.9,
         "e": 0.14,
         "period": 5,
-        "au": 0.071
+        "au": 0.062
       },
       "visual": {
         "color": "#e9a35c",
@@ -6204,7 +6273,7 @@
       "radius": 2,
       "surfaceGravity": 2,
       "surfacePressure": 0,
-      "factionId": "independent",
+      "factionId": "comexo",
       "zoneId": null,
       "tags": [
         "colony",
@@ -6212,7 +6281,7 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "C",
+        "class": "U",
         "habitability": 0,
         "size": "XXL",
         "population": 23502500,
@@ -6230,7 +6299,8 @@
       "position": null,
       "parentId": "the-hungry-sun",
       "orbital": {
-        "au": 1.05
+        "e": 0.02,
+        "au": 6.95
       },
       "visual": {
         "aridity": 0.69,
@@ -6243,7 +6313,7 @@
       "radius": 1,
       "surfaceGravity": 1,
       "surfacePressure": 1.11,
-      "factionId": "independent",
+      "factionId": "comexo",
       "zoneId": null,
       "tags": [
         "colony"
@@ -6267,7 +6337,8 @@
       "position": null,
       "parentId": "the-hungry-sun",
       "orbital": {
-        "au": 3.76
+        "e": 0.02,
+        "au": 9.6
       },
       "visual": {
         "aridity": 0.69
@@ -6278,7 +6349,7 @@
       "radius": 2,
       "surfaceGravity": 2,
       "surfacePressure": 0.81,
-      "factionId": "independent",
+      "factionId": "comexo",
       "zoneId": null,
       "tags": [
         "colony"
@@ -6302,7 +6373,8 @@
       "position": null,
       "parentId": "the-hungry-sun",
       "orbital": {
-        "au": 8.46
+        "e": 0.02,
+        "au": 13
       },
       "visual": {
         "seaLevel": 0.576,
@@ -6315,7 +6387,7 @@
       "radius": 1.3,
       "surfaceGravity": 1.3,
       "surfacePressure": 1.02,
-      "factionId": "independent",
+      "factionId": "comexo",
       "zoneId": null,
       "tags": [
         "colony"
@@ -6361,11 +6433,11 @@
     },
     "comoda-planet-1": {
       "type": "planet",
-      "subtype": "fungal",
+      "subtype": "evaporite",
       "name": "Comoda I",
       "description": "",
       "notes": "",
-      "class": "B",
+      "class": "U",
       "position": null,
       "parentId": "comoda",
       "orbital": {
@@ -6375,18 +6447,18 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1,
+      "mass": 0.9,
       "radius": 1,
-      "surfaceGravity": 1,
-      "surfacePressure": 1.11,
+      "surfaceGravity": 0.9,
+      "surfacePressure": 0,
       "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "colony"
+        "uninhabited"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "B",
+        "class": "U",
         "habitability": 0,
         "size": "M",
         "toxic": true
@@ -6394,39 +6466,8 @@
     },
     "comoda-planet-2": {
       "type": "planet",
-      "subtype": "rocky",
-      "typeRolled": true,
+      "subtype": "fungal",
       "name": "Comoda II",
-      "description": "",
-      "notes": "",
-      "class": "U",
-      "position": null,
-      "parentId": "comoda",
-      "orbital": {
-        "order": 2,
-        "au": 0.773
-      },
-      "visual": null,
-      "spectralClass": null,
-      "luminosity": null,
-      "mass": 0.343,
-      "radius": 0.7,
-      "surfaceGravity": 0.7,
-      "surfacePressure": 1.75,
-      "factionId": "unowned",
-      "zoneId": null,
-      "tags": [
-        "uninhabited"
-      ],
-      "hasFuddruckers": false,
-      "stats": {
-        "size": "XS"
-      }
-    },
-    "comoda-planet-3": {
-      "type": "planet",
-      "subtype": "evaporite",
-      "name": "Comoda III",
       "description": "",
       "notes": "",
       "class": "U",
@@ -6439,33 +6480,35 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.9,
+      "mass": 1,
       "radius": 1,
-      "surfaceGravity": 0.9,
-      "surfacePressure": 0,
+      "surfaceGravity": 1,
+      "surfacePressure": 3.49,
       "factionId": "unowned",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "settlement"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
         "habitability": 6,
         "size": "M",
-        "toxic": false
+        "toxic": false,
+        "population": 14283
       }
     },
-    "zarthura": {
+    "comoda-planet-3": {
       "type": "planet",
       "subtype": "rocky",
-      "name": "Zarthura",
+      "name": "Comoda III",
       "description": "",
       "notes": "",
-      "class": "X",
+      "class": "U",
       "position": null,
       "parentId": "comoda",
       "orbital": {
+        "order": 4,
         "au": 2.19
       },
       "visual": null,
@@ -6474,6 +6517,41 @@
       "mass": 2.2,
       "radius": 1.3,
       "surfaceGravity": 1.3,
+      "surfacePressure": 1.1,
+      "factionId": "unowned",
+      "zoneId": null,
+      "tags": [
+        "settlement"
+      ],
+      "hasFuddruckers": false,
+      "stats": {
+        "class": "U",
+        "habitability": 2,
+        "size": "L",
+        "toxic": false,
+        "population": 12
+      }
+    },
+    "zarthura": {
+      "type": "planet",
+      "subtype": "rocky",
+      "typeRolled": true,
+      "name": "Zarthura",
+      "description": "",
+      "notes": "",
+      "class": "X",
+      "position": null,
+      "parentId": "comoda",
+      "orbital": {
+        "order": 2,
+        "au": 0.773
+      },
+      "visual": null,
+      "spectralClass": null,
+      "luminosity": null,
+      "mass": 0.343,
+      "radius": 0.7,
+      "surfaceGravity": 0.7,
       "surfacePressure": 0.701,
       "factionId": "independent",
       "zoneId": null,
@@ -6482,11 +6560,10 @@
       ],
       "hasFuddruckers": false,
       "stats": {
+        "size": "XS",
         "class": "X",
         "habitability": 62,
-        "size": "L",
-        "toxic": false,
-        "population": 6045000
+        "population": 6040000
       }
     },
     "gas-n-gripe-9": {
@@ -6513,7 +6590,8 @@
       "stats": {
         "class": "B",
         "habitability": 100,
-        "size": "XXXS"
+        "size": "XXXS",
+        "population": 51
       }
     },
     "ligroman": {
@@ -6522,7 +6600,7 @@
       "subtype": "red-dwarf",
       "name": "Ligroman",
       "description": "Closest to the Hungry Sun, between Ivutlis and Sunurdan.",
-      "notes": "",
+      "notes": "Old, well-established NGC colony worlds. Not super wealthy, but stable and secure.",
       "position": {
         "x": 73,
         "y": 1.3,
@@ -6549,11 +6627,11 @@
     },
     "ligroman-planet-1": {
       "type": "planet",
-      "subtype": "ice",
+      "subtype": "city",
       "name": "Ligroman I",
       "description": "",
       "notes": "",
-      "class": "A",
+      "class": "B",
       "position": null,
       "parentId": "ligroman",
       "orbital": {
@@ -6563,10 +6641,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 3.2,
+      "mass": 8,
       "radius": 2,
-      "surfaceGravity": 0.8,
-      "surfacePressure": 0,
+      "surfaceGravity": 2,
+      "surfacePressure": 0.801,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
@@ -6574,20 +6652,20 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "A",
-        "habitability": 27,
+        "class": "B",
+        "habitability": 67,
         "size": "XXL",
-        "population": 11475000,
+        "population": 11500000000,
         "toxic": false
       }
     },
     "ligroman-planet-2": {
       "type": "planet",
-      "subtype": "barren",
+      "subtype": "rocky",
       "name": "Ligroman II",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "C",
       "position": null,
       "parentId": "ligroman",
       "orbital": {
@@ -6597,30 +6675,31 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 3.28,
+      "mass": 4.1,
       "radius": 1.6,
-      "surfaceGravity": 1.28,
-      "surfacePressure": 0,
+      "surfaceGravity": 1.6,
+      "surfacePressure": 0.769,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
-        "habitability": 14,
+        "class": "C",
+        "habitability": 92,
         "size": "XL",
-        "toxic": false
+        "toxic": false,
+        "population": 8750000000
       }
     },
     "ligroman-planet-3": {
       "type": "planet",
-      "subtype": "barren",
+      "subtype": "crystalline",
       "name": "Ligroman III",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "C",
       "position": null,
       "parentId": "ligroman",
       "orbital": {
@@ -6630,21 +6709,22 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.8,
+      "mass": 1.1,
       "radius": 1,
-      "surfaceGravity": 0.8,
+      "surfaceGravity": 1.1,
       "surfacePressure": 0,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
-        "habitability": 6,
+        "class": "C",
+        "habitability": 26,
         "size": "M",
-        "toxic": true
+        "toxic": true,
+        "population": 3120000000
       }
     },
     "ligroman-planet-4": {
@@ -6652,7 +6732,7 @@
       "subtype": "volcanic",
       "name": "Ligroman IV",
       "description": "",
-      "notes": "",
+      "notes": "Cryovolcanic.",
       "class": "U",
       "position": null,
       "parentId": "ligroman",
@@ -6660,7 +6740,9 @@
         "order": 4,
         "au": 0.175
       },
-      "visual": null,
+      "visual": {
+        "temperature": 0.3
+      },
       "spectralClass": null,
       "luminosity": null,
       "mass": 2.2,
@@ -6670,19 +6752,20 @@
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 53,
+        "habitability": 18,
         "size": "L",
-        "toxic": false
+        "toxic": false,
+        "population": 130000000
       }
     },
     "ligroman-planet-5": {
       "type": "planet",
-      "subtype": "ocean",
+      "subtype": "ice",
       "name": "Ligroman V",
       "description": "",
       "notes": "",
@@ -6696,10 +6779,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.461,
+      "mass": 0.246,
       "radius": 0.85,
-      "surfaceGravity": 0.64,
-      "surfacePressure": 1.26,
+      "surfaceGravity": 0.34,
+      "surfacePressure": 0,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
@@ -6747,7 +6830,7 @@
     },
     "sunurdan-planet-1": {
       "type": "planet",
-      "subtype": "ice",
+      "subtype": "fungal",
       "name": "Sunurdan I",
       "description": "",
       "notes": "",
@@ -6761,27 +6844,27 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 3.2,
+      "mass": 8,
       "radius": 2,
-      "surfaceGravity": 0.8,
-      "surfacePressure": 0,
+      "surfaceGravity": 2,
+      "surfacePressure": 1.52,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 33,
+        "habitability": 46,
         "size": "XXL",
-        "toxic": false
+        "toxic": false,
+        "population": 26900000
       }
     },
     "sunurdan-moon-1": {
       "type": "moon",
-      "subtype": "ice",
-      "typeRolled": true,
+      "subtype": "fungal",
       "name": "Sunurdan Moon I",
       "description": "",
       "notes": "",
@@ -6790,30 +6873,31 @@
       "parentId": "sunurdan-planet-1",
       "orbital": {
         "order": 1,
-        "km": 124000
+        "km": 168000
       },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.0202,
+      "mass": 0.0504,
       "radius": 0.437,
-      "surfaceGravity": 0.11,
-      "surfacePressure": 0,
+      "surfaceGravity": 0.26,
+      "surfacePressure": 3.04,
       "factionId": "independent",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "X",
-        "size": "XL"
+        "size": "XL",
+        "habitability": 35,
+        "population": 1110000
       }
     },
     "sunurdan-moon-2": {
       "type": "moon",
-      "subtype": "rocky",
-      "typeRolled": true,
+      "subtype": "barren",
       "name": "Sunurdan Moon II",
       "description": "",
       "notes": "",
@@ -6822,14 +6906,14 @@
       "parentId": "sunurdan-planet-1",
       "orbital": {
         "order": 2,
-        "km": 155000
+        "km": 211000
       },
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00422,
+      "mass": 0.00338,
       "radius": 0.191,
-      "surfaceGravity": 0.12,
+      "surfaceGravity": 0.09,
       "surfacePressure": 0,
       "factionId": "neo-gio",
       "zoneId": null,
@@ -6839,12 +6923,13 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XS"
+        "size": "XS",
+        "population": 247000
       }
     },
     "sunurdan-planet-2": {
       "type": "planet",
-      "subtype": "volcanic",
+      "subtype": "barren",
       "name": "Sunurdan II",
       "description": "",
       "notes": "",
@@ -6858,10 +6943,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.614,
+      "mass": 0.491,
       "radius": 0.85,
-      "surfaceGravity": 0.85,
-      "surfacePressure": 48.6,
+      "surfaceGravity": 0.68,
+      "surfacePressure": 0,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
@@ -6877,11 +6962,11 @@
     },
     "sunurdan-planet-3": {
       "type": "planet",
-      "subtype": "volcanic",
+      "subtype": "ice",
       "name": "Sunurdan III",
-      "description": "",
+      "description": "A single very brave soul lives here. His name is Dan.",
       "notes": "",
-      "class": "C",
+      "class": "U",
       "position": null,
       "parentId": "sunurdan",
       "orbital": {
@@ -6891,21 +6976,22 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 27,
+      "mass": 10.8,
       "radius": 3,
-      "surfaceGravity": 3,
-      "surfacePressure": 21.8,
+      "surfaceGravity": 1.2,
+      "surfacePressure": 0,
       "factionId": "neo-gio",
       "zoneId": null,
       "tags": [
-        "settlement"
+        "settlement",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "C",
+        "class": "U",
         "habitability": 56,
         "size": "XXXL",
-        "population": 26950000,
+        "population": 1,
         "toxic": false
       }
     },
@@ -6942,7 +7028,7 @@
     },
     "homi-eaomi-planet-1": {
       "type": "planet",
-      "subtype": "crystalline",
+      "subtype": "evaporite",
       "name": "Homi Eaomi I",
       "description": "",
       "notes": "",
@@ -6956,9 +7042,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 4.51,
+      "mass": 3.69,
       "radius": 1.6,
-      "surfaceGravity": 1.76,
+      "surfaceGravity": 1.44,
       "surfacePressure": 0,
       "factionId": "unowned",
       "zoneId": null,
@@ -6977,7 +7063,7 @@
       "type": "moon",
       "subtype": "crystalline",
       "name": "Homi Eaomi Moon I",
-      "description": "",
+      "description": "Mined for gems to include in jewelry and prayer beads.",
       "notes": "",
       "class": "A",
       "position": null,
@@ -7001,17 +7087,18 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "A",
-        "size": "XS"
+        "size": "XS",
+        "habitability": 14,
+        "population": 2340000
       }
     },
     "homi-eaomi-moon-2": {
       "type": "moon",
-      "subtype": "barren",
-      "typeRolled": true,
+      "subtype": "factory",
       "name": "Homi Eaomi Moon II",
       "description": "",
       "notes": "",
-      "class": "S",
+      "class": "B",
       "position": null,
       "parentId": "homi-eaomi-planet-1",
       "orbital": {
@@ -7021,9 +7108,9 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.00984,
+      "mass": 0.0123,
       "radius": 0.273,
-      "surfaceGravity": 0.13,
+      "surfaceGravity": 0.17,
       "surfacePressure": 0,
       "factionId": "neo-gio",
       "zoneId": null,
@@ -7032,8 +7119,10 @@
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "S",
-        "size": "M"
+        "class": "B",
+        "size": "M",
+        "habitability": 20,
+        "population": 1960000
       }
     },
     "homi-eaomi-planet-2": {
@@ -7064,7 +7153,7 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 20,
+        "habitability": 10,
         "size": "M",
         "toxic": true
       }
@@ -7073,21 +7162,26 @@
       "type": "station",
       "subtype": null,
       "name": "Homi Eaomi OSS",
-      "description": "",
+      "description": "Abandoned under mysterious circumstances.",
       "notes": "",
-      "class": "X",
+      "class": "U",
       "position": null,
       "parentId": "homi-eaomi",
       "orbital": null,
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 1.67e-16,
+      "mass": 7.75e-16,
       "surfaceGravity": 0.81,
       "factionId": null,
       "zoneId": null,
       "tags": [],
-      "hasFuddruckers": false
+      "hasFuddruckers": false,
+      "stats": {
+        "class": "U",
+        "size": "XXS",
+        "population": 0
+      }
     },
     "inebrax-station": {
       "type": "station",
@@ -7114,13 +7208,15 @@
       "stats": {
         "class": "X",
         "habitability": 97,
-        "size": "XXXS"
-      }
+        "size": "XXXS",
+        "population": 69000
+      },
+      "class": "X"
     },
     "majestlon": {
       "type": "star",
       "orbitScale": 0.35,
-      "subtype": "red-dwarf",
+      "subtype": "orange-dwarf",
       "name": "Majestlon",
       "description": "Closest to Homi Eaomi, rimward of Steepborto.",
       "notes": "",
@@ -7132,16 +7228,16 @@
       "parentId": null,
       "orbital": null,
       "visual": {
-        "size": 0.8,
-        "glow": 0.4,
-        "spectralColor": "#ff6b4a"
+        "size": 1,
+        "glow": 0.5,
+        "spectralColor": "#feb24b"
       },
-      "spectralClass": "M6V",
-      "luminosity": 0.00105,
-      "mass": 0.102,
-      "radius": 0.137,
-      "surfaceGravity": 152,
-      "temperature": 2810,
+      "spectralClass": "K6V",
+      "luminosity": 0.0495,
+      "mass": 0.64,
+      "radius": 0.42,
+      "surfaceGravity": 101,
+      "temperature": 4200,
       "factionId": "business-de-borto",
       "zoneId": "rim",
       "tags": [],
@@ -7150,7 +7246,7 @@
     },
     "majestlon-planet-1": {
       "type": "planet",
-      "subtype": "ice",
+      "subtype": "volcanic",
       "name": "Majestlon I",
       "description": "",
       "notes": "",
@@ -7164,10 +7260,10 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.246,
+      "mass": 0.614,
       "radius": 0.85,
-      "surfaceGravity": 0.34,
-      "surfacePressure": 0,
+      "surfaceGravity": 0.85,
+      "surfacePressure": 5.9,
       "factionId": "business-de-borto",
       "zoneId": null,
       "tags": [
@@ -7178,17 +7274,16 @@
         "class": "B",
         "habitability": 47,
         "size": "S",
-        "population": 2350000,
+        "population": 1710000,
         "toxic": false
       }
     },
     "xamskaro": {
       "type": "moon",
-      "subtype": "ice",
-      "typeRolled": true,
+      "subtype": "barren",
       "name": "Xamskaro",
       "subtitle": "The Blood Moon",
-      "description": "",
+      "description": "Blood moon, formerly heavily colonized. Deep red and brown regolith, no atmosphere.",
       "notes": "",
       "class": "X",
       "position": null,
@@ -7196,12 +7291,14 @@
       "orbital": {
         "km": 72300
       },
-      "visual": null,
+      "visual": {
+        "color": "#6b2a1c"
+      },
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.0202,
+      "mass": 0.0403,
       "radius": 0.437,
-      "surfaceGravity": 0.11,
+      "surfaceGravity": 0.21,
       "surfacePressure": 0,
       "factionId": "shrike-co",
       "zoneId": null,
@@ -7211,12 +7308,14 @@
       "hasFuddruckers": true,
       "stats": {
         "class": "X",
-        "size": "XL"
+        "size": "XL",
+        "habitability": 5,
+        "population": 2500
       }
     },
     "horozant": {
       "type": "planet",
-      "subtype": "ice",
+      "subtype": "rocky",
       "name": "Horozant",
       "description": "",
       "notes": "",
@@ -7229,11 +7328,11 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 0.137,
+      "mass": 0.343,
       "radius": 0.7,
-      "surfaceGravity": 0.28,
-      "surfacePressure": 0,
-      "factionId": "independent",
+      "surfaceGravity": 0.7,
+      "surfacePressure": 0.549,
+      "factionId": "comexo",
       "zoneId": null,
       "tags": [
         "colony"
@@ -7243,7 +7342,7 @@
         "class": "C",
         "habitability": 65,
         "size": "XS",
-        "population": 1706250,
+        "population": 2350000,
         "toxic": false
       }
     },
@@ -7260,7 +7359,7 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 3.35e-16,
+      "mass": 7.62e-15,
       "surfaceGravity": 0.9,
       "factionId": "shrike-co",
       "zoneId": null,
@@ -7271,7 +7370,8 @@
       "stats": {
         "class": "X",
         "habitability": 89,
-        "size": "XXXS"
+        "size": "S",
+        "population": 3300000
       }
     },
     "halcyon": {
@@ -7335,7 +7435,7 @@
         "class": "C",
         "habitability": 77,
         "size": "M",
-        "population": 5390000,
+        "population": 7200000,
         "toxic": false
       }
     },
@@ -7368,7 +7468,8 @@
       "hasFuddruckers": false,
       "stats": {
         "class": "C",
-        "size": "XS"
+        "size": "XS",
+        "population": 140000
       }
     },
     "halcyon-2": {
@@ -7401,7 +7502,7 @@
         "class": "B",
         "habitability": 88,
         "size": "XXS",
-        "population": 1760000,
+        "population": 12000000,
         "toxic": false
       }
     },
@@ -7411,7 +7512,7 @@
       "name": "Halcyon III",
       "description": "",
       "notes": "",
-      "class": "U",
+      "class": "C",
       "position": null,
       "parentId": "halcyon",
       "orbital": {
@@ -7428,19 +7529,20 @@
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "colony"
       ],
       "hasFuddruckers": false,
       "stats": {
-        "class": "U",
-        "habitability": 91,
+        "class": "C",
+        "habitability": 44,
         "size": "L",
-        "toxic": false
+        "toxic": false,
+        "population": 1200000
       }
     },
     "halcyon-4": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "ice",
       "name": "Halcyon IV",
       "description": "",
       "notes": "",
@@ -7454,19 +7556,20 @@
       "visual": null,
       "spectralClass": null,
       "luminosity": null,
-      "mass": 27,
+      "mass": 10.8,
       "radius": 3,
-      "surfaceGravity": 3,
-      "surfacePressure": 1.53,
+      "surfaceGravity": 1.2,
+      "surfacePressure": 0,
       "factionId": "comexo",
       "zoneId": null,
       "tags": [
-        "uninhabited"
+        "uninhabited",
+        "ringed"
       ],
       "hasFuddruckers": false,
       "stats": {
         "class": "U",
-        "habitability": 50,
+        "habitability": 5,
         "size": "XXXL",
         "toxic": false
       }
@@ -7500,7 +7603,7 @@
       "stats": {
         "traffic": 0.01
       },
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [],
       "hasFuddruckers": false
@@ -7528,7 +7631,7 @@
       "radius": 0.7,
       "surfaceGravity": 1.22,
       "surfacePressure": 0,
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "uninhabited"
@@ -7537,8 +7640,11 @@
       "stats": {
         "habitability": 85,
         "size": "XS",
-        "toxic": false
-      }
+        "toxic": false,
+        "class": "U",
+        "population": 0
+      },
+      "class": "U"
     },
     "ocean-home": {
       "type": "planet",
@@ -7569,7 +7675,7 @@
       "radius": 0.9,
       "surfaceGravity": 1.15,
       "surfacePressure": 2.5,
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "homeworld",
@@ -7579,7 +7685,8 @@
       "stats": {
         "size": "M",
         "toxic": false,
-        "population": 2000000
+        "population": 2000000,
+        "habitability": 10
       }
     },
     "tsunari": {
@@ -7607,14 +7714,15 @@
       "radius": 0.716,
       "surfaceGravity": 0.59,
       "surfacePressure": 0,
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [],
       "hasFuddruckers": false,
       "stats": {
         "habitability": 48,
         "toxic": true,
-        "size": "XL"
+        "size": "XL",
+        "population": 0
       }
     },
     "osminok-iii": {
@@ -7638,13 +7746,17 @@
       "mass": 4,
       "radius": 2.3,
       "surfaceGravity": 0.76,
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
-      "tags": [],
+      "tags": [
+        "ringed"
+      ],
       "hasFuddruckers": false,
       "stats": {
         "size": "XL",
-        "toxic": false
+        "toxic": false,
+        "habitability": 85,
+        "population": 0
       }
     },
     "rw-moon-1": {
@@ -7969,7 +8081,7 @@
       "mass": 14,
       "radius": 3.7,
       "surfaceGravity": 1.02,
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "ringed"
@@ -7978,7 +8090,8 @@
       "stats": {
         "habitability": 92,
         "size": "XXL",
-        "toxic": false
+        "toxic": false,
+        "population": 0
       }
     },
     "bw-moon-1": {
@@ -8727,7 +8840,7 @@
       "radius": 0.5,
       "surfaceGravity": 0.32,
       "surfacePressure": 0,
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "uninhabited"
@@ -8735,8 +8848,11 @@
       "hasFuddruckers": false,
       "stats": {
         "size": "XXS",
-        "toxic": false
-      }
+        "toxic": false,
+        "class": "U",
+        "population": 0
+      },
+      "class": "U"
     },
     "osminok-vi": {
       "type": "planet",
@@ -8760,7 +8876,7 @@
       "radius": 0.3,
       "surfaceGravity": 0.24,
       "surfacePressure": 0,
-      "factionId": null,
+      "factionId": "cuck",
       "zoneId": null,
       "tags": [
         "uninhabited"
@@ -8768,8 +8884,11 @@
       "hasFuddruckers": false,
       "stats": {
         "size": "XXXS",
-        "toxic": false
-      }
+        "toxic": false,
+        "class": "U",
+        "population": 0
+      },
+      "class": "U"
     },
     "pugiot-the-pug": {
       "type": "station",
