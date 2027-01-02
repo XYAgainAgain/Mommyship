@@ -108,7 +108,7 @@ function createGlowFragFn(pGlowColor, pGlowIntensity, pGlowLightDir, pGlowFadeIn
   });
 }
 
-/* axialTilt is in degrees; only rocky and barren params carry it and spinSpeed */
+/* axialTilt is in degrees; only terrestrial and barren params carry it and spinSpeed */
 export function detailSpin({ seed, lumpiness, axialTilt, spinSpeed }) {
   const rng = createRng(seed + 777);
   const isLumpy = (lumpiness || 0) > 0.05;
@@ -512,8 +512,8 @@ export async function createPlanetDetail(renderer, needRivers) {
         entry.atmoMesh.scale.setScalar(0.95 * entry.atmoDensity * cloudLift(entry.params));
         entry.pAtmoFadeIn.value = fade;
         entry.pAtmoCloudCover.value = entry.cloudCover * cloudShare(entry.params);
-        /* Slower than the surface, for visible parallax */
-        _rotQuat.setFromAxisAngle(entry.rotAxis, entry.rotSpeed * 0.7 * rotationTime);
+        /* Negative, because the cloud shader rotates its sample point: on screen, clouds outrun the surface */
+        _rotQuat.setFromAxisAngle(entry.rotAxis, entry.rotSpeed * -1.3 * rotationTime);
         _rotMat4.makeRotationFromQuaternion(_rotQuat);
         _rotMat3.setFromMatrix4(_rotMat4);
         entry.pCloudRotation.value.copy(_rotMat3);

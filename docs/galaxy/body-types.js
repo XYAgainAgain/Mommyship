@@ -57,7 +57,7 @@ export function typeName(body) {
 const ALSO = {
   planet: 'world', moon: 'world',
   ocean: 'water', ice: 'icy frozen', volcanic: 'volcano lava', crystalline: 'crystal',
-  fungal: 'fungus mushroom', evaporite: 'salt', port: 'spaceport', fueling: 'fuel gas', pulsar: 'neutron', magnetar: 'neutron',
+  terrestrial: 'rocky rock', fungal: 'fungus mushroom', evaporite: 'salt', port: 'spaceport', fueling: 'fuel gas', pulsar: 'neutron', magnetar: 'neutron',
   'baby star': 'protostar', city: 'ecumenopolis'
 };
 const split = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);

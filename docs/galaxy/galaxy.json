@@ -334,7 +334,7 @@
     },
     "alamasis": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Alamasis",
       "description": "",
       "notes": "",
@@ -367,7 +367,7 @@
     },
     "phrunteer": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Phrunteer",
       "description": "",
       "notes": "",
@@ -520,7 +520,7 @@
     },
     "damocles": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Damocles",
       "description": "Garden world. Absolutely lovely.",
       "notes": "",
@@ -575,7 +575,7 @@
     },
     "limbus": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Limbus",
       "description": "",
       "notes": "",
@@ -608,7 +608,7 @@
     },
     "minos": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Minos",
       "description": "",
       "notes": "",
@@ -642,7 +642,7 @@
     },
     "parcae": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Parcae",
       "description": "",
       "notes": "",
@@ -835,7 +835,7 @@
     },
     "the-heights": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "The Heights",
       "description": "",
       "notes": "",
@@ -883,7 +883,7 @@
     },
     "the-shore": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "The Shore",
       "description": "",
       "notes": "",
@@ -975,7 +975,7 @@
     },
     "midona": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Midona",
       "description": "",
       "notes": "",
@@ -1093,7 +1093,7 @@
     },
     "matrycya": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Matrycya",
       "description": "The \"Mother Planet\" where Crucistarianism originated. CRAZY real estate prices.",
       "notes": "",
@@ -1127,7 +1127,7 @@
     },
     "ryvyyra": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Ryvyyra",
       "description": "Beautiful, with many rivers. Rich NGC folks can buy up huge chunks of continents and cosplay feudalism.",
       "notes": "",
@@ -1219,7 +1219,7 @@
     },
     "new-reno": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "New Reno",
       "description": "",
       "notes": "",
@@ -1252,7 +1252,7 @@
     },
     "pilates": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Pilates",
       "description": "",
       "notes": "",
@@ -1378,7 +1378,7 @@
     },
     "dabin-seaport": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Dabin Seaport",
       "description": "A very wet world.",
       "notes": "",
@@ -1414,7 +1414,7 @@
     },
     "halythorpe": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Halythorpe",
       "description": "Has a lot of well-maintained forestry.",
       "notes": "",
@@ -1508,7 +1508,7 @@
     },
     "grupp-prime": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Grupp Prime",
       "description": "",
       "notes": "",
@@ -1595,7 +1595,7 @@
     },
     "subastrid": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Subastrid",
       "description": "No orbital station, so it's very hard to get to or from. Hence the massive overpopulation: mostly refugees of galactic war and their descendants.",
       "notes": "",
@@ -1753,7 +1753,7 @@
     },
     "flipsulon-gryme": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Gryme",
       "description": "",
       "notes": "",
@@ -1806,7 +1806,7 @@
     },
     "flipsulon-ollie": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Ollie",
       "description": "",
       "notes": "",
@@ -1859,7 +1859,7 @@
     },
     "flipsulon-shuvit": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Shuvit",
       "description": "",
       "notes": "",
@@ -2006,7 +2006,7 @@
     },
     "bastion-4-1": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Bastion 4/1",
       "description": "",
       "notes": "",
@@ -2513,7 +2513,7 @@
       "factionId": "boc-bloc",
       "zoneId": null,
       "tags": [
-        "colony"
+        "uninhabited"
       ],
       "hasFuddruckers": false,
       "stats": {
@@ -2591,7 +2591,7 @@
     },
     "wodden-moon-4": {
       "type": "moon",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "typeRolled": true,
       "name": "Gysgas Opl",
       "description": "",
@@ -3227,7 +3227,7 @@
     },
     "rho-bees-i": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Rho Bees I",
       "subtitle": "hostage situation",
       "description": "",
@@ -3625,7 +3625,7 @@
     },
     "los-kuaran-planet-2": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Los Kuaran II",
       "description": "",
       "notes": "",
@@ -3659,7 +3659,7 @@
     },
     "los-kuaran-planet-3": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Los Kuaran III",
       "description": "",
       "notes": "",
@@ -3694,7 +3694,7 @@
     },
     "los-kuaran-planet-4": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Los Kuaran IV",
       "description": "",
       "notes": "",
@@ -4293,7 +4293,7 @@
     },
     "neotyp-2": {
       "type": "moon",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Neotyp 2",
       "description": "",
       "notes": "",
@@ -4325,7 +4325,7 @@
     },
     "neotyp-3": {
       "type": "moon",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Neotyp 3",
       "description": "",
       "notes": "",
@@ -4357,7 +4357,7 @@
     },
     "neotyp-4": {
       "type": "moon",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Neotyp 4",
       "description": "",
       "notes": "",
@@ -4389,7 +4389,7 @@
     },
     "neotyp-5": {
       "type": "moon",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Neotyp 5",
       "description": "",
       "notes": "",
@@ -4453,7 +4453,7 @@
     },
     "neotyp-7": {
       "type": "moon",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Neotyp 7",
       "description": "Extremely swampy and very dark red, for no reason you need to worry about. I promise it's safe.",
       "notes": "",
@@ -4742,7 +4742,7 @@
     },
     "gas-n-gripe-world": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Gas-N-Gripe World",
       "description": "A real planet (formerly quite round) that was cut down into a cube over many cycles and is now a thriving tourist destination and theme park/resort. Kinda tourist trappy. It's cool, though, if you like industrial manufacturing and cubes.",
       "notes": "",
@@ -4782,7 +4782,7 @@
     },
     "grippiani-grove": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Grippiani Grove",
       "description": "",
       "notes": "",
@@ -4950,7 +4950,7 @@
     },
     "gunonine-planet-3": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Gunonine III",
       "description": "",
       "notes": "",
@@ -5233,7 +5233,7 @@
     },
     "steepborto-planet-3": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Steepborto III",
       "description": "",
       "notes": "",
@@ -5649,7 +5649,7 @@
     },
     "meteorissippi": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Meteorissippi",
       "description": "",
       "notes": "",
@@ -5723,7 +5723,7 @@
     },
     "new-old-comexico": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "New Old Comexico",
       "description": "",
       "notes": "",
@@ -5757,7 +5757,7 @@
     },
     "green-yonder": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Green Yonder",
       "description": "",
       "notes": "",
@@ -6117,7 +6117,7 @@
     },
     "gantropic-planet-2": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Gantropic II",
       "description": "",
       "notes": "",
@@ -6291,7 +6291,7 @@
     },
     "gypsum": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Gypsum",
       "description": "",
       "notes": "",
@@ -6329,7 +6329,7 @@
     },
     "loncere": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Loncere",
       "description": "",
       "notes": "",
@@ -6365,7 +6365,7 @@
     },
     "othos": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Othos",
       "description": "",
       "notes": "",
@@ -6500,7 +6500,7 @@
     },
     "comoda-planet-3": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Comoda III",
       "description": "",
       "notes": "",
@@ -6534,7 +6534,7 @@
     },
     "zarthura": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "typeRolled": true,
       "name": "Zarthura",
       "description": "",
@@ -6661,7 +6661,7 @@
     },
     "ligroman-planet-2": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Ligroman II",
       "description": "",
       "notes": "",
@@ -7315,7 +7315,7 @@
     },
     "horozant": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Horozant",
       "description": "",
       "notes": "",
@@ -7407,7 +7407,7 @@
     },
     "halcyon-1": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Halcyon I",
       "description": "",
       "notes": "",
@@ -7441,7 +7441,7 @@
     },
     "halcyon-1-moon-1": {
       "type": "moon",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "typeRolled": true,
       "name": "Halcyon I Moon I",
       "description": "",
@@ -7474,7 +7474,7 @@
     },
     "halcyon-2": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Halcyon II",
       "description": "",
       "notes": "",
@@ -7508,7 +7508,7 @@
     },
     "halcyon-3": {
       "type": "planet",
-      "subtype": "rocky",
+      "subtype": "terrestrial",
       "name": "Halcyon III",
       "description": "",
       "notes": "",

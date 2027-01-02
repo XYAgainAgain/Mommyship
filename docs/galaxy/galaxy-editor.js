@@ -511,7 +511,7 @@ function buildEditorPanel(body, id) {
     const fmtAtmo = v => (+v).toFixed(1);
 
     const sub = body.subtype || '';
-    if (sub === 'rocky' || sub === 'ocean') {
+    if (sub === 'terrestrial' || sub === 'ocean') {
       visSlider('Ocean Level', 'ed-ocean-level', vis.oceanLevel, 0, 1, 0.01, fmtPct,
         'Water coverage; 0 = Arrakis, 1 = Waterworld');
     }

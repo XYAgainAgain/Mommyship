@@ -64,6 +64,8 @@ export async function createGalaxyData() {
 
   /* Swaps the contents, because both views hold this object */
   function adoptData(next) {
+    /* Browser saves and exported files can still use the old name */
+    for (const body of Object.values(next.bodies)) if (body?.subtype === 'rocky') body.subtype = 'terrestrial';
     if (!galaxyData) { galaxyData = next; return; }
     for (const k of Object.keys(galaxyData)) delete galaxyData[k];
     Object.assign(galaxyData, next);

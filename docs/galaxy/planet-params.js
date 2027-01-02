@@ -8,7 +8,7 @@ const SIZE_SCALE = {
   XXXS: 0.3, XXS: 0.5, XS: 0.7, S: 0.85, M: 1.0, L: 1.3, XL: 1.6, XXL: 2.0, XXXL: 3.0,
 };
 
-/* [ rocky, barren, gas, ocean, ice, volcanic, crystalline, fungal ] */
+/* [ terrestrial, barren, gas, ocean, ice, volcanic, crystalline, fungal ] */
 const ZONE_WEIGHTS = {
   inner:     [0.35, 0.25, 0.00, 0.05, 0.00, 0.25, 0.05, 0.05],
   habitable: [0.45, 0.10, 0.10, 0.20, 0.05, 0.02, 0.03, 0.05],
@@ -30,7 +30,7 @@ function findParentStar(bodyId, bodies) {
 function rollTerrainType(subtype, rng) {
   const r = rng.next();
   switch (subtype) {
-    case 'rocky':    return r < 0.5 ? 1 : r < 0.75 ? 0 : 2;
+    case 'terrestrial': return r < 0.5 ? 1 : r < 0.75 ? 0 : 2;
     case 'evaporite': return r < 0.55 ? 1 : r < 0.85 ? 0 : 2;
     case 'volcanic':
     case 'ice':      return r < 0.6 ? 1 : r < 0.8 ? 2 : 0;
@@ -38,7 +38,7 @@ function rollTerrainType(subtype, rng) {
   }
 }
 
-/* [ share under water, rockyShape height ], measured over every rocky world */
+/* [ share under water, rockyShape height ], measured over every terrestrial world */
 const SEA_CURVE = [[0, -0.36], [0.2, -0.1], [0.38, 0.02], [0.5, 0.11], [0.65, 0.25], [0.76, 0.37], [0.9, 0.62]];
 
 function seaHeightFor(share) {
@@ -205,7 +205,7 @@ function paletteFromAnchorColor(hex, rng, subtype) {
 }
 
 const SUBTYPE_HUE_RANGES = {
-  rocky:       [0.0, 1.0],
+  terrestrial: [0.0, 1.0],
   barren:      [0.02, 0.12],
   gas:         null,
   ocean:       [0.5, 0.65],
@@ -339,7 +339,7 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
   /* A written-down roll spends its draw too, so the rolls below don't shift */
   if (body.subtype && body.typeRolled) rng.next();
   const named = body.subtype || inferSubtype(body, parentStar, rng);
-  const subtype = Object.hasOwn(MODE_MAP, named) ? named : 'rocky';
+  const subtype = Object.hasOwn(MODE_MAP, named) ? named : 'terrestrial';
   const mode = MODE_MAP[subtype];
 
   let radius = 1.0;
@@ -431,7 +431,7 @@ export function parsePlanetType(body, bodyId, parentStar, bodies) {
     result.lumpiness = 0.18 + order * 0.07 + rng.next() * 0.15;
   }
 
-  const ground = subtype === 'rocky' ? rollTerrain(seed, result, body.surfaceGravity ?? 1) : subtype === 'barren' ? rollCraters(seed, result, body.type === 'moon') : null;
+  const ground = subtype === 'terrestrial' ? rollTerrain(seed, result, body.surfaceGravity ?? 1) : subtype === 'barren' ? rollCraters(seed, result, body.type === 'moon') : null;
   if (ground) {
     for (const key in ground) result[key] = clampTerrain(key, Number.isFinite(vis[key]) ? vis[key] : ground[key]);
     result.axialTilt = body.axialTilt;
@@ -454,7 +454,7 @@ function getSubtypeDefaults(subtype, rng, temperature) {
   };
 
   switch (subtype) {
-    case 'rocky': {
+    case 'terrestrial': {
       const moist = rng.next();
       const cloudRoll = rng.next();
       const cloudHeavy = cloudRoll > 0.7;
